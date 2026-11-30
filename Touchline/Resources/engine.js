@@ -216,7 +216,8 @@ function fitnessProfile(p,kickoff,observedAt=kickoff,date=dateInLeague(kickoff))
 function fitnessLoss(p){return p.fitness.startLoad+p.fitness.sustained+p.fitness.burst}
 function matchFitness(p){return p.fitness?Math.round(100*clamp(1-fitnessLoss(p),0,1)):null}
 function movementFactor(p,legacyDuration,legacyFloor,sensitivity){
-  return p.fitness?1-sensitivity*fitnessLoss(p):clamp(1-p.played/legacyDuration,legacyFloor,1);
+  const movement=p.fitness?1-sensitivity*fitnessLoss(p):clamp(1-p.played/legacyDuration,legacyFloor,1);
+  return p.injury==='continues'?movement*.97:movement;
 }
 // Charge elapsed *committed* movement exactly once. The motion markers already carry
 // actual velocity, including the keeper marker when an outfield player takes over.
@@ -436,12 +437,14 @@ function make(input){
   const {f,clubs,players,drafts,now,seed,kits}=input;
   if(windowReason(f,now,false)!=='open')throw Error('window');
   if(!input.verified||!Array.isArray(players)||players.length!==2||!players.every(list=>list.length>=11))throw Error('coverage');
-  if(input.dataMode==='open'){
+  if(input.dataMode==='open'||input.dataMode==='mixed'){
     const published=Date.parse(input.rosterAsOf)/1000;
+    const valid=p=>p.source?.includes('2026-2027')&&/^\d+$/.test(p.revision||'')&&p.availability==='unknown'&&p.statsCovered===false;
+    const paid=p=>input.dataMode==='mixed'&&p.statsCovered===true&&p.availability!=='unknown'&&
+      Number.isInteger(p.providerID)&&Number.isFinite(p.availabilityUpdatedAt)&&p.availabilityUpdatedAt>=f.kickoff-86400&&p.availabilityUpdatedAt<=now;
     if(!Number.isFinite(published)||!Number.isFinite(input.verifiedAt)||published>input.verifiedAt||
        input.verifiedAt>now||input.verifiedAt>=f.kickoff||clubs[0].id!==f.home||clubs[1].id!==f.away||
-       players.some((list,i)=>list.some(p=>p.club!==clubs[i].id||!p.en||!p.id||!p.source?.includes('2026-2027')||
-         !/^\d+$/.test(p.revision||'')||p.availability!=='unknown'||p.statsCovered!==false))||
+       players.some((list,i)=>list.some(p=>p.club!==clubs[i].id||!p.en||!p.id||!valid(p)&&!paid(p)))||
        new Set(players.flat().map(p=>p.id)).size!==players.flat().length)throw Error('roster');
   }else if(!players.every(list=>list.every(p=>p.availability!=='unknown'&&p.statsCovered===true)))throw Error('coverage');
   const colors=kitPair(...clubs,kits);
@@ -449,7 +452,17 @@ function make(input){
   for(const team of teams)for(const p of Object.values(team.squad))p.stats.offsides=0;
   const s={version:1,rulesVersion:2,referee:{lost:0,delay:0,waiting:false},model:model.version,coefficients:{xg:model.xg,xt:model.xt,teamModel:model.teamModel},fixture:f.id,realKickoff:f.kickoff,start:now,verifiedAt:input.verifiedAt??now,seed:(seed>>>0)||1,rng:(seed>>>0)||1,
     decisionVersion:3,controlled:input.controlled??-1,kitConfirmed:!!(kits?.[0]&&kits?.[1]),teams,score:[0,0],side:0,owner:teams[0].ids[9],assist:null,half:1,phase:'playing',play:0,inHalf:0,elapsed:0,next:0,stoppages:0,added:null,events:[],pending:[null,null],lastAction:'kickoff'};
-  if(input.dataMode)Object.assign(s,{dataMode:input.dataMode,dataChannel:input.dataChannel,rosterAsOf:input.rosterAsOf,usedCachedData:input.usedCachedData});
+  if(input.dataMode)Object.assign(s,{dataMode:input.dataMode,dataChannel:input.dataChannel,rosterAsOf:input.rosterAsOf,availabilityAsOf:input.availabilityAsOf,usedCachedData:input.usedCachedData});
+  if(input.incidentVersion===1 || input.dataMode){
+    // Independent draws keep the calibrated football action sequence unchanged until an incident occurs.
+    const stream={version:1,rng:((s.seed^0x9e3779b9)>>>0)||1,seconds:0};
+    stream.threshold=-Math.log(1-random(stream));
+    s.incidents=stream;
+    for(const t of teams){
+      t.injuryVacancies={};
+      for(const p of Object.values(t.squad))Object.assign(p.stats,{injuries:0,injuryWithdrawals:0});
+    }
+  }
   const plan=venuePlan(teams,model);
   if(plan)s.venuePlan=plan;
   if(model.matchContext?.version===1){
@@ -487,23 +500,38 @@ function make(input){
   addEvent(s,'kickoff',s.side,s.owner);return s;
 }
 function onPitch(s,side){return s.teams[side].ids.filter(Boolean)}
+function replacementSlot(team,id){
+  if(typeof id!=='string')return -1;
+  const active=team.ids.indexOf(id);
+  if(active>=0)return active;
+  const vacant=team.injuryVacancies?.[id];
+  return Number.isInteger(vacant)&&team.ids[vacant]===null?vacant:-1;
+}
 function validatePairs(s,side,pairs){
   const t=s.teams[side];if(!Array.isArray(pairs)||!pairs.length||pairs.length+t.subs>5)throw Error('subs');
   if(s.phase!=='break'&&t.windows>=3)throw Error('windows');
   const ins=new Set(),outs=new Set(),numbers=new Set(t.ids.filter(id=>id&&!pairs.some(p=>p.out===id)).map(id=>t.squad[id].number));
   for(const pair of pairs){
-    const p=t.squad[pair.in],index=t.ids.indexOf(pair.out);
+    const p=t.squad[pair.in],index=replacementSlot(t,pair.out);
     if(index<0||!p||!t.bench.includes(pair.in)||p.appeared||!selectable(p)||ins.has(p.id)||outs.has(pair.out)||numbers.has(p.number)||(index===0)!==(p.role==='GK'))throw Error('subChoice');
     ins.add(p.id);outs.add(pair.out);numbers.add(p.number);
   }
 }
 function applySubs(s,side,pairs,interval){
   const t=s.teams[side];for(const p of pairs){
-    const idx=t.ids.indexOf(p.out);if(idx<0)continue;t.ids[idx]=p.in;t.squad[p.in].appeared=true;t.squad[p.in].entered=s.play;t.squad[p.out].exited=s.play;t.used.push(p.out);t.subs++;
+    const idx=replacementSlot(t,p.out);if(idx<0)continue;
+    const vacant=t.ids[idx]===null;
+    t.ids[idx]=p.in;t.squad[p.in].appeared=true;t.squad[p.in].entered=s.play;
+    t.squad[p.out].exited??=s.play;t.used.push(p.out);t.subs++;
+    if(t.injuryVacancies)delete t.injuryVacancies[p.out];
     if(s.owner===p.out)s.owner=p.in;if(s.assist===p.out)s.assist=null;addEvent(s,'sub',side,p.out,p.in);
     if(s.referee){
       const replacement=marker=>marker.id===p.out?{...marker,id:p.in,number:t.squad[p.in].number}:marker;
       s.motion={...s.motion,from:s.motion.from.map(replacement),to:s.motion.to.map(replacement)};
+      if(vacant){
+        const marker=anchors(s,side,s.motion.ballTo,s.elapsed).find(m=>m.id===p.in);
+        s.motion.from.push({...marker,y:1});s.motion.to.push({...marker,y:1});
+      }
     }
   }
   if(!interval)t.windows++;
@@ -513,7 +541,14 @@ function applySubs(s,side,pairs,interval){
 function tactics(s,side,kind,value){
   if(!['playing','break'].includes(s.phase)||![0,1].includes(side)||s.controlled!==side)throw Error('control');const t=s.teams[side];
   if(kind==='shape'&&Object.hasOwn(formations,value)){
-    if(s.rulesVersion===2)t.ids=reshape(t.shape,value,t.ids,Object.values(t.squad));
+    if(s.rulesVersion===2){
+      const ids=t.ids.slice();
+      for(const [id,index] of Object.entries(t.injuryVacancies||{}))ids[index]=id;
+      t.ids=reshape(t.shape,value,ids,Object.values(t.squad));
+      for(const id of Object.keys(t.injuryVacancies||{})){
+        const index=t.ids.indexOf(id);t.injuryVacancies[id]=index;t.ids[index]=null;
+      }
+    }
     t.shape=value;return;
   }
   if(kind!=='sub')throw Error('control');validatePairs(s,side,value);
@@ -522,7 +557,7 @@ function tactics(s,side,kind,value){
 }
 function stoppage(s){
   for(let i=0;i<2;i++){const t=s.teams[i];let pairs=s.pending[i];
-    if(!pairs&&s.controlled!==i&&t.autoStep<3&&s.play>=[3500,4100,4750][t.autoStep]){
+    if(!pairs&&s.controlled!==i&&s.incidents?.subSide!==i&&t.autoStep<3&&s.play>=[3500,4100,4750][t.autoStep]){
       t.autoStep++;
       const priority=id=>{
         const p=t.squad[id];
@@ -549,6 +584,7 @@ function stoppage(s){
     }
     if(pairs){try{validatePairs(s,i,pairs);applySubs(s,i,pairs,s.phase==='break')}catch{}s.pending[i]=null}
   }
+  if(s.incidents)delete s.incidents.subSide;
 }
 function setMotion(s,points,ball,start,end,travel=1,sourceID=null){
   const old=s.motion;const prev=new Map(old.to.map(p=>[p.id,p]));
@@ -595,6 +631,76 @@ function finishCard(s){
     }
   }
   delete s.pendingCard;
+}
+function injuryStop(s,side,id,withdraw){
+  const team=s.teams[side],p=team.squad[id],slot=team.ids.indexOf(id);
+  if(slot<0)return;
+  p.injury=withdraw?'withdrawn':'continues';p.stats.injuries++;
+  addEvent(s,'injury',side,id);
+  const event=s.events.at(-1);event.reason=p.injury;
+  delayRestart(s,withdraw?60+Math.floor(random(s.incidents)*45):18+Math.floor(random(s.incidents)*28));
+  s.deadAfter=true;
+  if(!s.restart)s.restart='dropBall';
+  if(!withdraw)return;
+  p.stats.injuryWithdrawals++;p.exited=s.play;team.ids[slot]=null;
+  team.injuryVacancies[id]=slot;
+  s.motion={...s.motion,from:s.motion.from.filter(m=>m.id!==id),to:s.motion.to.filter(m=>m.id!==id)};
+  if(s.owner===id)s.owner=team.ids.find(Boolean);
+  if(s.assist===id)s.assist=null;
+  const available=team.bench.map(k=>team.squad[k]).filter(sub=>
+    !sub.appeared&&selectable(sub)&&!team.ids.some(k=>k&&team.squad[k].number===sub.number));
+  if(slot===0&&(team.subs>=5||team.windows>=3||!available.some(sub=>sub.role==='GK'))){
+    const emergency=team.ids.filter(Boolean).sort((a,b)=>team.squad[b].skill.keeper-team.squad[a].skill.keeper)[0];
+    if(emergency){
+      const index=team.ids.indexOf(emergency);team.ids[index]=null;team.ids[0]=emergency;team.injuryVacancies[id]=index;
+      for(const frame of [s.motion.from,s.motion.to]){
+        const marker=frame.find(m=>m.id===emergency);if(marker)marker.keeper=true;
+      }
+    }
+  }
+  const replacementIsKeeper=team.injuryVacancies[id]===0;
+  const candidates=available.filter(sub=>(sub.role==='GK')===replacementIsKeeper);
+  candidates.sort((a,b)=>Number(b.role===p.role)-Number(a.role===p.role)||b.skill.rating-a.skill.rating||a.number-b.number);
+  if(team.subs>=5)event.reason='noSubstitutions';
+  else if(team.windows>=3)event.reason='noWindow';
+  else if(!candidates.length)event.reason='noReplacement';
+  else if(side!==s.controlled||slot===0||team.ids.filter(Boolean).length<7){
+    const group=Array.from(s.pending[side]||[]);
+    if(!group.some(pair=>pair.out===id))group.push({out:id,in:candidates[0].id});
+    try{validatePairs(s,side,group);applySubs(s,side,group,false)}
+    catch{applySubs(s,side,[{out:id,in:candidates[0].id}],false)}
+    s.pending[side]=null;s.incidents.subSide=side;
+  }
+  if(team.ids.filter(Boolean).length<7){s.phase='abandoned';addEvent(s,'abandoned',side)}
+}
+function sampleInjuries(s,dt){
+  const stream=s.incidents;
+  if(stream?.version!==1||s.referee.lastKick)return;
+  stream.seconds+=dt;
+  if(stream.seconds<60)return;
+  const seconds=stream.seconds;stream.seconds=0;
+  const pool=[],weights=[];
+  for(let side=0;side<2;side++){
+    const team=s.teams[side];
+    for(const id of team.ids){
+      if(!id)continue;
+      const p=team.squad[id],loss=p.fitness?fitnessLoss(p):Math.min(.45,p.played/16000);
+      const weight=(id===team.ids[0] ? .70 : 1)*
+        (1+clamp(loss,0,.65)*.9);
+      pool.push({side,id});weights.push(weight);
+    }
+  }
+  const sum=weights.reduce((a,b)=>a+b,0);
+  // A game-design rate per active player-hour, including brief treatment. Withdrawal
+  // is a separate conditional outcome, not a diagnosis or a measured Serie A rate.
+  stream.threshold-=seconds*sum*.034/3600;
+  if(stream.threshold>0||!pool.length)return;
+  stream.threshold=-Math.log(1-random(stream));
+  let draw=random(stream)*sum,i=0;
+  while(i<weights.length-1&&draw>=weights[i]){draw-=weights[i];i++}
+  const {side,id}=pool[i],p=s.teams[side].squad[id];
+  const withdraw=random(stream)<(p.injury==='continues'?.55:.32);
+  injuryStop(s,side,id,withdraw);
 }
 function action(s){
   const start=s.elapsed,indirectSetup=s.restart==='indirect';
@@ -819,8 +925,10 @@ function advance(s,now){
         s.play+=dt;s.inHalf+=dt;
         if(s.fitnessVersion===1)recordExertion(s,dt);
         for(const t of s.teams)for(const id of t.ids)if(id){const p=t.squad[id];p.played+=dt;p.stats.minutes=Math.min(90,Math.ceil(p.played/60))}
-        if(s.referee?.waiting){s.referee.lost+=dt;s.referee.delay-=dt;s.referee.waiting=false}
+        const waiting=s.referee?.waiting;
+        if(waiting){s.referee.lost+=dt;s.referee.delay-=dt;s.referee.waiting=false}
         if(s.pendingCard){finishCard(s);if(s.phase==='abandoned')break}
+        if(s.incidents&&!waiting){sampleInjuries(s,dt);if(s.phase==='abandoned')break}
       }
     }
     if(s.phase==='break'){

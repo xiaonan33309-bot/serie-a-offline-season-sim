@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "Touchline/Resources/Assets.xcassets"
 SIZE, SCALE, FRAMES = 144, 3, 20
 CREAM, GOLD, MINT, SLATE, RED = "#FAF7DF", "#FAD26C", "#A5F0BA", "#A7B7BF", "#FF604E"
-KINDS = ["goal", "sub", "yellow", "red", "secondYellow", "win", "draw", "loss"]
+KINDS = ["goal", "sub", "yellow", "red", "secondYellow", "win", "draw", "loss", "injury", "injuryOff"]
 
 def ease(t):
     t = max(0, min(1, t))
@@ -52,6 +52,23 @@ def glyph(kind, t):
         for positive,y,c in [(True,51,MINT),(False,92,GOLD)]:
             cx=73+(-25 if positive else 25)*(1-p);sign=1 if positive else -1
             poly([(cx+sign*x,y+dy) for x,dy in [(-38,-6),(12,-6),(12,-19),(39,0),(12,19),(12,6),(-38,6)]],c)
+    elif kind in ("injury","injuryOff"):
+        # Athletic tape signals treatment; an outward arrow marks withdrawal.
+        off=kind=="injuryOff"
+        cx,cy=(60 if off else 72),((58 if off else 72)+11*(1-p))
+        a=math.radians(-38+8*(1-p))
+        def pt(x,y):return cx+x*math.cos(a)-y*math.sin(a),cy+x*math.sin(a)+y*math.cos(a)
+        tape=[(-38,-13),(-31,-20),(31,-20),(38,-13),(38,13),(31,20),(-31,20),(-38,13)]
+        poly([pt(x,y) for x,y in tape],GOLD)
+        poly([pt(x,y) for x,y in [(-14,-17),(14,-17),(14,17),(-14,17)]],CREAM)
+        for x in (-27,27):
+            for y in (-6,6):
+                sx,sy=pt(x,y);disc(sx,sy,2.1,"#986129")
+        if off:
+            arrow=9*ease((t-.15)/.65)
+            line([(104,74),(104,122)],SLATE,3)
+            line([(57+arrow,99),(104+arrow,99),(93+arrow,88)],MINT,6)
+            line([(104+arrow,99),(93+arrow,110)],MINT,6)
     elif kind in ("yellow","red","secondYellow"):
         if kind=="secondYellow":
             card(56,75-10*p,-16,GOLD)
@@ -91,12 +108,13 @@ def main():
         sheet.save(folder/"frames.png",optimize=True)
         content={"images":[{"filename":"frames.png","idiom":"universal","scale":"1x"}],"info":{"author":"xcode","version":1}}
         (folder/"Contents.json").write_text(json.dumps(content,indent=2)+"\n",encoding="utf8")
-    fontpath=Path("C:/Windows/Fonts/msyhbd.ttc")
-    labels=["进球","换人","黄牌","红牌","两黄变红","胜利","平局","失利"] if fontpath.exists() else KINDS
+    import os
+    fontpath=Path(os.environ.get("WINDIR","."))/"Fonts"/"msyhbd.ttc"
+    labels=["进球","换人","黄牌","红牌","两黄变红","胜利","平局","失利","受伤继续","伤退"] if fontpath.exists() else KINDS
     font=ImageFont.truetype(str(fontpath),17) if fontpath.exists() else ImageFont.load_default(size=17)
     previews=[]
     for n in range(FRAMES):
-        card=Image.new("RGB",(612,340),"#F4F2E9");draw=ImageDraw.Draw(card)
+        card=Image.new("RGB",(612,8+166*math.ceil(len(KINDS)/4)),"#F4F2E9");draw=ImageDraw.Draw(card)
         for k,kind in enumerate(KINDS):
             x,y=9+(k%4)*151,9+(k//4)*166
             draw.rounded_rectangle((x,y,x+140,y+153),radius=12,fill="#153C32")

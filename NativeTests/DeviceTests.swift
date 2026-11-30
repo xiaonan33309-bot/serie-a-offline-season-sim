@@ -359,6 +359,20 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(MatchMomentCursor.result(score:[1,1],managedSide:0),"draw")
         XCTAssertEqual(MatchMomentCursor.result(score:[1,0],managedSide:nil),"full")
     }
+    func testInjuryAndImmediateReplacementShareOneGraphicAndKeepBothLogEntries() {
+        let kickoff = MatchEvent(id:0,side:0,time:0,half:1,minute:1,added:0,kind:"kickoff",a:"a",b:nil)
+        let injury = MatchEvent(id:1,side:0,time:120,half:1,minute:3,added:0,kind:"injury",a:"a",b:nil,reason:"withdrawn")
+        let replacement = MatchEvent(id:2,side:0,time:120,half:1,minute:3,added:0,kind:"sub",a:"a",b:"b")
+        var cursor = MatchMomentCursor()
+        _ = cursor.read([kickoff])
+        let log = [replacement, injury, kickoff]
+        XCTAssertEqual(cursor.read(log).events.map(\.kind), ["injury"])
+        XCTAssertTrue(cursor.read(log).events.isEmpty)
+        XCTAssertEqual(log.map(\.kind), ["sub","injury","kickoff"])
+        for (language, name) in [(Language.zh,"9 号 卢卡"),(.en,"#9 Luca"),(.ja,"9番 ルカ")] {
+            XCTAssertTrue(injury.injuryCommentary(player:name,language:language).contains(name))
+        }
+    }
     @MainActor func testContinuousBackgroundFinishesAndColdExitExpiresWithoutReports() throws {
         let vm=try Runtime()
         var seed=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
@@ -470,10 +484,13 @@ final class DeviceTests:XCTestCase {
         XCTAssertThrowsError(try db.resume("fixture",at:100,kickoff:100,state:"too late"))
         try db.resume("fixture",at:99,kickoff:100,state:"resumed")
         XCTAssertFalse(try db.finish("fixture",at:6511,state:final,score:[1,0],report:[p]))
-        XCTAssertTrue(try db.finish("fixture",at:6512,state:final,score:[1,0],report:[p]))
+        let simulated=ReportPlayer(id:"q",en:"A",club:"MIL",role:"FW",zh:nil,ja:nil,number:9,stats:["goals":1,"injuries":1,"injuryWithdrawals":1])
+        XCTAssertTrue(try db.finish("fixture",at:6512,state:final,score:[1,0],report:[simulated]))
         XCTAssertFalse(try db.finish("fixture",at:8000,state:final,score:[9,9],report:[]))
         XCTAssertEqual(try reopened.report("real","fixture").first?.stats["goals"],2)
-        XCTAssertEqual(try reopened.report("sim","fixture").first?.stats["goals"],2)
+        XCTAssertNil(try reopened.report("real","fixture").first?.stats["injuryWithdrawals"])
+        XCTAssertEqual(try reopened.report("sim","fixture").first?.stats["goals"],1)
+        XCTAssertEqual(try reopened.report("sim","fixture").first?.stats["injuryWithdrawals"],1)
         XCTAssertEqual(try reopened.saved().first?.score,[1,0])
         XCTAssertTrue(try reopened.drafts().isEmpty)
         XCTAssertThrowsError(try reopened.reserve("fixture",at:30,kickoff:100,state:"another seed"))

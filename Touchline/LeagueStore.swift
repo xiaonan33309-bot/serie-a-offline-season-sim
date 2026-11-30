@@ -586,6 +586,7 @@ final class LeagueStore: ObservableObject {
         var kits:[String?]=[nil,nil]
         var mode="open"
         var rosterDate:String?
+        var availabilityAsOf:Double?
     }
     private struct RegisteredRoster:Codable {
         let season:Int
@@ -677,20 +678,27 @@ final class LeagueStore: ObservableObject {
             try db?.set("registered-v1-"+id,RegisteredRoster(season:sid,observed:now,players:list))
             players(id,list)
         }
-        return MatchInputs(teams:[hp,ap],selections:[actualHome,actualAway],kits:kits,mode:"licensed")
+        return MatchInputs(teams:[hp,ap],selections:[actualHome,actualAway],kits:kits,mode:"licensed",availabilityAsOf:(hp+ap).compactMap(\.availabilityUpdatedAt).min())
     }
     private func cachedInputs(_ f:Fixture,roster:OpenRoster,allowLicensed:Bool) throws -> MatchInputs {
         guard let vm,let kickoff=f.kickoff else{throw GameError.message("unconfirmed")}
-        if allowLicensed,let sid=f.seasonID {
-            let cached:[RegisteredRoster]=try [f.home,f.away].compactMap {try db?.get("registered-v1-"+$0,as:RegisteredRoster.self)}
-            if cached.count==2,cached.allSatisfy({$0.season==sid && $0.observed<=now && $0.observed>=kickoff-86400 && $0.observed<kickoff && Self.rosterDate(roster.date,before:$0.observed)}),
-               let earliest=cached.map(\.observed).min() {
-                return MatchInputs(teams:cached.map(\.players),mode:"licensed",rosterDate:Date(timeIntervalSince1970:earliest).ISO8601Format())
+        let base=try roster.players.object(),old=try (book?.players ?? []).object()
+        let clubs=[f.home,f.away]
+        var inputs=MatchInputs(teams:[],rosterDate:roster.date),observations:[Double]=[]
+        for club in clubs {
+            if allowLicensed,let sid=f.seasonID,let cached:RegisteredRoster=try db?.get("registered-v1-"+club),
+               cached.season==sid,cached.observed<=now,cached.observed>=kickoff-86400,cached.observed<kickoff,
+               Self.rosterDate(roster.date,before:cached.observed),
+               cached.players.allSatisfy({$0.club==club && ($0.availabilityUpdatedAt ?? 0)>=kickoff-86400}) {
+                inputs.teams.append(cached.players);observations.append(cached.observed)
+            }else{
+                inputs.teams.append(try vm.call("Feeds","openPlayers",[club,base,old],as:[Player].self))
             }
         }
-        let base=try roster.players.object(),old=try (book?.players ?? []).object()
-        let squads:[[Player]]=try [f.home,f.away].map {try vm.call("Feeds","openPlayers",[$0,base,old])}
-        return MatchInputs(teams:squads,rosterDate:roster.date)
+        inputs.availabilityAsOf=observations.min()
+        if observations.count==2{inputs.mode="licensed";inputs.rosterDate=nil}
+        else if !observations.isEmpty{inputs.mode="mixed"}
+        return inputs
     }
     func start(_ id:String,interactive:Bool=true,channel:DataUpdateChannel = .cached) async {
         guard let vm,let db,let initial=fixture(id),let hc=club(initial.home),let ac=club(initial.away),book?.season=="2026/27" else{return}
@@ -738,6 +746,7 @@ final class LeagueStore: ObservableObject {
                 "now":start,"verifiedAt":start,"seed":Int.random(in:1...Int(UInt32.max)),"controlled":controller,"verified":true,
                 "kits":try material.kits.object(),"teamForm":form,"dataMode":material.mode,"dataChannel":channel.rawValue,"usedCachedData":!updated]
             if let date=material.rosterDate{input["rosterAsOf"]=date}
+            if let observation=material.availabilityAsOf{input["availabilityAsOf"]=observation}
             let state:String=try vm.call("Device","start",[input])
             try requireOpen(checked)
             guard let kickoff=checked.kickoff else{throw GameError.message("unconfirmed")}

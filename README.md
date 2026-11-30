@@ -8,6 +8,7 @@ A single-player iPhone football manager for Italy's 2026/27 Serie A season. Choo
 - Start a simulation during the 24 hours before real kickoff. Each fixture has one local attempt. Starting just before kickoff still gives you two full 45-minute halves, added time and a 15-minute interval.
 - Select a formation, starters and substitutes from eligible players. The pitch shows their shirt numbers and kit colours. The commentary identifies the players in English, Simplified Chinese or Japanese. Language follows the system by default and can be changed in Settings.
 - Compare official results and standings with your own simulated season. Both sets of match and player records stay on the device. Simulated reports include shots, headed attempts, shots from crosses and expected goals (xG) for each player.
+- Follow bookings, dismissals, treatment and injury withdrawals in the live commentary. An injured player may play on, or leave a place you can fill under the substitution rules. Expand a player in the simulated post-match report to review incidents with the match minute, shirt number and name. Simulated injuries stay in that match's history.
 
 ### Choosing the data for matchday
 

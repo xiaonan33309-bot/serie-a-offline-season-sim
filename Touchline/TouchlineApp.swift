@@ -217,6 +217,7 @@ struct DataChoiceSheet:ViewModifier {
                     .font(.footnote).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
         }.disabled(needsToken)
+         .accessibilityIdentifier("dataSource."+channel.rawValue)
     }
 }
 struct DataChoiceButton<Label:View>:View {

@@ -62,6 +62,8 @@ struct ReportView:View{
     let sim:Bool
     let id:String
     @State private var expanded:String?
+    @State private var archive:ReportIncidents?
+    @State private var checkedArchive:String?
     var body:some View{
         let rows=l.report(sim,id)
         List{
@@ -76,10 +78,19 @@ struct ReportView:View{
                     Section(l.club(side)?.name(l.language) ?? side){
                         ForEach(rows.filter{$0.club==side}.sorted{($0.number ?? 100)<($1.number ?? 100)}){p in
                             DisclosureGroup(isExpanded:Binding(get:{expanded==p.club+p.id},set:{expanded=$0 ? p.club+p.id:nil})){
+                                let incidents=archive?.byPlayer[p.id] ?? []
                                 if p.appeared==false{Text(l.tr("未出场","Unused substitute","出場なし"))}
                                 else if let started=p.started{Text(started ? l.tr("首发","Starter","先発"):l.tr("替补","Substitute","途中出場")).font(.caption)}
-                                if p.started==false,let entered=p.entered{Text(l.tr("换入","On","出場")+"  \(entered/60)′")}
-                                if let exited=p.exited{Text(l.tr("离场","Off","退場・交代")+"  \(exited/60)′")}
+                                if p.started==false,let entered=p.entered,!incidents.contains(where:{$0.kind=="sub" && $0.b==p.id}){Text(l.tr("换入","On","出場")+"  \(entered/60)′")}
+                                if let exited=p.exited,!incidents.contains(where:{$0.a==p.id && ($0.kind=="sub" || $0.kind=="red" || ($0.kind=="injury" && $0.reason != "continues"))}){Text(l.tr("离场","Off","退場・交代")+"  \(exited/60)′")}
+                                if let archive {
+                                    ForEach(incidents){event in
+                                        HStack(alignment:.firstTextBaseline,spacing:8){
+                                            Text(event.stamp).font(.caption.monospacedDigit())
+                                            Text(matchCommentary(event,archive.game,l)).font(.footnote)
+                                        }.accessibilityElement(children:.combine)
+                                    }
+                                }
                                 if sim, let entry=p.fitnessAtEntry, let exit=p.fitnessAtExit {
                                     let label=p.fitnessHistory == true
                                         ? l.tr("预计体能（上场 → 离场）","Est. condition (on → off)","推定体力（出場 → 終了）")
@@ -96,6 +107,32 @@ struct ReportView:View{
                 }
             }
         }.navigationTitle(sim ? l.tr("模拟赛后统计","Simulated report","シミュレーション記録"):l.tr("真实赛后统计","Real match report","実際の試合記録"))
+            .onChange(of:expanded,initial:true){_,player in
+                guard sim,player != nil,checkedArchive != id else{return}
+                checkedArchive=id
+                archive=(try? l.archived(id)).map{ReportIncidents(game:$0.0,events:$0.1)}
+            }
+    }
+}
+private struct ReportIncidents {
+    let game:LiveGame
+    let byPlayer:[String:[MatchEvent]]
+    init(game:LiveGame,events:[MatchEvent]){
+        self.game=game
+        var indexed:[String:[MatchEvent]]=[:]
+        // Saved commentary is newest-first. Keep one dismissal line for the second caution.
+        for event in events.reversed() where ["yellow","red","injury","sub"].contains(event.kind) {
+            guard let id=event.a else{continue}
+            if event.kind=="red",event.reason=="secondYellow",let prior=indexed[id]?.last,
+               prior.kind=="yellow",prior.time==event.time,prior.half==event.half {
+                indexed[id]?.removeLast()
+            }
+            indexed[id,default:[]].append(event)
+            if event.kind=="sub",let replacement=event.b,replacement != id {
+                indexed[replacement,default:[]].append(event)
+            }
+        }
+        byPlayer=indexed
     }
 }
 let statKeys=["minutes","goals","assists","shots","onTarget","passes","completed","tackles","fouls","yellow","red","saves","interceptions","conceded","ownGoals","offsides"]
@@ -110,7 +147,7 @@ extension ReportView {
 private let styleStatKeys=["dribbleAttempts","longPasses","crosses","keyPasses"]
 private let simulationShotKeys=["headedShots","headedGoals","shotsAfterCross","simXG"]
 func reportStatKeys(_ stats:[String:Double],simulated:Bool)->[String] {
-    let optionalKeys=simulated ? styleStatKeys+simulationShotKeys : styleStatKeys
+    let optionalKeys=simulated ? styleStatKeys+simulationShotKeys+["injuries","injuryWithdrawals"] : styleStatKeys
     return statKeys+optionalKeys.filter{stats[$0] != nil}
 }
 func reportStatValue(_ value:Double?,key:String,language:Language)->String {
@@ -122,6 +159,8 @@ func reportStatValue(_ value:Double?,key:String,language:Language)->String {
 }
 extension LeagueStore{
     func statLabel(_ key:String)->String{
+        if key=="injuries"{return tr("本场模拟受伤","Simulated injuries","シミュレーション内の負傷")}
+        if key=="injuryWithdrawals"{return tr("本场模拟伤退","Simulated injury withdrawals","シミュレーション内の負傷離脱")}
         let a=[["分钟","Minutes","出場時間"],["进球","Goals","得点"],["助攻","Assists","アシスト"],["射门","Shots","シュート"],["射正","On target","枠内"],["传球","Passes","パス"],["成功传球","Completed passes","パス成功"],["抢断","Tackles","タックル"],["犯规","Fouls","ファウル"],["黄牌","Yellow cards","警告"],["红牌","Red cards","退場"],["扑救","Saves","セーブ"]]
         if key=="interceptions"{return tr("拦截","Interceptions","インターセプト")}
         if key=="conceded"{return tr("失球","Goals conceded","失点")}

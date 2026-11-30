@@ -12,13 +12,15 @@ struct MatchMomentCursor {
         latestID = newest.id
         let continuous = previous.map { $0 <= newest.id && $0 >= (events.last?.id ?? newest.id)-1 } ?? false
         let fresh = events.reversed().filter { !continuous || $0.id > (previous ?? -1) }
-        let important = fresh.filter { $0.kind=="kickoff" && $0.id==0 || ["goal","ownGoal","yellow","red","sub","addedTime","half","second","full"].contains($0.kind) }
+        let important = fresh.filter { $0.kind=="kickoff" && $0.id==0 || ["goal","ownGoal","yellow","red","sub","injury","addedTime","half","second","full"].contains($0.kind) }
         // The yellow immediately preceding a second-yellow dismissal has one combined graphic.
         let merged = important.enumerated().compactMap { index, event -> MatchEvent? in
             if event.kind=="yellow", index+1<important.count {
                 let next=important[index+1]
                 if next.kind=="red" && next.reason=="secondYellow" && next.a==event.a && next.time==event.time {return nil}
             }
+            // One injury graphic also identifies an immediate replacement at this stoppage.
+            if event.kind=="sub",events.contains(where:{ $0.kind=="injury" && $0.reason != "continues" && $0.a==event.a && $0.side==event.side && $0.time==event.time }) {return nil}
             return event
         }
         return (continuous, continuous ? merged : Array(merged.suffix(1)))
@@ -162,6 +164,17 @@ private struct MatchMomentStrip: View {
             default:return Caption(title:text("全场结束","Full-time","試合終了"),detail:details,symbol:"flag.checkered")
             }
         case "yellow":return Caption(title:text("黄牌","Yellow card","イエローカード"),detail:team+"  "+player(event.a),art:"yellow")
+        case "injury":
+            if event.reason=="continues" {
+                return Caption(title:text("模拟受伤 · 继续比赛","Simulated injury · plays on","シミュレーション内で負傷・続行"),detail:player(event.a),art:"injury")
+            }
+            let replacement=game.events.first{$0.kind=="sub" && $0.a==event.a && $0.side==event.side && $0.time==event.time}
+            var detail=player(event.a)
+            if let replacement {detail+="\n"+text("换上 ","Replaced by ","交代出場 ")+player(replacement.b)}
+            else if ["noSubstitutions","noWindow","noReplacement"].contains(event.reason ?? "") {
+                detail+=" · "+text("少一人作战","Playing short","数的不利で続行")
+            }
+            return Caption(title:text("模拟伤退","Simulated injury · off","シミュレーション内の負傷離脱"),detail:detail,art:"injuryOff")
         case "red":
             let second=event.reason=="secondYellow"
             return Caption(title:second ? text("两黄变红","Second yellow · sent off","警告2回で退場"):text("红牌罚下","Red card","退場"),

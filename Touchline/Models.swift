@@ -282,6 +282,8 @@ struct ActivePlayer: Codable, Identifiable, Named {
     let number: Int?
     var appeared: Bool
     var yellow,played: Int?
+    var red:Int?
+    var injury:String?
     var fitness: Int?
     var fitnessHistory: Bool?
     var playingTendency: PlayerProfile.PlayingTendency?
@@ -302,6 +304,7 @@ struct ActiveTeam: Codable {
     var subs,windows: Int
     var pending: Bool
     var players: [ActivePlayer]
+    var injuryVacancies:[String:Int]?
 }
 struct MatchEvent: Codable, Identifiable {
     let id,side,time,half,minute,added: Int
@@ -318,6 +321,7 @@ struct LiveGame: Codable {
     var dataChannel: String?
     var verifiedAt: Double?
     var rosterAsOf: String?
+    var availabilityAsOf: Double?
     var usedCachedData: Bool?
     var rulesVersion: Int?
     let fixture: String
@@ -343,15 +347,22 @@ struct DisplayFrame: Decodable {
         let played, yellow: [Int]
         let appeared: [Bool]
         let fitness: [Int]?
+        let injury:[String?]?
+        let red:[Int]?
+        let injuryVacancies:[String:Int]?
 
         func apply(to team: inout ActiveTeam) throws {
             let count=team.players.count
             guard played.count==count, yellow.count==count, appeared.count==count,
-                  fitness == nil || fitness?.count == count else {throw GameError.message("lineup")}
+                  fitness == nil || fitness?.count == count,red == nil || red?.count == count,
+                  injury == nil || injury?.count == count else {throw GameError.message("lineup")}
             team.shape=shape; team.ids=ids; team.subs=subs; team.windows=windows; team.pending=pending
+            team.injuryVacancies=injuryVacancies
             for i in team.players.indices {
                 team.players[i].played=played[i]; team.players[i].yellow=yellow[i]; team.players[i].appeared=appeared[i]
                 if let fitness {team.players[i].fitness=fitness[i]}
+                if let injury {team.players[i].injury=injury[i]}
+                if let red {team.players[i].red=red[i]}
             }
         }
     }

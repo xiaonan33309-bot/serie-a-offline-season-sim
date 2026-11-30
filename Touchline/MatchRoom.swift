@@ -14,6 +14,11 @@ struct MatchRoom:View{
                 Label(l.tr("本半场至少补时 \(added/60) 分钟","At least \(added/60) minutes added this half","このハーフの追加時間は最低\(added/60)分"),systemImage:"timer").font(.subheadline.bold()).foregroundStyle(Ink.leaf)
             }
             HStack{Text(g.confirmed ? l.tr("当场球衣 · 门将预计配色","Match kits · estimated GK kits","試合ユニフォーム・GKは予測色"):l.tr("预计配色","Estimated kits","予測カラー"));Spacer();Text(g.half==1 ? "\(g.teams[0].club) →":"← \(g.teams[0].club)")}.font(.caption).foregroundStyle(.white.opacity(0.78))
+            ForEach(g.teams.filter{$0.ids.compactMap{$0}.count<11},id:\.club){team in
+                let n=team.ids.compactMap{$0}.count
+                Text(l.tr("\(team.club) 场上 \(n) 人","\(team.club) · \(n) players on the pitch","\(team.club)・現在ピッチに\(n)人"))
+                    .font(.caption.bold()).foregroundStyle(Ink.leaf)
+            }
             MatchDataProvenance(game:g).font(.caption).tint(Ink.leaf).foregroundStyle(.white)
             if l.canControl(g) {
                 HStack(spacing:12){
@@ -27,7 +32,7 @@ struct MatchRoom:View{
             if g.phase=="final"{NavigationLink{ReportView(sim:true,id:g.fixture)}label:{Label(l.tr("赛后统计","Match report","試合記録"),systemImage:"list.bullet.rectangle").foregroundStyle(Ink.leaf)}}
             Text(l.tr("文字解说","Commentary","実況")).font(.headline).foregroundStyle(.white).padding(.top,5)
             LazyVStack(alignment:.leading,spacing:12){
-                ForEach(g.events){e in HStack(alignment:.firstTextBaseline,spacing:12){Text(e.stamp).font(.caption.monospacedDigit()).foregroundStyle(Ink.leaf).frame(minWidth:44,alignment:.leading);Text(comment(e,g,l)).font(.subheadline).foregroundStyle(.white);Spacer()}.padding(.vertical,4)}
+                ForEach(g.events){e in HStack(alignment:.firstTextBaseline,spacing:12){Text(e.stamp).font(.caption.monospacedDigit()).foregroundStyle(Ink.leaf).frame(minWidth:44,alignment:.leading);Text(matchCommentary(e,g,l)).font(.subheadline).foregroundStyle(.white);Spacer()}.padding(.vertical,4)}
             }
         }.padding(17)}}.background(Ink.forest).navigationTitle(l.tr("模拟比赛","Simulation","シミュレーション")).navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.topBarLeading){
@@ -64,7 +69,7 @@ struct MatchRoom:View{
         return String(format:"%02d:%02d",offset+g.clock/60,g.clock%60)
     }
 }
-@MainActor private func comment(_ e:MatchEvent,_ g:LiveGame,_ l:LeagueStore)->String{
+@MainActor func matchCommentary(_ e:MatchEvent,_ g:LiveGame,_ l:LeagueStore)->String{
         func name(_ id:String?)->String{
             guard let id,let p=g.teams.lazy.compactMap({$0.players.first(where:{$0.id==id})}).first else{return ""}
             return p.commentaryName(l.language)
@@ -87,6 +92,7 @@ struct MatchRoom:View{
         case "tackle":return l.tr("\(a) 从 \(b) 脚下断球。","\(a) wins the ball from \(b).","\(a)が\(b)からボールを奪う。")
         case "foul":return l.tr("\(a) 对 \(b) 犯规。","\(a) fouls \(b).","\(a)が\(b)にファウル。")
         case "sub":return l.tr("\(a) 下场，\(b) 替补出场。","\(b) replaces \(a).","\(a)に代わり\(b)が出場。")
+        case "injury":return e.injuryCommentary(player:a,language:l.language)
         case "yellow":return l.tr("\(a) 被出示黄牌。","Yellow card for \(a).","\(a)にイエローカード。")
         case "addedTime":
             let minutes=e.minimum.map(String.init) ?? "—"
@@ -106,6 +112,15 @@ struct MatchRoom:View{
         }
     }
 extension MatchEvent {
+    func injuryCommentary(player:String,language:Language)->String {
+        switch reason {
+        case "continues":return language.text("\(player) 在本场模拟中受伤，经处理后继续比赛。","\(player) picks up a simulated injury and plays on after treatment.","\(player)がこのシミュレーションで負傷。手当てを受けてプレーを続行。")
+        case "noSubstitutions":return language.text("\(player) 在本场模拟中伤退。换人名额已用完，球队少一人作战。","\(player) goes off with a simulated injury. With all substitutions used, the team plays short.","\(player)がこのシミュレーションで負傷離脱。交代枠を使い切り、1人少ない状態で続行。")
+        case "noWindow":return language.text("\(player) 在本场模拟中伤退。常规换人窗口已用完，球队暂时少一人。","\(player) goes off with a simulated injury. No regular substitution window remains, so the team plays short.","\(player)がこのシミュレーションで負傷離脱。通常の交代機会が残っておらず、1人少ない状態で続行。")
+        case "noReplacement":return language.text("\(player) 在本场模拟中伤退。没有符合条件的替补，球队少一人作战。","\(player) goes off with a simulated injury. No eligible replacement is available, so the team plays short.","\(player)がこのシミュレーションで負傷離脱。起用できる控えがおらず、1人少ない状態で続行。")
+        default:return language.text("\(player) 在本场模拟中受伤，无法坚持，离开球场。","\(player) cannot continue after a simulated injury and leaves the pitch.","\(player)がこのシミュレーションで負傷。プレーを続けられずピッチを退く。")
+        }
+    }
     func headerCommentary(shooter:String,other:String,language:Language)->String? {
         guard shotBody == "head" else{return nil}
         let cross = shotOrigin == "cross"
@@ -142,7 +157,10 @@ private struct MatchDataProvenance:View {
                         Text(l.tr("所选来源","Selected source","選択した取得先")+" · "+label.title(l.language))
                     }
                     if game.usedCachedData==true {
-                        Text(l.tr("使用本机保存的资料，比赛前的最新变化可能尚未反映。","Using saved data. Recent changes may be missingame.","端末の保存データを使用しています。直前の変更が反映されていない場合があります。"))
+                        Text(l.tr("使用本机保存的资料，比赛前的最新变化可能尚未反映。","Using saved data. Recent changes may be missing.","端末の保存データを使用しています。直前の変更が反映されていない場合があります。"))
+                    }
+                    if let observed=game.availabilityAsOf {
+                        Text(l.tr("已覆盖球队的伤停核验时间","Availability checked for covered squads","対象チームの出場可否を確認した時刻")+" · "+l.language.kickoffLabel(observed))
                     }
                     if let time=game.verifiedAt {
                         Text(l.tr("开赛窗口核验时间","Start window checked","開始可能時間の確認")+" · "+l.language.kickoffLabel(time))
@@ -152,9 +170,14 @@ private struct MatchDataProvenance:View {
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)
             } label: {
-                Text(mode=="open"
-                     ? l.tr("公开名单 · 伤停未确认","Public squads · injuries unconfirmed","公開名簿・けがと出場停止は未確認")
-                     : l.tr("赛前资料 · Sportmonks","Pre-match data · Sportmonks","試合前データ・Sportmonks"))
+                switch mode {
+                case "licensed":
+                    Text(l.tr("赛前资料 · Sportmonks","Pre-match data · Sportmonks","試合前データ・Sportmonks"))
+                case "mixed":
+                    Text(l.tr("部分专业资料 · 另一队伤停未确认","Partial Sportmonks coverage · one squad’s absences unconfirmed","Sportmonksは一部のみ・一方のチームの出場可否は未確認"))
+                default:
+                    Text(l.tr("公开名单 · 伤停未确认","Public squads · injuries and suspensions unconfirmed","公開名簿・けがと出場停止は未確認"))
+                }
             }
         }
     }
@@ -167,7 +190,7 @@ struct ArchiveCommentary:View{
     var body:some View{
         List{if let state{
             if state.dataMode != nil {MatchDataProvenance(game:state)}
-            ForEach(events){e in HStack(alignment:.firstTextBaseline){Text(e.stamp).font(.caption.monospacedDigit()).frame(width:45);Text(comment(e,state,l)).font(.subheadline)}}
+            ForEach(events){e in HStack(alignment:.firstTextBaseline){Text(e.stamp).font(.caption.monospacedDigit()).frame(width:45);Text(matchCommentary(e,state,l)).font(.subheadline)}}
         }}
             .navigationTitle(l.tr("全场文字记录","Full commentary","全実況")).onAppear{do{let archive=try l.archived(id);state=archive.0;events=archive.1}catch{l.notice=error.localizedDescription}}
     }
@@ -224,6 +247,12 @@ private struct TacticsView: View {
                 Section(l.tr("场上球员","On the pitch","出場中の選手")){
                     ForEach(team.ids.compactMap{id in team.players.first{$0.id==id}}) {player in
                         MatchPlayerRow(player:player,keeperSlot:team.ids.first.flatMap{$0}==player.id)
+                    }
+                }
+                let off=team.players.filter{$0.appeared && !team.ids.contains($0.id)}
+                if !off.isEmpty {
+                    Section(l.tr("已离场","Off the pitch","ピッチを退いた選手")){
+                        ForEach(off){player in MatchPlayerRow(player:player)}
                     }
                 }
             }
@@ -318,9 +347,16 @@ private struct MatchPlayerRow:View {
                         : l.tr("体能估算（仅本场）","Condition (this match only)","推定体力（今試合のみ）")
                     Text("\(label)  \(fitness)/100").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
+                if let injury=player.injury {
+                    Label(injury=="continues" ? l.tr("模拟受伤 · 继续比赛","Simulated injury · playing on","シミュレーション内で負傷・続行")
+                          : l.tr("模拟伤退","Off with a simulated injury","シミュレーション内で負傷離脱"),systemImage:"bandage")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Spacer()
-            if (player.yellow ?? 0)>0 {
+            if (player.red ?? 0)>0 {
+                Label(l.tr("罚下","Sent off","退場"),systemImage:"rectangle.portrait.fill").font(.caption).foregroundStyle(.red)
+            }else if (player.yellow ?? 0)>0 {
                 Image(systemName:"rectangle.portrait.fill").foregroundStyle(.yellow)
                     .accessibilityLabel(Text(l.tr("已领黄牌","On a yellow card","警告あり")))
             }
@@ -351,11 +387,20 @@ private struct SubstitutionView: View {
     private func field(_ team:ActiveTeam)->[ActivePlayer]{
         team.ids.compactMap{id in team.players.first{$0.id==id}}
     }
+    private func injurySlots(_ team:ActiveTeam)->[ActivePlayer]{
+        (team.injuryVacancies ?? [:]).sorted{$0.value<$1.value}.compactMap{id,slot in
+            guard team.ids.indices.contains(slot),team.ids[slot]==nil else{return nil}
+            return team.players.first{$0.id==id}
+        }
+    }
+    private func slot(for id:String,in team:ActiveTeam)->Int?{
+        team.ids.firstIndex(where:{$0==id}) ?? team.injuryVacancies?[id]
+    }
     private func candidates(_ team:ActiveTeam,for player:ActivePlayer)->[ActivePlayer]{
-        let keeperSlot=team.ids.first.flatMap{$0}==player.id
+        let keeperSlot=slot(for:player.id,in:team)==0
         return team.players.filter{p in
             team.bench.contains(p.id) && !p.appeared && p.number != nil && (p.role=="GK")==keeperSlot &&
-            !["out","suspended"].contains(p.availability)
+            !["out","suspended"].contains(p.availability) && p.injury != "withdrawn" && (p.red ?? 0)==0
         }.sorted{a,b in
             if (a.role==player.role) != (b.role==player.role){return a.role==player.role}
             return (a.number ?? 100)<(b.number ?? 100)
@@ -366,7 +411,7 @@ private struct SubstitutionView: View {
         let leaving=Set(pairs.map(\.off))
         var numbers=Set(field(team).filter{!leaving.contains($0.id)}.compactMap(\.number))
         for pair in pairs{
-            guard let off=field(team).first(where:{$0.id==pair.off}),
+            guard let off=(field(team)+injurySlots(team)).first(where:{$0.id==pair.off}),
                   let on=candidates(team,for:off).first(where:{$0.id==pair.on}),
                   let n=on.number,numbers.insert(n).inserted else{return false}
         }
@@ -377,9 +422,9 @@ private struct SubstitutionView: View {
         return "#\(p.number ?? 0) \(p.name(l.language))"
     }
     @ViewBuilder private func selections(_ team:ActiveTeam)->some View {
-        if let id=outgoing,let player=field(team).first(where:{$0.id==id}){
-            Section(l.tr("下场","Player off","交代で退く選手")){
-                Button{outgoing=nil}label:{HStack{MatchPlayerRow(player:player,keeperSlot:team.ids.first.flatMap{$0}==player.id);Image(systemName:"arrow.uturn.left")}}
+        if let id=outgoing,let player=(field(team)+injurySlots(team)).first(where:{$0.id==id}){
+            Section(l.tr("被替换球员","Player to replace","交代対象の選手")){
+                Button{outgoing=nil}label:{HStack{MatchPlayerRow(player:player,keeperSlot:slot(for:id,in:team)==0);Image(systemName:"arrow.uturn.left")}}
                     .accessibilityHint(Text(l.tr("重新选择下场球员","Choose another player to come off","交代で退く選手を選び直す")))
             }
             let options=candidates(team,for:player).filter{p in !pairs.contains{$0.on==p.id}}
@@ -393,6 +438,14 @@ private struct SubstitutionView: View {
                 }
             }
         }else{
+            let vacancies=injurySlots(team).filter{p in !pairs.contains{$0.off==p.id}}
+            if !vacancies.isEmpty {
+                Section(l.tr("填补伤退空位","Fill an injury vacancy","負傷離脱した選手の枠")){
+                    ForEach(vacancies){p in
+                        Button{outgoing=p.id;error=""}label:{MatchPlayerRow(player:p,keeperSlot:slot(for:p.id,in:team)==0)}
+                    }
+                }
+            }
             Section(l.tr("选择下场球员","Choose a player to come off","交代で退く選手")){
                 ForEach(field(team).filter{p in !pairs.contains{$0.off==p.id}}){p in
                     Button{outgoing=p.id;error=""}label:{MatchPlayerRow(player:p,keeperSlot:team.ids.first.flatMap{$0}==p.id)}

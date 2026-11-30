@@ -1,4 +1,7 @@
 import XCTest
+import SpriteKit
+import SwiftUI
+import UIKit
 @testable import Touchline
 
 final class DeviceTests:XCTestCase {
@@ -289,6 +292,117 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(try reopened.saved().first?.score,[1,0])
         XCTAssertTrue(try reopened.drafts().isEmpty)
         XCTAssertThrowsError(try reopened.reserve("fixture",at:30,kickoff:100,state:"another seed"))
+    }
+}
+
+extension DeviceTests {
+    @MainActor func testStoreScreenCapturesUseActualMatchViews() async throws {
+        let vm = try Runtime()
+        var season = try JSONDecoder().decode(Season.self, from: Data(Runtime.resource("season", "json").utf8))
+        let index = try XCTUnwrap(season.fixtures.firstIndex { $0.home == "INT" && $0.away == "MIL" })
+        var fixture = season.fixtures[index]
+        let start: Double = 1_800_000_000
+        let kickoff = start + 21_600
+        fixture.status = "scheduled"
+        fixture.kickoff = kickoff
+        fixture.score = nil
+        season.fixtures[index] = fixture
+        let clubs = try [fixture.home, fixture.away].map { id in try XCTUnwrap(season.clubs.first { $0.id == id }) }
+        for i in season.players.indices where [fixture.home, fixture.away].contains(season.players[i].club) {
+            // The offline test supplies a complete availability response for these two squads.
+            season.players[i].availability = "available"
+            season.players[i].statsCovered = true
+        }
+        let squads = clubs.map { club in season.players.filter { $0.club == club.id } }
+        let input: Payload = ["f": try fixture.object(), "clubs": try clubs.object(), "players": try squads.object(),
+                              "now": start, "verified": true, "seed": 31337, "controlled": 0]
+        let initial: String = try vm.call("Device", "start", [input])
+        let _: String = try vm.call("Device", "restore", [initial])
+        let live: LiveGame = try vm.call("Device", "tick", [fixture.id, start + 2270])
+        XCTAssertEqual(live.phase, "playing")
+        XCTAssertGreaterThan(live.motion.to.count, 18)
+        XCTAssertFalse(live.events.isEmpty)
+        let finish = start + 10_800
+        let final: LiveGame = try vm.call("Device", "tick", [fixture.id, finish])
+        XCTAssertEqual(final.phase, "final")
+        let state: String = try vm.call("Device", "save", [fixture.id])
+        let rows: [ReportPlayer] = try vm.call("Device", "report", [fixture.id])
+        let player = try XCTUnwrap(rows.filter { $0.club == fixture.home && $0.appeared == true }
+            .min { ($0.number ?? 100) < ($1.number ?? 100) })
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let db = try Database(url: url)
+        try db.set("season-v1", season)
+        try db.reserve(fixture.id, at: start, kickoff: kickoff, state: initial)
+        XCTAssertTrue(try db.finish(fixture.id, at: finish, state: state, score: final.score, report: rows))
+        let store = LeagueStore(databaseURL: url)
+        store.boot()
+        store.clubID = fixture.home
+        store.language = .en
+        XCTAssertEqual(store.report(true, fixture.id).count, rows.count)
+        let display = MatchDisplay(capturing: live)
+        try await captureStoreScreen("StorePitch", view: MatchRoom(), store: store, display: display, requiresPitch: true)
+        try await captureStoreScreen("StoreLineup", view: LineupView(club: clubs[0]), store: store, display: display)
+        try await captureStoreScreen("StoreReport", view: ReportView(sim: true, id: fixture.id, openedPlayer: player),
+                                     store: store, display: display)
+    }
+
+    @MainActor private func captureStoreScreen<Screen: View>(
+        _ name: String, view: Screen, store: LeagueStore, display: MatchDisplay, requiresPitch: Bool = false
+    ) async throws {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = try XCTUnwrap(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
+        let original = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
+        let content = NavigationStack { view }
+            .environmentObject(store).environmentObject(display)
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .preferredColorScheme(.light).tint(Ink.green)
+        window.rootViewController = UIHostingController(rootView: content)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; original?.makeKeyAndVisible() }
+        window.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 750_000_000)
+        window.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        format.opaque = true
+        let pitch = pitchView(in: window)
+        let liveTexture: UIImage?
+        if requiresPitch {
+            let fieldView = try XCTUnwrap(pitch)
+            let field = try XCTUnwrap(fieldView.scene as? PitchScene)
+            let texture = try XCTUnwrap(fieldView.texture(from: field, crop: CGRect(origin: .zero, size: field.size)))
+            liveTexture = UIImage(cgImage: texture.cgImage())
+        } else {
+            liveTexture = nil
+        }
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { context in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            // UIKit snapshots can omit Metal layers. Composite the same on-screen SpriteKit scene at its actual bounds.
+            if let pitch, let liveTexture {
+                let bounds = pitch.convert(pitch.bounds, to: window)
+                context.cgContext.saveGState()
+                UIBezierPath(roundedRect: bounds, cornerRadius: 12).addClip()
+                liveTexture.draw(in: bounds)
+                context.cgContext.restoreGState()
+            }
+        }
+        let png = try XCTUnwrap(image.pngData())
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = name + ".png"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor private func pitchView(in view: UIView) -> SKView? {
+        if let sprite = view as? SKView, sprite.scene is PitchScene { return sprite }
+        for child in view.subviews {
+            if let found = pitchView(in: child) { return found }
+        }
+        return nil
     }
 }
 

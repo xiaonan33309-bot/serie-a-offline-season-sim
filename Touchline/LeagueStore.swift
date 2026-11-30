@@ -18,6 +18,13 @@ enum MatchClock {
 @MainActor
 final class MatchDisplay: ObservableObject {
     @Published fileprivate(set) var game:LiveGame?
+#if DEBUG
+    init() {}
+    convenience init(capturing frame: LiveGame) {
+        self.init()
+        game = frame
+    }
+#endif
 }
 struct ScoringLeader:Named,Identifiable {
     let id,en:String

@@ -99,6 +99,14 @@ struct ReportView:View{
     }
 }
 let statKeys=["minutes","goals","assists","shots","onTarget","passes","completed","tackles","fouls","yellow","red","saves","interceptions","conceded","ownGoals","offsides"]
+#if DEBUG
+extension ReportView {
+    init(sim: Bool, id: String, openedPlayer: ReportPlayer) {
+        self.init(sim: sim, id: id)
+        _expanded = State(initialValue: openedPlayer.club + openedPlayer.id)
+    }
+}
+#endif
 private let styleStatKeys=["dribbleAttempts","longPasses","crosses","keyPasses"]
 private let simulationShotKeys=["headedShots","headedGoals","shotsAfterCross","simXG"]
 func reportStatKeys(_ stats:[String:Double],simulated:Bool)->[String] {

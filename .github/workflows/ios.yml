@@ -72,7 +72,21 @@ jobs:
         run: |
           xcodebuild test -project Touchline.xcodeproj -scheme Touchline \
             -destination "platform=iOS Simulator,id=$IPHONE_UDID" \
+            -resultBundlePath "$RUNNER_TEMP/Touchline-tests.xcresult" \
             -parallel-testing-enabled NO -destination-timeout 120
+      - name: Export the three native product screenshots
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Touchline-tests.xcresult" \
+            --output-path "$RUNNER_TEMP/test-attachments"
+          python3 Tools/export-store-captures.py "$RUNNER_TEMP/test-attachments" "$RUNNER_TEMP/store-captures"
+      - name: Upload native product screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Touchline-store-screens
+          path: ${{ runner.temp }}/store-captures/*.png
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
 
   archive:
     name: Unsigned iPhone release archive

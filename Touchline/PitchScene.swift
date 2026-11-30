@@ -16,7 +16,7 @@ final class PitchScene:SKScene{
     private var fieldBaked=false
     private var flightStart=CGPoint.zero,flightEnd=CGPoint.zero
     private var playerPaths:[(node:SKNode,from:CGPoint,dx:CGFloat,dy:CGFloat)]=[]
-    init(){super.init(size:CGSize(width:660,height:438));scaleMode = .aspectFit;backgroundColor=UIColor(red:0.09,green:0.29,blue:0.21,alpha:1);addChild(field);addChild(players);ball.zPosition=4;ball.fillColor = .white;ball.strokeColor = .black;ball.lineWidth=1.5;addChild(ball);drawField()}
+    override init(){super.init(size:CGSize(width:660,height:438));scaleMode = .aspectFit;backgroundColor=UIColor(red:0.09,green:0.29,blue:0.21,alpha:1);addChild(field);addChild(players);ball.zPosition=4;ball.fillColor = .white;ball.strokeColor = .black;ball.lineWidth=1.5;addChild(ball);drawField()}
     required init?(coder:NSCoder){nil}
     override func didMove(to view:SKView){
         guard !fieldBaked,let texture=view.texture(from:field,crop:CGRect(origin:.zero,size:size)) else{return}

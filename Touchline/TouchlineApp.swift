@@ -10,6 +10,9 @@ struct TouchlineApp: App {
             RootView().environmentObject(league).environmentObject(league.display)
                 .environment(\.locale,league.language.locale)
                 .tint(Ink.green)
+                .onReceive(NotificationCenter.default.publisher(for:NSLocale.currentLocaleDidChangeNotification)) { _ in
+                    league.refreshSystemLanguage()
+                }
                 .onReceive(NotificationCenter.default.publisher(for:UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                     league.refreshLocalIdentity()
                 }
@@ -135,7 +138,7 @@ struct Matchday:View {
                 VStack(alignment:.leading,spacing:18){
                     HStack{Text(l.tr("下一场","NEXT MATCH","次の試合")).font(.caption.weight(.heavy)).tracking(1.6);Spacer();Text("MD \(String(format:"%02d",f.round))").font(.caption.monospaced())}.foregroundStyle(Ink.leaf)
                     VStack(alignment:.leading,spacing:3){Text(l.club(f.home)?.name(l.language) ?? f.home);Text(l.club(f.away)?.name(l.language) ?? f.away).foregroundStyle(.white.opacity(0.78))}.font(.system(.largeTitle,design:.rounded,weight:.heavy)).fixedSize(horizontal:false,vertical:true)
-                    Text(f.kickoff.map{Date(timeIntervalSince1970:$0).formatted(date:.abbreviated,time:.shortened)} ?? l.tr("第 \(f.round) 轮 · 开球时间待定","Matchday \(f.round) · Kickoff TBC","第\(f.round)節 · 開始時刻未定")).font(.subheadline)
+                    Text(f.kickoff.map(l.language.kickoffLabel) ?? l.tr("第 \(f.round) 轮 · 开球时间待定","Matchday \(f.round) · Kickoff TBC","第\(f.round)節 · 開始時刻未定")).font(.subheadline)
                     Divider().overlay(.white.opacity(0.4))
                     NavigationLink{FixtureView(id:f.id)}label:{HStack{Text(l.tr("进入赛前准备","Match preparation","試合の準備"));Spacer();Image(systemName:"arrow.up.right")}.font(.headline).foregroundStyle(Ink.leaf)}
                 }.padding(22).foregroundStyle(.white).background(Ink.forest,in:RoundedRectangle(cornerRadius:22))
@@ -154,7 +157,7 @@ struct FixtureRow:View{
             VStack(alignment:.leading,spacing:5){Text(l.club(f.home)?.name(l.language) ?? f.home);Text(l.club(f.away)?.name(l.language) ?? f.away)}.font(.subheadline.bold()).foregroundStyle(Ink.black)
             Spacer()
             if let sc=f.score,sc.count==2{VStack(spacing:4){Text("\(sc[0])");Text("\(sc[1])")}.font(.headline.monospacedDigit())}
-            else {Text(f.kickoff.map{Date(timeIntervalSince1970:$0).formatted(date:.abbreviated,time:.shortened)} ?? l.tr("时间待定","TBC","時刻未定")).font(.caption).foregroundStyle(Ink.quiet)}
+            else {Text(f.kickoff.map(l.language.kickoffLabel) ?? l.tr("时间待定","TBC","時刻未定")).font(.caption).foregroundStyle(Ink.quiet)}
         }.padding(.vertical,5)
     }
 }
@@ -308,7 +311,7 @@ struct LineupView:View{
                 save()
             })){ForEach(shapes,id:\.self){Text($0)}}} footer:{
                 if let kickoff {
-                    let time=Date(timeIntervalSince1970:kickoff).formatted(date:.abbreviated,time:.shortened)
+                    let time=l.language.kickoffLabel(kickoff)
                     Text(l.tr("按 \(time) 开球时估计体能（0–100）。— 表示资料不足。","Estimated fitness at kickoff (\(time)), 0–100. A dash means insufficient data.","\(time) のキックオフ時点の推定体力（0–100）。資料不足は「—」で表示します。"))
                 }else{
                     Text(l.tr("显示当前估计体能（0–100）。— 表示资料不足。","Current estimated fitness, 0–100. A dash means insufficient data.","現在の推定体力（0–100）。資料不足は「—」で表示します。"))

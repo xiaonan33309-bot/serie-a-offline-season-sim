@@ -1,4 +1,4 @@
-"""Copy only the three named App Store capture attachments from an xcresult export."""
+"""Export the three named App Store screens in all three supported languages."""
 
 import json
 import re
@@ -19,32 +19,37 @@ def attachments(node):
             yield from attachments(child)
 
 
+def copy_screen(source, exported, name, output):
+    pattern = re.compile(r"^" + re.escape(name) + r"(?:\.png)?(?:$|_[0-9]+[_-])", re.IGNORECASE)
+    matches = set()
+    for entry in exported:
+        if any(pattern.match(str(entry.get(key, ""))) for key in ("suggestedHumanReadableName", "name", "exportedFileName")):
+            path = (source / entry["exportedFileName"]).resolve()
+            if not path.is_relative_to(source.resolve()):
+                raise ValueError("Invalid xcresult attachment filename")
+            matches.add(path)
+    if len(matches) != 1:
+        raise ValueError(f"Expected one {name} attachment, found {len(matches)}")
+    path, = matches
+    with path.open("rb") as image:
+        header = image.read(24)
+    if header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+        raise ValueError(f"{name} is not a PNG")
+    width, height = struct.unpack(">II", header[16:24])
+    if width < 900 or height < width:
+        raise ValueError(f"Unexpected {name} dimensions: {width} × {height}")
+    shutil.copyfile(path, output)
+    print(f"{name}: {width} × {height}")
+
+
 def main(source, destination):
     record = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
     exported = list(attachments(record))
-    destination.mkdir(parents=True, exist_ok=True)
-    for name in ("StorePitch", "StoreLineup", "StoreReport"):
-        pattern = re.compile(r"^" + name + r"(?:$|[. _-])", re.IGNORECASE)
-        matches = set()
-        for entry in exported:
-            filename = entry["exportedFileName"]
-            if any(pattern.match(str(entry.get(key, ""))) for key in ("suggestedHumanReadableName", "name", "exportedFileName")):
-                path = (source / filename).resolve()
-                if not path.is_relative_to(source.resolve()):
-                    raise ValueError("Invalid xcresult attachment filename")
-                matches.add(path)
-        if len(matches) != 1:
-            raise ValueError(f"Expected one {name} attachment, found {len(matches)}")
-        path, = matches
-        with path.open("rb") as image:
-            header = image.read(24)
-        if header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
-            raise ValueError(f"{name} is not a PNG")
-        width, height = struct.unpack(">II", header[16:24])
-        if width < 900 or height < width:
-            raise ValueError(f"Unexpected {name} dimensions: {width} × {height}")
-        shutil.copyfile(path, destination / f"{name}.png")
-        print(f"{name}: {width} × {height}")
+    for tag in ("en-US", "zh-Hans", "ja"):
+        folder = destination / tag
+        folder.mkdir(parents=True, exist_ok=True)
+        for screen in ("StorePitch", "StoreLineup", "StoreReport"):
+            copy_screen(source, exported, f"{screen}-{tag}", folder / f"{screen}.png")
 
 
 if __name__ == "__main__":

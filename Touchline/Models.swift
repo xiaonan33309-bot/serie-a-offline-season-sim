@@ -8,15 +8,34 @@ enum GameError: LocalizedError {
     var errorDescription: String? { if case .message(let message) = self { return message }; return nil }
 }
 enum Language: String, CaseIterable { case system, zh, en, ja
-    var resolved: Language {
-        guard self == .system else { return self }
-        let l = Locale.preferredLanguages.first ?? "en"
-        return l.hasPrefix("zh") ? .zh : l.hasPrefix("ja") ? .ja : .en
+    static func preference(stored:String?) -> Language {
+        stored.flatMap(Language.init(rawValue:)) ?? .system
     }
+    func resolve(preferred:[String]) -> Language {
+        guard self == .system else { return self }
+        let primary=preferred.first?.replacingOccurrences(of:"_",with:"-").split(separator:"-").first?.lowercased()
+        switch primary { case "zh":return .zh; case "ja":return .ja; default:return .en }
+    }
+    var resolved: Language { self == .system ? resolve(preferred:Locale.preferredLanguages) : self }
     func text(_ zh: String, _ en: String, _ ja: String) -> String {
         switch resolved { case .zh: return zh; case .ja: return ja; default: return en }
     }
-    var locale: Locale { self == .system ? .autoupdatingCurrent : Locale(identifier: rawValue) }
+    func formattingLocale(preferred:[String],current:Locale) -> Locale {
+        guard self == .system else { return Locale(identifier:rawValue) }
+        let language=resolve(preferred:preferred)
+        if current.language.languageCode?.identifier == language.rawValue { return current }
+        if let tag=preferred.first,Locale(identifier:tag).language.languageCode?.identifier == language.rawValue {
+            return Locale(identifier:tag)
+        }
+        return Locale(identifier:language.rawValue)
+    }
+    var locale: Locale {
+        self == .system ? formattingLocale(preferred:Locale.preferredLanguages,current:.autoupdatingCurrent)
+                        : Locale(identifier:rawValue)
+    }
+    func kickoffLabel(_ timestamp:Double) -> String {
+        Date(timeIntervalSince1970:timestamp).formatted(Date.FormatStyle(date:.abbreviated,time:.shortened).locale(locale))
+    }
 }
 protocol Named {
     var en: String { get }
@@ -24,7 +43,10 @@ protocol Named {
     var ja: String? { get }
 }
 extension Named {
-    func name(_ l: Language) -> String { l.text(zh ?? en, en, ja ?? en) }
+    func name(_ l: Language) -> String {
+        let selected=l.text(zh ?? en,en,ja ?? en)
+        return selected.allSatisfy(\.isWhitespace) ? en : selected
+    }
 }
 struct Club: Codable, Identifiable, Named {
     let id, en, official, homeKit, awayKit: String
@@ -259,6 +281,13 @@ struct ActivePlayer: Codable, Identifiable, Named {
     var fitnessHistory: Bool?
     var playingTendency: PlayerProfile.PlayingTendency?
     var positions: [PlayerPosition]?
+}
+extension ActivePlayer {
+    func commentaryName(_ language:Language) -> String {
+        let playerName=name(language)
+        guard let number else {return playerName}
+        return language.text("\(number) 号 \(playerName)","#\(number) \(playerName)","\(number)番 \(playerName)")
+    }
 }
 struct ActiveTeam: Codable {
     let club,kit: String

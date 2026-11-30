@@ -66,8 +66,7 @@ struct MatchRoom:View{
 @MainActor private func comment(_ e:MatchEvent,_ g:LiveGame,_ l:LeagueStore)->String{
         func name(_ id:String?)->String{
             guard let id,let p=g.teams.lazy.compactMap({$0.players.first(where:{$0.id==id})}).first else{return ""}
-            guard let number=p.number else{return p.name(l.language)}
-            return l.tr("\(number) 号 \(p.name(l.language))","#\(number) \(p.name(l.language))","\(number)番 \(p.name(l.language))")
+            return p.commentaryName(l.language)
         }
         let a=name(e.a),b=name(e.b)
         if let header=e.headerCommentary(shooter:a,other:b,language:l.language){return header}

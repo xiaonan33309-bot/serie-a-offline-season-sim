@@ -1,10 +1,53 @@
 import XCTest
+import Combine
 import SpriteKit
 import SwiftUI
 import UIKit
 @testable import Touchline
 
 final class DeviceTests:XCTestCase {
+    func testLanguageDefaultsOverridesAndUnsupportedSystemLanguage() {
+        XCTAssertEqual(Language.preference(stored:nil),.system)
+        XCTAssertEqual(Language.preference(stored:"retired-option"),.system)
+        XCTAssertEqual(Language.preference(stored:"ja"),.ja)
+        for (tag,expected) in [("zh-Hans-CN",Language.zh),("zh_Hant_TW",.zh),("JA-jp",.ja),("en-SG",.en),("it-IT",.en)] {
+            XCTAssertEqual(Language.system.resolve(preferred:[tag]),expected)
+            XCTAssertEqual(Language.ja.resolve(preferred:[tag]),.ja)
+        }
+        let italian=Locale(identifier:"it_IT")
+        XCTAssertEqual(Language.system.formattingLocale(preferred:["it-IT"],current:italian).language.languageCode?.identifier,"en")
+        XCTAssertEqual(Language.system.formattingLocale(preferred:["ja-JP"],current:italian).language.languageCode?.identifier,"ja")
+        XCTAssertEqual(Language.zh.formattingLocale(preferred:["ja-JP"],current:italian).language.languageCode?.identifier,"zh")
+    }
+
+    func testPlayerNameAndShirtNumberFollowTheCurrentCommentaryLanguage() throws {
+        let decoder=JSONDecoder()
+        let multilingual=#"{"id":"p","en":"Luca","zh":"卢卡","ja":"ルカ","number":9,"role":"FW","availability":"available","appeared":true}"#
+        let player=try decoder.decode(ActivePlayer.self,from:Data(multilingual.utf8))
+        XCTAssertEqual(player.commentaryName(.en),"#9 Luca")
+        XCTAssertEqual(player.commentaryName(.zh),"9 号 卢卡")
+        XCTAssertEqual(player.commentaryName(.ja),"9番 ルカ")
+        let missing=#"{"id":"q","en":"Noah","zh":"   ","role":"FW","availability":"available","appeared":true}"#
+        let fallback=try decoder.decode(ActivePlayer.self,from:Data(missing.utf8))
+        XCTAssertEqual(fallback.commentaryName(.zh),"Noah")
+        XCTAssertEqual(fallback.commentaryName(.ja),"Noah")
+    }
+
+    @MainActor func testSystemChangesInvalidateOnlyAutomaticLanguage() {
+        let store=LeagueStore()
+        store.language = .system
+        var changes=0
+        let observation=store.objectWillChange.sink {changes+=1}
+        store.refreshSystemLanguage()
+        XCTAssertEqual(changes,1)
+        store.language = .ja
+        let before=changes
+        store.refreshSystemLanguage()
+        XCTAssertEqual(changes,before)
+        XCTAssertEqual(store.language,.ja)
+        observation.cancel()
+    }
+
     func testLocalIdentityIsAppScopedAndDoesNotExposeVendorSeed() throws {
         let seed=try XCTUnwrap(UUID(uuidString:"DF75D9AF-A28A-42D4-B414-E6857B961C40"))
         let id=LocalPlayerIdentity.derive(seed:seed,namespace:"sample.app")
@@ -338,13 +381,18 @@ extension DeviceTests {
         let store = LeagueStore(databaseURL: url)
         store.boot()
         store.clubID = fixture.home
-        store.language = .en
         XCTAssertEqual(store.report(true, fixture.id).count, rows.count)
         let display = MatchDisplay(capturing: live)
-        try await captureStoreScreen("StorePitch", view: MatchRoom(), store: store, display: display, requiresPitch: true)
-        try await captureStoreScreen("StoreLineup", view: LineupView(club: clubs[0]), store: store, display: display)
-        try await captureStoreScreen("StoreReport", view: ReportView(sim: true, id: fixture.id, openedPlayer: player),
-                                     store: store, display: display)
+        let languages: [(Language, String)] = [(.en, "en-US"), (.zh, "zh-Hans"), (.ja, "ja")]
+        for (language, tag) in languages {
+            store.language = language
+            try await captureStoreScreen("StorePitch-\(tag)", view: MatchRoom(), store: store, display: display,
+                                         requiresPitch: true)
+            try await captureStoreScreen("StoreLineup-\(tag)", view: LineupView(club: clubs[0]),
+                                         store: store, display: display)
+            try await captureStoreScreen("StoreReport-\(tag)", view: ReportView(sim: true, id: fixture.id, openedPlayer: player),
+                                         store: store, display: display)
+        }
     }
 
     @MainActor private func captureStoreScreen<Screen: View>(
@@ -358,7 +406,7 @@ extension DeviceTests {
         window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
         let content = NavigationStack { view }
             .environmentObject(store).environmentObject(display)
-            .environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.locale, store.language.locale)
             .preferredColorScheme(.light).tint(Ink.green)
         window.rootViewController = UIHostingController(rootView: content)
         window.makeKeyAndVisible()

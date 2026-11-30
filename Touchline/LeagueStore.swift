@@ -36,7 +36,7 @@ struct ScoringLeader:Named,Identifiable {
 final class LeagueStore: ObservableObject {
     @Published var book: Season? { didSet { tableCache.removeAll() } }
     @Published var clubID = UserDefaults.standard.string(forKey:"club") ?? ""
-    @Published var language = Language(rawValue:UserDefaults.standard.string(forKey:"language") ?? "") ?? .system
+    @Published var language = Language.preference(stored:UserDefaults.standard.string(forKey:"language"))
     @Published var saved: [SavedMatch]=[] { didSet { tableCache[true]=nil } }
     private var tableCache:[Bool:[Standing]]=[:]
     private var abandonedIDs=Set<String>()
@@ -98,6 +98,11 @@ final class LeagueStore: ObservableObject {
     func tr(_ zh: String,_ en: String,_ ja: String)->String{language.text(zh,en,ja)}
     func choose(_ id: String){clubID=id;UserDefaults.standard.set(id,forKey:"club")}
     func language(_ v: Language){language=v;UserDefaults.standard.set(v.rawValue,forKey:"language")}
+    // The saved value stays .system across changes to the phone's language.
+    // Invalidate dependent views without overwriting the user's preference.
+    func refreshSystemLanguage() {
+        if language == .system { objectWillChange.send() }
+    }
     func club(_ id: String)->Club?{book?.clubs.first{$0.id==id}}
     func fixture(_ id: String)->Fixture?{book?.fixtures.first{$0.id==id}}
     func profile(_ player:Player)->PlayerProfile? {
@@ -157,6 +162,7 @@ final class LeagueStore: ObservableObject {
     }
     func becameActive() {
         foreground=true
+        refreshSystemLanguage()
         forecastTask?.cancel();forecastTask=nil
         boot()
         refreshLocalIdentity()

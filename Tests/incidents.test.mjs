@@ -12,6 +12,14 @@ const players=clubs.map(c=>league.players.filter(p=>p.club===c.id).map(p=>({...p
 function game(seed=7){
   return Engine.make({f,clubs,players,now:99000,seed,controlled:0,verified:true,incidentVersion:1});
 }
+test('enabling the independent incident generator preserves every football action until an injury occurs',()=>{
+  const old=Engine.make({f,clubs,players,now:99000,seed:7,controlled:0,verified:true});
+  const current=game();current.incidents.threshold=10000;
+  Engine.advance(old,old.start+16000);Engine.advance(current,current.start+16000);
+  assert.deepEqual(current.events,old.events);assert.deepEqual(current.score,old.score);
+  assert.equal(current.rng,old.rng);assert.equal(current.elapsed,old.elapsed);
+  assert.equal(old.incidents,undefined);
+});
 function independentDraws(seed){
   const draw=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296};
   draw();return [draw(),draw()];

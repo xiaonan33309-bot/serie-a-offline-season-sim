@@ -35,7 +35,8 @@ function brief(s,now,timing=clock(s,now)){
 function teamUpdate(s,index){
   const t=s.teams[index],players=Object.values(t.squad);
   return {shape:t.shape,ids:t.ids,subs:t.subs,windows:t.windows,pending:!!s.pending[index],injuryVacancies:t.injuryVacancies,
-    injury:s.incidents?players.map(p=>p.injury||null):undefined,red:players.map(p=>p.stats.red||0),
+    injury:s.incidents&&players.some(p=>p.injury)?players.map(p=>p.injury||null):undefined,
+    red:players.some(p=>p.stats.red)?players.map(p=>p.stats.red||0):undefined,
     played:players.map(p=>p.played),yellow:players.map(p=>p.stats.yellow||0),appeared:players.map(p=>p.appeared),
     fitness:s.fitnessVersion===1?players.map(Engine.matchFitness):undefined};
 }

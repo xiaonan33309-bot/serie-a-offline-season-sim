@@ -1,0 +1,91 @@
+# How the match engine works
+
+The simulator plays one possession at a time. A pass changes who has the ball and where the next decision happens. A shot samples its outcome at that location. Goals update the score immediately in the simulation state, and the display reveals the event as the ball arrives. The clock, tactics and reports all read the same match state.
+
+| Responsibility | Implementation |
+| --- | --- |
+| Verify a real fixture, refresh player inputs, select lineups, start and settle matches | [LeagueStore.swift](../Touchline/LeagueStore.swift) |
+| Normalize availability, positions, season totals, recent appearances and verified results | [feeds.js](../Touchline/Resources/feeds.js) |
+| Choose runs, passes and shots, handle restarts and return player statistics | [engine.js](../Touchline/Resources/engine.js) |
+| Restore sessions, apply timed commands, compute display deltas and forecast the final whistle | [device.js](../Touchline/Resources/device.js) |
+| Persist checkpoints, terminal results and real or simulated player reports | [Storage.swift](../Touchline/Storage.swift) |
+
+## What enters a match
+
+The live-season path permits one reservation per fixture. The fixture must be scheduled with a confirmed kickoff, and the start time must be in the half-open interval `[kickoff − 86,400 seconds, kickoff)`. Starting ten minutes before kickoff still gives the simulation two full halves. The app verifies both teams through the user's data provider before reserving the fixture. The match then runs locally in JavaScriptCore. Tests can construct a verified fixture directly with invented data.
+
+`Engine.make` builds the two lineups, assigns shirt numbers, initializes fresh match statistics and freezes the inputs used for new decisions. Each side needs eleven distinct eligible starters, including a goalkeeper. The automatic lineup considers registered positions and evidence of positional fit. A saved manager selection takes precedence when valid. Keep a missing provider statistic distinct from an observed zero.
+
+| Input | How it changes play |
+| --- | --- |
+| Player skill | Passing uses `(completed + 48) / (attempts + 60)` and finishing uses `(goals + 2) / (shots + 20)` when the denominators are usable. Bounds limit extreme values. Each skill mixes season and recent estimates with a recent weight of `0.38 × recentMinutes / (recentMinutes + 120)`. |
+| Playing habits | At least 450 season minutes qualify a player for a comparison with positional action rates. Departures from those rates influence shot volume, receiving passes, take-ons, long balls, crosses, chance creation and interceptions. Key-pass and interception comparisons require a sufficiently broad reference from the same source. Nationality and language are display fields. |
+| Fitness | Observed minutes from the previous 14 days contribute `minutes / 90 × 2^(−hoursSinceKickoff / 36)` per appearance. Starting load scales by 0.24 for outfield players and 0.09 for goalkeepers and is capped at 0.28. Committed movement then accumulates sustained effort and short bursts. An age term modifies high-intensity effort. This produces a game estimate of readiness. |
+| Club strength and form | Historical team ratings provide attack and goals-conceded parameters. The recent-form adapter uses up to ten subsequently verified league results outside the original training set. It compares goals with expectations for the actual opponents and venues, using a 56-day half-life and 12 goals of smoothing on both sides of each ratio. Positive defensive adjustment means the team conceded more than expected. Each log adjustment is capped at ±0.10. The attacker's attack and opponent's defence combine once into a shot-frequency multiplier capped in log space at ±0.18. |
+
+## Following one attack
+
+1. **Position the teams.** The 105 × 68 metre pitch uses an attacking coordinate system with the goal at `(105, 34)`. The teams switch ends at half-time. Formation slots follow the ball within bounds. The ball-side fullback can overlap, midfielders can offer support and the defending shape narrows. Players move toward these targets with finite speed. SpriteKit interpolates the committed motion for display.
+2. **Choose an action.** Ordinary decisions span three to seven simulated seconds, shortened at a half boundary. The engine considers a shot, a restart, a foul, a carry or a pass as the situation permits. The score and remaining time affect urgency. Playing short-handed changes available teammates, passing lanes and shot frequency. A numerical advantage disappears when both sides have the same number of players.
+3. **Pick a receiver.** For each teammate, the engine scores forward progress, change in expected threat (xT), pass length, interception risk, support and the players' habits. It samples from exponentially weighted choices. The xT surface uses 12 × 8 cells. The arrival model estimates whether defenders can reach the midpoint or end of a pass using reaction time, velocity and ball flight. A failed pass is intercepted at the first reachable quarter-flight sample when available. Offside is judged from the receiver's position at release and penalized when involved, with a direct goal-kick exception. [Expected threat model](https://socceraction.readthedocs.io/en/latest/documentation/valuing_actions/xT.html) · [Friends of Tracking pitch-control examples](https://github.com/Friends-of-Tracking-Data-FoTD/LaurieOnTracking)
+4. **Decide whether to shoot.** Distance upfield, team matchup, venue, score, the shooter's habits, recent form, manpower and the previous delivery determine the attempt rate. The venue plan allocates chances between the two sides using complementary factors `1 + tanh(edge / 2)` and `1 − tanh(edge / 2)`. A completed ball from a teammate is attributed to the shot only when the shooter received it, it was the immediately preceding event in the same half, and at most eight seconds elapsed. Cross, long-pass and ordinary-pass receptions have separate box and outside-box rates. A controlled dribble leads to a foot shot.
+5. **Resolve the attempt.** The location model uses logistic regression on an intercept, distance to goal divided by 15, angle subtended by the 7.32 m goal and a header indicator. The engine adjusts this base rate for finishing, opponent strength, goalkeeper ability and a clear look at goal. Its last open-play adjustment scales the odds: `pFinal = p × scale / (1 + p × (scale − 1))`. A fresh random draw determines the goal. Penalties use a separate base of 89 goals in 126 tagged Italian penalties, adjusted for taker and keeper. The final pre-outcome probability goes into the shooter's simulated xG. Own goals do not add an attempt or xG to a shooter.
+
+## Match time, commands and persistence
+
+All timestamps at the JavaScript boundary are seconds. `elapsed` includes the 900-second half-time break. `play` counts time in playing halves, including their stoppages, and `inHalf` resets at the interval. Each half has 2,700 regulation seconds. The referee accumulates actual simulated restart delays. At regulation time the board shows the number of completed minutes lost. The final whistle uses accumulated seconds, including new delays during added time, and allows an awarded penalty to finish.
+
+The manager may change formation or submit substitutions. A formation remaps the outfield slots. A substitution batch executes at the next stoppage, or immediately during half-time. A team has five changes and three regular substitution windows. A half-time batch consumes players but no regular window. A dismissal removes an on-field player. The engine handles a replacement goalkeeper and abandons a match if a side falls below seven players.
+
+Background execution follows elapsed time. iOS can suspend the process. A forecast on a copy estimates the finish time so the app can request an OS wake; an actual wake or return to the foreground advances the saved match. An explicit interruption freezes play, including pending commands and the RNG state. A pre-kickoff resume shifts the simulated start by the pause duration; an expired interruption yields no simulated result. Full time commits the score and player reports together. An abandoned match consumes its attempt and contributes no simulated standings or player statistics. Reports are keyed by source, fixture, club and player.
+
+## Replay and backwards compatibility
+
+The live app picks a nonzero 32-bit seed. The engine advances a xorshift32 state for every random choice. To reproduce an incident, keep the exact engine build, model, verified input snapshot, seed and manager commands with their match times. To reproduce a resumed incident, retain the full JSON checkpoint. A seed by itself cannot recover a different lineup, prior RNG consumption or a timed substitution.
+
+The serialized envelope is `version: 1`. Current games record `rulesVersion: 2` and `decisionVersion: 3`. Fitness, traits and match context have their own version gates. The snapshot contains its xG, xT and team coefficients, venue and shot settings where applicable, prepared player inputs, RNG state, cards, pending changes, motion, clocks and event history. Keep earlier branches when changing simulation behaviour. A checkpoint missing a newer feature must keep its old random draw order and event sequence. Check both the final event log and every player's report.
+
+### A credential-free replay check
+
+Run this from the repository root using Node in ES module mode. The entire lineup and clock are synthetic. The example uses the checkout's model, so it tests replay equality without pinning a particular score to future releases.
+
+```js
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import './Touchline/Resources/engine.js';
+
+const model = JSON.parse(readFileSync('Touchline/Resources/model.json', 'utf8'));
+const engine = globalThis.Engine;
+engine.configure(model);
+
+const clubs = ['A', 'B'].map(id => ({
+  id, official: id, homeKit: '173B67', awayKit: 'F0EEE8'
+}));
+const roles = ['GK', 'DF', 'DF', 'DF', 'DF', 'MF', 'MF', 'MF', 'FW', 'FW', 'FW'];
+const players = clubs.map(({ id: club }) => roles.map((role, index) => ({
+  id: club + (index + 1), en: club + ' Player ' + (index + 1), club, role,
+  number: index + 1, availability: 'available', statsCovered: true, stats: {}
+})));
+const kickoff = 1_800_000_000;
+const game = engine.make({
+  f: {id: 'demo', status: 'scheduled', kickoff}, clubs, players,
+  now: kickoff - 600, seed: 12345, verified: true
+});
+engine.advance(game, game.start + 900);
+const resumed = JSON.parse(JSON.stringify(game));
+const finish = game.start + 10_800;
+engine.advance(game, finish);
+engine.advance(resumed, finish);
+assert.equal(game.phase, 'final');
+assert.deepEqual(game.events, resumed.events);
+assert.deepEqual(engine.report(game), engine.report(resumed));
+console.log('Replay matched', game.score);
+```
+
+## Fitting and evaluating changes
+
+Fitted parameters and game-design choices answer different questions. `fit_models.py` learns the xG coefficients and xT transition surface from Italian 2017/18 events, fitting the first 300 matches in chronological order and holding out the final 80. Historical league scorelines feed a time-weighted Dixon–Coles attack, defence, home and low-score model. The action engine uses the team ratings as inputs to possessions and shots. Its final scores emerge from those events. Reaction time, the size of the manpower adjustment and the fatigue caps are game-design choices that require separate simulation checks. [Original Italian event data](https://figshare.com/collections/Soccer_match_event_dataset/4415000) · [Dixon and Coles](https://doi.org/10.1111/1467-9876.00065) · [Historical scoreline source](https://github.com/openfootball/football.json)
+
+Evaluate a candidate against the previous build on identical inputs and seed sets. Reserve other seeds for replication. Count shots, on-target attempts, conversion excluding own goals, home goal difference, wins/draws/losses and specific scorelines such as 0–0 and 2–2. Compare the change in each seed set across builds. Use chronological holdouts for claims about actual fixtures and match the training cutoff to the information available at prediction time. A hypothetical season using one fixed roster measures the distribution produced by those inputs.
+
+An earlier benchmark of this engine ran ten paired seasons, 3,800 matches per build, on a fixed 2026/27 roster snapshot. The newer engine produced 2.592 goals and 24.84 shots per match, versus 2.676 and 24.89 in the earlier build. The real four-season reference averaged 2.650 goals and 25.22 shots. Simulated 0–0 and 2–2 rates were 7.03% and 5.68%, versus 6.58% and 6.38% in the reference. These figures depend on the calibrated model and recorded lineup cohort. A checkout with demonstration data will produce different distributions. [Italian historical results and statistics](https://www.football-data.co.uk/italym.php)

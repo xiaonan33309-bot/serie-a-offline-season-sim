@@ -1,0 +1,1051 @@
+{
+  "method": "Use score immediately before each attempt; allocate each interval to the score and time band in force then. Minutes 0-30, 30-60 and 60-90 are left-closed, right-open. Exclude stoppage time from rates but carry all goals forward; a 45+ goal changes the second-half starting score. Both sides receive equivalent exposure. Shot conversion excludes own goals. Score 3-2+ pools all one-goal margins where the leader has at least three goals. These are descriptive game-state comparisons; minutes, squad strength, dismissals and other confounders differ. Inspect the denominators before interpreting small cells.",
+  "interpretation": [
+    "两个样本的一球落后方都在第60至90分钟创造更多射门。2017/18该时段落后方与领先方分别658、543射，本季前12轮可核对的118场分别268、197射。",
+    "1–0时，落后方每90分钟的射门优势较小。2017/18为11.51比10.99，覆盖9444分钟。本季为13.98比12.96，覆盖2736分钟。2–1时该差距更大，两个样本分别为12.94比10.10与15.03比11.15，落后方的射门转化率均较低。",
+    "3–2及更高的一球差时，落后方在两个样本中都较少射门。2017/18仅373分钟，37比48射；本季仅171分钟，15比22射。样本稀少，无法估计可靠的独立系数。"
+  ],
+  "2017-18": {
+    "matches": 380,
+    "source": "https://figshare.com/articles/dataset/Events/7770599",
+    "fixtures": "https://figshare.com/articles/dataset/Matches/7770422",
+    "tables": {
+      "1-0": {
+        "all90": {
+          "minutesAtScore": 9443.739,
+          "leading": {
+            "shots": 1153,
+            "shotGoals": 133,
+            "allGoals": 138,
+            "shotsPer90": 10.988232,
+            "conversion": 0.115351
+          },
+          "trailing": {
+            "shots": 1208,
+            "shotGoals": 110,
+            "allGoals": 118,
+            "shotsPer90": 11.512389,
+            "conversion": 0.09106
+          }
+        },
+        "byRegulationMinute": {
+          "0-30": {
+            "minutesAtScore": 2423.653,
+            "leading": {
+              "shots": 270,
+              "shotGoals": 30,
+              "allGoals": 31,
+              "shotsPer90": 10.026189,
+              "conversion": 0.111111
+            },
+            "trailing": {
+              "shots": 277,
+              "shotGoals": 32,
+              "allGoals": 34,
+              "shotsPer90": 10.286127,
+              "conversion": 0.115523
+            }
+          },
+          "30-60": {
+            "minutesAtScore": 4096.167,
+            "leading": {
+              "shots": 530,
+              "shotGoals": 56,
+              "allGoals": 60,
+              "shotsPer90": 11.645033,
+              "conversion": 0.10566
+            },
+            "trailing": {
+              "shots": 511,
+              "shotGoals": 46,
+              "allGoals": 50,
+              "shotsPer90": 11.227569,
+              "conversion": 0.09002
+            }
+          },
+          "60-90": {
+            "minutesAtScore": 2923.919,
+            "leading": {
+              "shots": 353,
+              "shotGoals": 47,
+              "allGoals": 47,
+              "shotsPer90": 10.865553,
+              "conversion": 0.133144
+            },
+            "trailing": {
+              "shots": 420,
+              "shotGoals": 32,
+              "allGoals": 34,
+              "shotsPer90": 12.927853,
+              "conversion": 0.07619
+            }
+          }
+        }
+      },
+      "2-1": {
+        "all90": {
+          "minutesAtScore": 2184.164,
+          "leading": {
+            "shots": 245,
+            "shotGoals": 25,
+            "allGoals": 26,
+            "shotsPer90": 10.095395,
+            "conversion": 0.102041
+          },
+          "trailing": {
+            "shots": 314,
+            "shotGoals": 27,
+            "allGoals": 29,
+            "shotsPer90": 12.938588,
+            "conversion": 0.085987
+          }
+        },
+        "byRegulationMinute": {
+          "0-30": {
+            "minutesAtScore": 66.133,
+            "leading": {
+              "shots": 9,
+              "shotGoals": 1,
+              "allGoals": 1,
+              "shotsPer90": 12.248045,
+              "conversion": 0.111111
+            },
+            "trailing": {
+              "shots": 5,
+              "shotGoals": 0,
+              "allGoals": 0,
+              "shotsPer90": 6.804469,
+              "conversion": 0.0
+            }
+          },
+          "30-60": {
+            "minutesAtScore": 673.745,
+            "leading": {
+              "shots": 84,
+              "shotGoals": 8,
+              "allGoals": 9,
+              "shotsPer90": 11.220855,
+              "conversion": 0.095238
+            },
+            "trailing": {
+              "shots": 103,
+              "shotGoals": 10,
+              "allGoals": 10,
+              "shotsPer90": 13.758906,
+              "conversion": 0.097087
+            }
+          },
+          "60-90": {
+            "minutesAtScore": 1444.286,
+            "leading": {
+              "shots": 152,
+              "shotGoals": 16,
+              "allGoals": 16,
+              "shotsPer90": 9.47181,
+              "conversion": 0.105263
+            },
+            "trailing": {
+              "shots": 206,
+              "shotGoals": 17,
+              "allGoals": 19,
+              "shotsPer90": 12.836796,
+              "conversion": 0.082524
+            }
+          }
+        }
+      },
+      "3-2+": {
+        "all90": {
+          "minutesAtScore": 373.466,
+          "leading": {
+            "shots": 48,
+            "shotGoals": 6,
+            "allGoals": 6,
+            "shotsPer90": 11.56733,
+            "conversion": 0.125
+          },
+          "trailing": {
+            "shots": 37,
+            "shotGoals": 3,
+            "allGoals": 3,
+            "shotsPer90": 8.916484,
+            "conversion": 0.081081
+          }
+        },
+        "byRegulationMinute": {
+          "0-30": {
+            "minutesAtScore": 0.079,
+            "leading": {
+              "shots": 0,
+              "shotGoals": 0,
+              "allGoals": 0,
+              "shotsPer90": 0.0,
+              "conversion": null
+            },
+            "trailing": {
+              "shots": 0,
+              "shotGoals": 0,
+              "allGoals": 0,
+              "shotsPer90": 0.0,
+              "conversion": null
+            }
+          },
+          "30-60": {
+            "minutesAtScore": 65.871,
+            "leading": {
+              "shots": 10,
+              "shotGoals": 2,
+              "allGoals": 2,
+              "shotsPer90": 13.663003,
+              "conversion": 0.2
+            },
+            "trailing": {
+              "shots": 5,
+              "shotGoals": 0,
+              "allGoals": 0,
+              "shotsPer90": 6.831502,
+              "conversion": 0.0
+            }
+          },
+          "60-90": {
+            "minutesAtScore": 307.516,
+            "leading": {
+              "shots": 38,
+              "shotGoals": 4,
+              "allGoals": 4,
+              "shotsPer90": 11.121381,
+              "conversion": 0.105263
+            },
+            "trailing": {
+              "shots": 32,
+              "shotGoals": 3,
+              "allGoals": 3,
+              "shotsPer90": 9.365373,
+              "conversion": 0.09375
+            }
+          }
+        }
+      },
+      "anyOneGoalMargin": {
+        "all90": {
+          "minutesAtScore": 12001.369,
+          "leading": {
+            "shots": 1446,
+            "shotGoals": 164,
+            "allGoals": 170,
+            "shotsPer90": 10.843763,
+            "conversion": 0.113416
+          },
+          "trailing": {
+            "shots": 1559,
+            "shotGoals": 140,
+            "allGoals": 150,
+            "shotsPer90": 11.691166,
+            "conversion": 0.089801
+          }
+        },
+        "byRegulationMinute": {
+          "0-30": {
+            "minutesAtScore": 2489.864,
+            "leading": {
+              "shots": 279,
+              "shotGoals": 31,
+              "allGoals": 32,
+              "shotsPer90": 10.084887,
+              "conversion": 0.111111
+            },
+            "trailing": {
+              "shots": 282,
+              "shotGoals": 32,
+              "allGoals": 34,
+              "shotsPer90": 10.193327,
+              "conversion": 0.113475
+            }
+          },
+          "30-60": {
+            "minutesAtScore": 4835.784,
+            "leading": {
+              "shots": 624,
+              "shotGoals": 66,
+              "allGoals": 71,
+              "shotsPer90": 11.613422,
+              "conversion": 0.105769
+            },
+            "trailing": {
+              "shots": 619,
+              "shotGoals": 56,
+              "allGoals": 60,
+              "shotsPer90": 11.520366,
+              "conversion": 0.090468
+            }
+          },
+          "60-90": {
+            "minutesAtScore": 4675.721,
+            "leading": {
+              "shots": 543,
+              "shotGoals": 67,
+              "allGoals": 67,
+              "shotsPer90": 10.451865,
+              "conversion": 0.123389
+            },
+            "trailing": {
+              "shots": 658,
+              "shotGoals": 52,
+              "allGoals": 56,
+              "shotsPer90": 12.665427,
+              "conversion": 0.079027
+            }
+          }
+        }
+      }
+    }
+  },
+  "2026-27Rounds1-12": {
+    "selection": "All 120 official fixtures from rounds 1-12, 2026/27. Each team, half-time and final score are verified against Football-Data. Final scores also match the league reports. Shot reconstruction must match both teams' ESPN boxscore; discrepant fixtures are excluded as whole matches. Shot totals vary between providers.",
+    "scoreCrossCheck": "https://www.football-data.co.uk/mmz4281/2627/I1.csv",
+    "fixtureSource": "https://raw.githubusercontent.com/matteovezzoli/serie-a-observatory/285b08bbf28fdac7d55ef3851eec9d9b8a9f19e1/data/processed/matches.csv",
+    "espnSummaryPattern": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event={eventID}",
+    "exampleLeagueReport": "https://images.legaseriea.it/image/private/fl_attachment/prd/zpzoafpvojl3fj4zkd9e.pdf",
+    "checks": {
+      "independentFinalScoresMatched": 120,
+      "bothTeamShotTotalsAlsoAgreeWithLeagueReport": 41,
+      "retainedHalfAndFullScoresAndBothTeamShotsReconciled": 118,
+      "retainedAlsoMatchingBothLeagueShotTotals": 41
+    },
+    "excluded": [
+      {
+        "id": "401874755",
+        "fixture": [
+          "NAPOLI",
+          "COMO"
+        ],
+        "timelineShots": [
+          13,
+          22
+        ],
+        "boxscoreShots": [
+          13,
+          21
+        ]
+      },
+      {
+        "id": "401875008",
+        "fixture": [
+          "JUVENTUS",
+          "VENEZIA"
+        ],
+        "timelineShots": [
+          13,
+          13
+        ],
+        "boxscoreShots": [
+          12,
+          13
+        ]
+      }
+    ],
+    "espnEventIDsByFixture": {
+      "G01_ATALANTA_SASSUOLO": "401874748",
+      "G01_BOLOGNA_LAZIO": "401874927",
+      "G01_FROSINONE_JUVENTUS": "401874930",
+      "G01_GENOA_NAPOLI": "401874929",
+      "G01_INTER_MONZA": "401874931",
+      "G01_PARMA_CAGLIARI": "401874747",
+      "G01_ROMA_FIORENTINA": "401874928",
+      "G01_TORINO_MILAN": "401874932",
+      "G01_UDINESE_COMO": "401874745",
+      "G01_VENEZIA_LECCE": "401874946",
+      "G02_ATALANTA_BOLOGNA": "401874970",
+      "G02_CAGLIARI_INTER": "401874938",
+      "G02_FIORENTINA_FROSINONE": "401874942",
+      "G02_JUVENTUS_PARMA": "401874746",
+      "G02_LAZIO_GENOA": "401874742",
+      "G02_LECCE_ROMA": "401874945",
+      "G02_MILAN_VENEZIA": "401874758",
+      "G02_MONZA_UDINESE": "401874749",
+      "G02_NAPOLI_COMO": "401874755",
+      "G02_SASSUOLO_TORINO": "401874743",
+      "G03_BOLOGNA_SASSUOLO": "401874751",
+      "G03_CAGLIARI_LECCE": "401874943",
+      "G03_FIORENTINA_TORINO": "401874939",
+      "G03_FROSINONE_VENEZIA": "401874768",
+      "G03_GENOA_COMO": "401874744",
+      "G03_INTER_NAPOLI": "401874937",
+      "G03_JUVENTUS_MILAN": "401874954",
+      "G03_PARMA_MONZA": "401874987",
+      "G03_ROMA_ATALANTA": "401874781",
+      "G03_UDINESE_LAZIO": "401874962",
+      "G04_ATALANTA_CAGLIARI": "401874979",
+      "G04_COMO_PARMA": "401874933",
+      "G04_GENOA_FROSINONE": "401874991",
+      "G04_INTER_UDINESE": "401874966",
+      "G04_LAZIO_MILAN": "401874941",
+      "G04_LECCE_MONZA": "401874936",
+      "G04_NAPOLI_BOLOGNA": "401874792",
+      "G04_SASSUOLO_JUVENTUS": "401874750",
+      "G04_TORINO_ROMA": "401874950",
+      "G04_VENEZIA_FIORENTINA": "401874759",
+      "G05_BOLOGNA_TORINO": "401874767",
+      "G05_FIORENTINA_NAPOLI": "401874934",
+      "G05_FROSINONE_COMO": "401874752",
+      "G05_JUVENTUS_ATALANTA": "401874757",
+      "G05_MILAN_LECCE": "401874944",
+      "G05_MONZA_SASSUOLO": "401874756",
+      "G05_PARMA_GENOA": "401874801",
+      "G05_ROMA_INTER": "401874753",
+      "G05_UDINESE_CAGLIARI": "401874964",
+      "G05_VENEZIA_LAZIO": "401874956",
+      "G06_ATALANTA_VENEZIA": "401875005",
+      "G06_CAGLIARI_JUVENTUS": "401874764",
+      "G06_COMO_ROMA": "401874940",
+      "G06_GENOA_FIORENTINA": "401874947",
+      "G06_INTER_PARMA": "401875021",
+      "G06_LAZIO_MONZA": "401874951",
+      "G06_LECCE_BOLOGNA": "401874776",
+      "G06_NAPOLI_FROSINONE": "401874754",
+      "G06_SASSUOLO_MILAN": "401874789",
+      "G06_TORINO_UDINESE": "401874763",
+      "G07_BOLOGNA_INTER": "401874953",
+      "G07_FIORENTINA_COMO": "401874774",
+      "G07_FROSINONE_SASSUOLO": "401874959",
+      "G07_JUVENTUS_LAZIO": "401874765",
+      "G07_MILAN_ATALANTA": "401874978",
+      "G07_MONZA_CAGLIARI": "401874762",
+      "G07_PARMA_TORINO": "401874784",
+      "G07_ROMA_GENOA": "401874935",
+      "G07_UDINESE_LECCE": "401874771",
+      "G07_VENEZIA_NAPOLI": "401874760",
+      "G08_ATALANTA_FROSINONE": "401874972",
+      "G08_CAGLIARI_BOLOGNA": "401874958",
+      "G08_COMO_SASSUOLO": "401874961",
+      "G08_GENOA_VENEZIA": "401874952",
+      "G08_INTER_FIORENTINA": "401875036",
+      "G08_LAZIO_PARMA": "401874955",
+      "G08_LECCE_JUVENTUS": "401874772",
+      "G08_NAPOLI_ROMA": "401874948",
+      "G08_TORINO_MONZA": "401874957",
+      "G08_UDINESE_MILAN": "401874779",
+      "G09_FIORENTINA_ATALANTA": "401874969",
+      "G09_FROSINONE_LECCE": "401874976",
+      "G09_GENOA_JUVENTUS": "401874988",
+      "G09_MILAN_BOLOGNA": "401874993",
+      "G09_MONZA_NAPOLI": "401874799",
+      "G09_PARMA_UDINESE": "401874965",
+      "G09_ROMA_CAGLIARI": "401874780",
+      "G09_SASSUOLO_LAZIO": "401874980",
+      "G09_TORINO_COMO": "401874786",
+      "G09_VENEZIA_INTER": "401874773",
+      "G10_ATALANTA_PARMA": "401874971",
+      "G10_BOLOGNA_MONZA": "401874798",
+      "G10_COMO_VENEZIA": "401875002",
+      "G10_FROSINONE_TORINO": "401874782",
+      "G10_JUVENTUS_NAPOLI": "401874949",
+      "G10_LAZIO_CAGLIARI": "401874983",
+      "G10_LECCE_GENOA": "401874968",
+      "G10_MILAN_INTER": "401874795",
+      "G10_SASSUOLO_FIORENTINA": "401874963",
+      "G10_UDINESE_ROMA": "401874990",
+      "G11_CAGLIARI_FROSINONE": "401874791",
+      "G11_FIORENTINA_JUVENTUS": "401875003",
+      "G11_GENOA_MILAN": "401875018",
+      "G11_INTER_COMO": "401874808",
+      "G11_MONZA_ATALANTA": "401874800",
+      "G11_NAPOLI_LAZIO": "401874810",
+      "G11_PARMA_BOLOGNA": "401874974",
+      "G11_ROMA_SASSUOLO": "401874803",
+      "G11_TORINO_LECCE": "401874811",
+      "G11_VENEZIA_UDINESE": "401874815",
+      "G12_ATALANTA_INTER": "401875001",
+      "G12_BOLOGNA_UDINESE": "401875047",
+      "G12_COMO_CAGLIARI": "401875056",
+      "G12_JUVENTUS_VENEZIA": "401875008",
+      "G12_LAZIO_LECCE": "401874981",
+      "G12_MILAN_FROSINONE": "401874989",
+      "G12_MONZA_FIORENTINA": "401875009",
+      "G12_NAPOLI_TORINO": "401875067",
+      "G12_PARMA_ROMA": "401874967",
+      "G12_SASSUOLO_GENOA": "401874960"
+    },
+    "alsoMatchingLeagueShotTotalsSensitivity": {
+      "1-0": {
+        "all90": {
+          "minutesAtScore": 957.2,
+          "leading": {
+            "shots": 121,
+            "shotGoals": 18,
+            "allGoals": 19,
+            "shotsPer90": 11.376933,
+            "conversion": 0.14876
+          },
+          "trailing": {
+            "shots": 129,
+            "shotGoals": 14,
+            "allGoals": 16,
+            "shotsPer90": 12.129127,
+            "conversion": 0.108527
+          }
+        },
+        "byRegulationMinute": {
+          "0-30": {
+            "minutesAtScore": 240.333,
+            "leading": {
+              "shots": 21,
+              "shotGoals": 3,
+              "allGoals": 3,
+              "shotsPer90": 7.864078,
+              "conversion": 0.142857
+            },
+            "trailing": {
+              "shots": 29,
+              "shotGoals": 4,
+              "allGoals": 5,
+              "shotsPer90": 10.859917,
+              "conversion": 0.137931
+            }
+          },
+          "30-60": {
+            "minutesAtScore": 439.75,
+            "leading": {
+              "shots": 64,
+              "shotGoals": 10,
+              "allGoals": 10,
+              "shotsPer90": 13.098351,
+              "conversion": 0.15625
+            },
+            "trailing": {
+              "shots": 59,
+              "shotGoals": 6,
+              "allGoals": 6,
+              "shotsPer90": 12.075043,
+              "conversion": 0.101695
+            }
+          },
+          "60-90": {
+            "minutesAtScore": 277.117,
+            "leading": {
+              "shots": 36,
+              "shotGoals": 5,
+              "allGoals": 6,
+              "shotsPer90": 11.691827,
+              "conversion": 0.138889
+            },
+            "trailing": {
+              "shots": 41,
+              "shotGoals": 4,
+              "allGoals": 5,
+              "shotsPer90": 13.315691,
+              "conversion": 0.097561
+            }
+          }
+        }
+      },
+      "2-1": {
+        "all90": {
+          "minutesAtScore": 262.717,
+          "leading": {
+            "shots": 31,
+            "shotGoals": 7,
+            "allGoals": 7,
+            "shotsPer90": 10.619806,
+            "conversion": 0.225806
+          },
+          "trailing": {
+            "shots": 37,
+            "shotGoals": 4,
+            "allGoals": 5,
+            "shotsPer90": 12.675252,
+            "conversion": 0.108108
+          }
+        },
+        "byRegulationMinute": {
+          "0-30": {
+            "minutesAtScore": 14.083,
+            "leading": {
+              "shots": 2,
+              "shotGoals": 2,
+              "allGoals": 2,
+              "shotsPer90": 12.781065,
+              "conversion": 1.0
+            },
+            "trailing": {
+              "shots": 0,
+              "shotGoals": 0,
+              "allGoals": 0,
+              "shotsPer90": 0.0,
+              "conversion": null
+            }
+          },
+          "30-60": {
+            "minutesAtScore": 90.183,
+            "leading": {
+              "shots": 9,
+              "shotGoals": 3,
+              "allGoals": 3,
+              "shotsPer90": 8.981704,
+              "conversion": 0.333333
+            },
+            "trailing": {
+              "shots": 11,
+              "shotGoals": 1,
+              "allGoals": 2,
+              "shotsPer90": 10.977638,
+              "conversion": 0.090909
+            }
+          },
+          "60-90": {
+            "minutesAtScore": 158.45,
+            "leading": {
+              "shots": 20,
+              "shotGoals": 2,
+              "allGoals": 2,
+              "shotsPer90": 11.36005,
+              "conversion": 0.1
+            },
+            "trailing": {
+              "shots": 26,
+              "shotGoals": 3,
+              "allGoals": 3,
+              "shotsPer90": 14.768066,
+              "conversion": 0.115385
+            }
+          }
+        }
+      },
+      "3-2+": {
+        "all90": {
+          "minutesAtScore": 85.517,
+          "leading": {
+            "shots": 14,
+            "shotGoals": 3,
+            "allGoals": 3,
+            "shotsPer90": 14.73397,
+            "conversion": 0.214286
+          },
+          "trailing": {
+            "shots": 2,
+            "shotGoals": 0,
+            "allGoals": 0,
+            "shotsPer90": 2.104853,
+            "conversion": 0.0
+          }
+        },
+        "byRegulationMinute": {
+          "0-30": {
+            "minutesAtScore": 0.0,
+            "leading": {
+              "shots": 0,
+              "shotGoals": 0,
+              "allGoals": 0,
+              "shotsPer90": null,
+              "conversion": null
+            },
+            "trailing": {
+              "shots": 0,
+              "shotGoals": 0,
+              "allGoals": 0,
+              "shotsPer90": null,
+              "conversion": null
+            }
+          },
+          "30-60": {
+            "minutesAtScore": 26.467,
+            "leading": {
+              "shots": 9,
+              "shotGoals": 1,
+              "allGoals": 1,
+              "shotsPer90": 30.604534,
+              "conversion": 0.111111
+            },
+            "trailing": {
+              "shots": 0,
+              "shotGoals": 0,
+              "allGoals": 0,
+              "shotsPer90": 0.0,
+              "conversion": null
+            }
+          },
+          "60-90": {
+            "minutesAtScore": 59.05,
+            "leading": {
+              "shots": 5,
+              "shotGoals": 2,
+              "allGoals": 2,
+              "shotsPer90": 7.62066,
+              "conversion": 0.4
+            },
+            "trailing": {
+              "shots": 2,
+              "shotGoals": 0,
+              "allGoals": 0,
+              "shotsPer90": 3.048264,
+              "conversion": 0.0
+            }
+          }
+        }
+      },
+      "anyOneGoalMargin": {
+        "all90": {
+          "minutesAtScore": 1305.433,
+          "leading": {
+            "shots": 166,
+            "shotGoals": 28,
+            "allGoals": 29,
+            "shotsPer90": 11.444476,
+            "conversion": 0.168675
+          },
+          "trailing": {
+            "shots": 168,
+            "shotGoals": 18,
+            "allGoals": 21,
+            "shotsPer90": 11.582361,
+            "conversion": 0.107143
+          }
+        },
+        "byRegulationMinute": {
+          "0-30": {
+            "minutesAtScore": 254.417,
+            "leading": {
+              "shots": 23,
+              "shotGoals": 5,
+              "allGoals": 5,
+              "shotsPer90": 8.136259,
+              "conversion": 0.217391
+            },
+            "trailing": {
+              "shots": 29,
+              "shotGoals": 4,
+              "allGoals": 5,
+              "shotsPer90": 10.258762,
+              "conversion": 0.137931
+            }
+          },
+          "30-60": {
+            "minutesAtScore": 556.4,
+            "leading": {
+              "shots": 82,
+              "shotGoals": 14,
+              "allGoals": 14,
+              "shotsPer90": 13.263839,
+              "conversion": 0.170732
+            },
+            "trailing": {
+              "shots": 70,
+              "shotGoals": 7,
+              "allGoals": 8,
+              "shotsPer90": 11.322789,
+              "conversion": 0.1
+            }
+          },
+          "60-90": {
+            "minutesAtScore": 494.617,
+            "leading": {
+              "shots": 61,
+              "shotGoals": 9,
+              "allGoals": 10,
+              "shotsPer90": 11.099505,
+              "conversion": 0.147541
+            },
+            "trailing": {
+              "shots": 69,
+              "shotGoals": 7,
+              "allGoals": 8,
+              "shotsPer90": 12.555177,
+              "conversion": 0.101449
+            }
+          }
+        }
+      }
+    },
+    "retrievedSummariesSha256": "5c27655a21265b2940bf1dda43affc11bba5bdd2ca3d4bfb1130ce796829c4c9",
+    "tables": {
+      "1-0": {
+        "all90": {
+          "minutesAtScore": 2735.567,
+          "leading": {
+            "shots": 394,
+            "shotGoals": 49,
+            "allGoals": 54,
+            "shotsPer90": 12.962579,
+            "conversion": 0.124365
+          },
+          "trailing": {
+            "shots": 425,
+            "shotGoals": 35,
+            "allGoals": 39,
+            "shotsPer90": 13.982478,
+            "conversion": 0.082353
+          }
+        },
+        "byRegulationMinute": {
+          "0-30": {
+            "minutesAtScore": 723.817,
+            "leading": {
+              "shots": 84,
+              "shotGoals": 14,
+              "allGoals": 15,
+              "shotsPer90": 10.444634,
+              "conversion": 0.166667
+            },
+            "trailing": {
+              "shots": 78,
+              "shotGoals": 7,
+              "allGoals": 8,
+              "shotsPer90": 9.698589,
+              "conversion": 0.089744
+            }
+          },
+          "30-60": {
+            "minutesAtScore": 1161.617,
+            "leading": {
+              "shots": 177,
+              "shotGoals": 20,
+              "allGoals": 22,
+              "shotsPer90": 13.713646,
+              "conversion": 0.112994
+            },
+            "trailing": {
+              "shots": 171,
+              "shotGoals": 17,
+              "allGoals": 19,
+              "shotsPer90": 13.248777,
+              "conversion": 0.099415
+            }
+          },
+          "60-90": {
+            "minutesAtScore": 850.133,
+            "leading": {
+              "shots": 133,
+              "shotGoals": 15,
+              "allGoals": 17,
+              "shotsPer90": 14.080144,
+              "conversion": 0.112782
+            },
+            "trailing": {
+              "shots": 176,
+              "shotGoals": 11,
+              "allGoals": 12,
+              "shotsPer90": 18.632371,
+              "conversion": 0.0625
+            }
+          }
+        }
+      },
+      "2-1": {
+        "all90": {
+          "minutesAtScore": 766.567,
+          "leading": {
+            "shots": 95,
+            "shotGoals": 15,
+            "allGoals": 15,
+            "shotsPer90": 11.153629,
+            "conversion": 0.157895
+          },
+          "trailing": {
+            "shots": 128,
+            "shotGoals": 11,
+            "allGoals": 12,
+            "shotsPer90": 15.028047,
+            "conversion": 0.085938
+          }
+        },
+        "byRegulationMinute": {
+          "0-30": {
+            "minutesAtScore": 51.733,
+            "leading": {
+              "shots": 7,
+              "shotGoals": 3,
+              "allGoals": 3,
+              "shotsPer90": 12.177835,
+              "conversion": 0.428571
+            },
+            "trailing": {
+              "shots": 7,
+              "shotGoals": 0,
+              "allGoals": 0,
+              "shotsPer90": 12.177835,
+              "conversion": 0.0
+            }
+          },
+          "30-60": {
+            "minutesAtScore": 265.15,
+            "leading": {
+              "shots": 37,
+              "shotGoals": 6,
+              "allGoals": 6,
+              "shotsPer90": 12.558929,
+              "conversion": 0.162162
+            },
+            "trailing": {
+              "shots": 41,
+              "shotGoals": 2,
+              "allGoals": 3,
+              "shotsPer90": 13.916651,
+              "conversion": 0.04878
+            }
+          },
+          "60-90": {
+            "minutesAtScore": 449.683,
+            "leading": {
+              "shots": 51,
+              "shotGoals": 6,
+              "allGoals": 6,
+              "shotsPer90": 10.207183,
+              "conversion": 0.117647
+            },
+            "trailing": {
+              "shots": 80,
+              "shotGoals": 9,
+              "allGoals": 9,
+              "shotsPer90": 16.011267,
+              "conversion": 0.1125
+            }
+          }
+        }
+      },
+      "3-2+": {
+        "all90": {
+          "minutesAtScore": 171.417,
+          "leading": {
+            "shots": 22,
+            "shotGoals": 5,
+            "allGoals": 5,
+            "shotsPer90": 11.550802,
+            "conversion": 0.227273
+          },
+          "trailing": {
+            "shots": 15,
+            "shotGoals": 3,
+            "allGoals": 3,
+            "shotsPer90": 7.875547,
+            "conversion": 0.2
+          }
+        },
+        "byRegulationMinute": {
+          "0-30": {
+            "minutesAtScore": 0.0,
+            "leading": {
+              "shots": 0,
+              "shotGoals": 0,
+              "allGoals": 0,
+              "shotsPer90": null,
+              "conversion": null
+            },
+            "trailing": {
+              "shots": 0,
+              "shotGoals": 0,
+              "allGoals": 0,
+              "shotsPer90": null,
+              "conversion": null
+            }
+          },
+          "30-60": {
+            "minutesAtScore": 39.383,
+            "leading": {
+              "shots": 9,
+              "shotGoals": 1,
+              "allGoals": 1,
+              "shotsPer90": 20.567076,
+              "conversion": 0.111111
+            },
+            "trailing": {
+              "shots": 3,
+              "shotGoals": 1,
+              "allGoals": 1,
+              "shotsPer90": 6.855692,
+              "conversion": 0.333333
+            }
+          },
+          "60-90": {
+            "minutesAtScore": 132.033,
+            "leading": {
+              "shots": 13,
+              "shotGoals": 4,
+              "allGoals": 4,
+              "shotsPer90": 8.861399,
+              "conversion": 0.307692
+            },
+            "trailing": {
+              "shots": 12,
+              "shotGoals": 2,
+              "allGoals": 2,
+              "shotsPer90": 8.179753,
+              "conversion": 0.166667
+            }
+          }
+        }
+      },
+      "anyOneGoalMargin": {
+        "all90": {
+          "minutesAtScore": 3673.55,
+          "leading": {
+            "shots": 511,
+            "shotGoals": 69,
+            "allGoals": 74,
+            "shotsPer90": 12.519225,
+            "conversion": 0.135029
+          },
+          "trailing": {
+            "shots": 568,
+            "shotGoals": 49,
+            "allGoals": 54,
+            "shotsPer90": 13.915695,
+            "conversion": 0.086268
+          }
+        },
+        "byRegulationMinute": {
+          "0-30": {
+            "minutesAtScore": 775.55,
+            "leading": {
+              "shots": 91,
+              "shotGoals": 17,
+              "allGoals": 18,
+              "shotsPer90": 10.560248,
+              "conversion": 0.186813
+            },
+            "trailing": {
+              "shots": 85,
+              "shotGoals": 7,
+              "allGoals": 8,
+              "shotsPer90": 9.863968,
+              "conversion": 0.082353
+            }
+          },
+          "30-60": {
+            "minutesAtScore": 1466.15,
+            "leading": {
+              "shots": 223,
+              "shotGoals": 27,
+              "allGoals": 29,
+              "shotsPer90": 13.688913,
+              "conversion": 0.121076
+            },
+            "trailing": {
+              "shots": 215,
+              "shotGoals": 20,
+              "allGoals": 23,
+              "shotsPer90": 13.197831,
+              "conversion": 0.093023
+            }
+          },
+          "60-90": {
+            "minutesAtScore": 1431.85,
+            "leading": {
+              "shots": 197,
+              "shotGoals": 25,
+              "allGoals": 27,
+              "shotsPer90": 12.382582,
+              "conversion": 0.126904
+            },
+            "trailing": {
+              "shots": 268,
+              "shotGoals": 22,
+              "allGoals": 23,
+              "shotsPer90": 16.84534,
+              "conversion": 0.08209
+            }
+          }
+        }
+      }
+    }
+  }
+}

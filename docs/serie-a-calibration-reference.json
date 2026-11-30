@@ -1,0 +1,358 @@
+{
+  "competition": "Italian Serie A, regular season",
+  "scope": "Designated home and away sides, full time after stoppage time. Home status does not certify the stadium. Excludes play-offs. Goals include own goals.",
+  "splitNote": "2021/22–2024/25 supply the league-level calibration targets. 2025/26 is a comparison season for these changes; the pre-existing shipped team-strength prior includes its scores and subsequent 2026/27 matches.",
+  "primaryIndex": "https://football-data.co.uk/italym.php",
+  "totals": {
+    "calibration": {
+      "matches": 1520,
+      "homeWins": 619,
+      "draws": 418,
+      "awayWins": 483,
+      "homeGoals": 2162,
+      "awayGoals": 1866,
+      "drawScoreCounts": {
+        "0-0": 100,
+        "1-1": 206,
+        "2-2": 97,
+        "3+-3+": 15
+      },
+      "firstHalf": {
+        "homeGoals": 948,
+        "awayGoals": 837
+      },
+      "fullTimeByHalfTimeResult": {
+        "H": {
+          "homeWins": 360,
+          "draws": 92,
+          "awayWins": 41
+        },
+        "D": {
+          "homeWins": 213,
+          "draws": 236,
+          "awayWins": 161
+        },
+        "A": {
+          "homeWins": 46,
+          "draws": 90,
+          "awayWins": 281
+        }
+      },
+      "shots": {
+        "home": 20877,
+        "away": 17452
+      },
+      "shotsOnTarget": {
+        "home": 6833,
+        "away": 5876
+      }
+    },
+    "holdout": {
+      "matches": 380,
+      "homeWins": 148,
+      "draws": 99,
+      "awayWins": 133,
+      "homeGoals": 485,
+      "awayGoals": 437,
+      "drawScoreCounts": {
+        "0-0": 36,
+        "1-1": 37,
+        "2-2": 21,
+        "3+-3+": 5
+      },
+      "firstHalf": {
+        "homeGoals": 208,
+        "awayGoals": 188
+      },
+      "fullTimeByHalfTimeResult": {
+        "H": {
+          "homeWins": 90,
+          "draws": 14,
+          "awayWins": 6
+        },
+        "D": {
+          "homeWins": 51,
+          "draws": 64,
+          "awayWins": 52
+        },
+        "A": {
+          "homeWins": 7,
+          "draws": 21,
+          "awayWins": 75
+        }
+      },
+      "shots": {
+        "home": 5191,
+        "away": 4180
+      },
+      "shotsOnTarget": {
+        "home": 1684,
+        "away": 1379
+      }
+    }
+  },
+  "seasons": [
+    {
+      "season": "2021/22",
+      "split": "calibration",
+      "matches": 380,
+      "homeWins": 148,
+      "draws": 98,
+      "awayWins": 134,
+      "homeGoals": 571,
+      "awayGoals": 518,
+      "drawScoreCounts": {
+        "0-0": 22,
+        "1-1": 48,
+        "2-2": 22,
+        "3+-3+": 6
+      },
+      "firstHalf": {
+        "homeGoals": 253,
+        "awayGoals": 240
+      },
+      "fullTimeByHalfTimeResult": {
+        "H": {
+          "homeWins": 97,
+          "draws": 22,
+          "awayWins": 12
+        },
+        "D": {
+          "homeWins": 39,
+          "draws": 52,
+          "awayWins": 41
+        },
+        "A": {
+          "homeWins": 12,
+          "draws": 24,
+          "awayWins": 81
+        }
+      },
+      "shots": {
+        "home": 5326,
+        "away": 4509
+      },
+      "shotsOnTarget": {
+        "home": 1783,
+        "away": 1594
+      },
+      "csv": "https://football-data.co.uk/mmz4281/2122/I1.csv",
+      "csvSha256": "6a9555d5a90e652a883fd2862a52545c06e264016cd770347c067a6d7c993170",
+      "crossCheck": {
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/e6744429ee395bc86f247348c6184bb08d4eb361/2021-22/it.1.json",
+        "matchingFinalScores": 380,
+        "missingFinalScoresByRound": {}
+      }
+    },
+    {
+      "season": "2022/23",
+      "split": "calibration",
+      "matches": 380,
+      "homeWins": 161,
+      "draws": 100,
+      "awayWins": 119,
+      "homeGoals": 537,
+      "awayGoals": 437,
+      "drawScoreCounts": {
+        "0-0": 20,
+        "1-1": 54,
+        "2-2": 24,
+        "3+-3+": 2
+      },
+      "firstHalf": {
+        "homeGoals": 244,
+        "awayGoals": 195
+      },
+      "fullTimeByHalfTimeResult": {
+        "H": {
+          "homeWins": 94,
+          "draws": 26,
+          "awayWins": 8
+        },
+        "D": {
+          "homeWins": 58,
+          "draws": 54,
+          "awayWins": 45
+        },
+        "A": {
+          "homeWins": 9,
+          "draws": 20,
+          "awayWins": 66
+        }
+      },
+      "shots": {
+        "home": 5215,
+        "away": 4431
+      },
+      "shotsOnTarget": {
+        "home": 1659,
+        "away": 1449
+      },
+      "csv": "https://football-data.co.uk/mmz4281/2223/I1.csv",
+      "csvSha256": "9960837f37a97ae700f876c87b85a8b7a2f5a5d05a53077830c21b9db8880c45",
+      "crossCheck": {
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/e6744429ee395bc86f247348c6184bb08d4eb361/2022-23/it.1.json",
+        "matchingFinalScores": 380,
+        "missingFinalScoresByRound": {}
+      }
+    },
+    {
+      "season": "2023/24",
+      "split": "calibration",
+      "matches": 380,
+      "homeWins": 159,
+      "draws": 112,
+      "awayWins": 109,
+      "homeGoals": 545,
+      "awayGoals": 447,
+      "drawScoreCounts": {
+        "0-0": 30,
+        "1-1": 51,
+        "2-2": 26,
+        "3+-3+": 5
+      },
+      "firstHalf": {
+        "homeGoals": 239,
+        "awayGoals": 190
+      },
+      "fullTimeByHalfTimeResult": {
+        "H": {
+          "homeWins": 92,
+          "draws": 24,
+          "awayWins": 10
+        },
+        "D": {
+          "homeWins": 55,
+          "draws": 67,
+          "awayWins": 35
+        },
+        "A": {
+          "homeWins": 12,
+          "draws": 21,
+          "awayWins": 64
+        }
+      },
+      "shots": {
+        "home": 5346,
+        "away": 4361
+      },
+      "shotsOnTarget": {
+        "home": 1761,
+        "away": 1396
+      },
+      "csv": "https://football-data.co.uk/mmz4281/2324/I1.csv",
+      "csvSha256": "343a89db026fe4204ebeabd663cdfee8d02a45457828fc1cb63fa630ca170723",
+      "crossCheck": {
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/e6744429ee395bc86f247348c6184bb08d4eb361/2023-24/it.1.json",
+        "matchingFinalScores": 380,
+        "missingFinalScoresByRound": {}
+      }
+    },
+    {
+      "season": "2024/25",
+      "split": "calibration",
+      "matches": 380,
+      "homeWins": 151,
+      "draws": 108,
+      "awayWins": 121,
+      "homeGoals": 509,
+      "awayGoals": 464,
+      "drawScoreCounts": {
+        "0-0": 28,
+        "1-1": 53,
+        "2-2": 25,
+        "3+-3+": 2
+      },
+      "firstHalf": {
+        "homeGoals": 212,
+        "awayGoals": 212
+      },
+      "fullTimeByHalfTimeResult": {
+        "H": {
+          "homeWins": 77,
+          "draws": 20,
+          "awayWins": 11
+        },
+        "D": {
+          "homeWins": 61,
+          "draws": 63,
+          "awayWins": 40
+        },
+        "A": {
+          "homeWins": 13,
+          "draws": 25,
+          "awayWins": 70
+        }
+      },
+      "shots": {
+        "home": 4990,
+        "away": 4151
+      },
+      "shotsOnTarget": {
+        "home": 1630,
+        "away": 1437
+      },
+      "csv": "https://football-data.co.uk/mmz4281/2425/I1.csv",
+      "csvSha256": "79d87a5b18771e066ac7419b7876bfd9771a68ca117a9712375d6bc9685abee3",
+      "crossCheck": {
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/e6744429ee395bc86f247348c6184bb08d4eb361/2024-25/it.1.json",
+        "matchingFinalScores": 370,
+        "missingFinalScoresByRound": {
+          "Matchday 38": 10
+        }
+      }
+    },
+    {
+      "season": "2025/26",
+      "split": "holdout",
+      "matches": 380,
+      "homeWins": 148,
+      "draws": 99,
+      "awayWins": 133,
+      "homeGoals": 485,
+      "awayGoals": 437,
+      "drawScoreCounts": {
+        "0-0": 36,
+        "1-1": 37,
+        "2-2": 21,
+        "3+-3+": 5
+      },
+      "firstHalf": {
+        "homeGoals": 208,
+        "awayGoals": 188
+      },
+      "fullTimeByHalfTimeResult": {
+        "H": {
+          "homeWins": 90,
+          "draws": 14,
+          "awayWins": 6
+        },
+        "D": {
+          "homeWins": 51,
+          "draws": 64,
+          "awayWins": 52
+        },
+        "A": {
+          "homeWins": 7,
+          "draws": 21,
+          "awayWins": 75
+        }
+      },
+      "shots": {
+        "home": 5191,
+        "away": 4180
+      },
+      "shotsOnTarget": {
+        "home": 1684,
+        "away": 1379
+      },
+      "csv": "https://football-data.co.uk/mmz4281/2526/I1.csv",
+      "csvSha256": "709ae279617d16af226312bcceac941e71241745ddaf950bdac2b83afad4fcbb",
+      "crossCheck": {
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/e6744429ee395bc86f247348c6184bb08d4eb361/2025-26/it.1.json",
+        "matchingFinalScores": 380,
+        "missingFinalScoresByRound": {}
+      }
+    }
+  ]
+}

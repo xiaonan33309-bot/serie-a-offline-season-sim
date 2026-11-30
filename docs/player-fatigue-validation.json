@@ -1,0 +1,1759 @@
+{
+  "seeds": [
+    801,
+    802,
+    811,
+    812,
+    813,
+    814,
+    815,
+    816,
+    817,
+    818
+  ],
+  "provenance": {
+    "matchedAppearances": 2754,
+    "matchedPlayers": 467,
+    "matches": 90,
+    "observedThroughRound": 9,
+    "playerSource": "https://raw.githubusercontent.com/matteovezzoli/serie-a-observatory/285b08bbf28fdac7d55ef3851eec9d9b8a9f19e1/data/processed/players.csv",
+    "playersWithDatedRows": 392,
+    "rows": 2859,
+    "scheduleSource": "https://raw.githubusercontent.com/matteovezzoli/serie-a-observatory/285b08bbf28fdac7d55ef3851eec9d9b8a9f19e1/data/processed/matches.csv",
+    "scope": "Both legs of the 2026/27 round robin played hypothetically at the first round-ten kickoff, with fixed teams and observed club league appearances from the preceding 14 days. Cup, continental and national-team workload are unknown. Missing player rows stay unknown. All registered players are treated as available in this study.",
+    "sourceHashes": {
+      "matches": "2973be0ae5afb80bd7023a50905d62ff60c00cb45f6caa72b468bebf353fec3f",
+      "players": "9b60f7ef02fe2829f585e18f17295ccdf1eaf590e27eb5b480e75fc67d77e243"
+    },
+    "unmatched": {
+      "missingMinutes": 11,
+      "unmatchedNameOrNumber": 94
+    },
+    "kickoffUTC": "2026-10-31T14:00:00.000Z",
+    "dateIDs": 565,
+    "dateSource": "https://query.wikidata.org/",
+    "birthPrecision": "Best-ranked P569 statements with day precision (11), Gregorian calendar Q1985727 and one unambiguous date per known roster Wikidata ID.",
+    "namedPlayerSources": [
+      "https://www.inter.it/en/teams/first-team/player/marcus-thuram",
+      "https://www.inter.it/en/teams/first-team/player/francesco-pio-esposito"
+    ]
+  },
+  "namedExamples": [
+    {
+      "id": "Q19903718",
+      "name": "Marcus Thuram",
+      "appearances": [
+        {
+          "fixtureID": "26-VEN-INT",
+          "kickoff": 1793208600,
+          "minutes": 87
+        },
+        {
+          "fixtureID": "26-INT-FIO",
+          "kickoff": 1792927800,
+          "minutes": 101
+        },
+        {
+          "fixtureID": "26-BOL-INT",
+          "kickoff": 1792252800,
+          "minutes": 82
+        }
+      ],
+      "profile": {
+        "ageYears": 29,
+        "minutes7d": 188,
+        "hoursSinceKickoff": 68.5,
+        "observedGames": 3,
+        "estimatedReadiness": 92,
+        "startLoad": 0.07843782062448522
+      }
+    },
+    {
+      "id": "Q119237165",
+      "name": "Francesco Pio Esposito",
+      "appearances": [
+        {
+          "fixtureID": "26-VEN-INT",
+          "kickoff": 1793208600,
+          "minutes": 30
+        },
+        {
+          "fixtureID": "26-INT-FIO",
+          "kickoff": 1792927800,
+          "minutes": 64
+        },
+        {
+          "fixtureID": "26-BOL-INT",
+          "kickoff": 1792252800,
+          "minutes": 61
+        }
+      ],
+      "profile": {
+        "ageYears": 21,
+        "minutes7d": 94,
+        "hoursSinceKickoff": 68.5,
+        "observedGames": 3,
+        "estimatedReadiness": 97,
+        "startLoad": 0.03182168773102671
+      }
+    }
+  ],
+  "controlledPrematch": {
+    "twoDaysFull": {
+      "ageYears": 29,
+      "minutes7d": 90,
+      "hoursSinceKickoff": 48,
+      "observedGames": 1,
+      "estimatedReadiness": 90,
+      "startLoad": 0.09524406311809197
+    },
+    "threeDaysFull": {
+      "ageYears": 29,
+      "minutes7d": 90,
+      "hoursSinceKickoff": 72,
+      "observedGames": 1,
+      "estimatedReadiness": 94,
+      "startLoad": 0.06
+    },
+    "weekFull": {
+      "ageYears": 29,
+      "minutes7d": 90,
+      "hoursSinceKickoff": 168,
+      "observedGames": 1,
+      "estimatedReadiness": 99,
+      "startLoad": 0.009449407874211547
+    },
+    "twoDaysShort": {
+      "ageYears": 29,
+      "minutes7d": 20,
+      "hoursSinceKickoff": 48,
+      "observedGames": 1,
+      "estimatedReadiness": 98,
+      "startLoad": 0.02116534735957599
+    },
+    "twoDaysUnused": {
+      "ageYears": 29,
+      "minutes7d": 0,
+      "hoursSinceKickoff": null,
+      "observedGames": 1,
+      "estimatedReadiness": 100,
+      "startLoad": 0
+    }
+  },
+  "unknownReadiness": null,
+  "benchCoverage": {
+    "documentedMinutes": 0,
+    "oneOfTwo": null,
+    "oneOfOne": 100
+  },
+  "halftimeSubstitution": {
+    "starter": "Marcus Thuram",
+    "substitute": "Francesco Pio Esposito",
+    "score": [
+      3,
+      2
+    ],
+    "trace": {
+      "kickoff": {
+        "starter": {
+          "seconds": 0,
+          "energy": 92,
+          "priorLoad": 0.07844,
+          "matchLoad": 0,
+          "recentEffort": 0,
+          "ageResponse": 1.024
+        },
+        "substitute": {
+          "seconds": 0,
+          "energy": 97,
+          "priorLoad": 0.03182,
+          "matchLoad": 0,
+          "recentEffort": 0,
+          "ageResponse": 0.952
+        }
+      },
+      "quarterHour": {
+        "starter": {
+          "seconds": 900,
+          "energy": 88,
+          "priorLoad": 0.07844,
+          "matchLoad": 0.04147,
+          "recentEffort": 0.00213,
+          "ageResponse": 1.024
+        },
+        "substitute": {
+          "seconds": 0,
+          "energy": 97,
+          "priorLoad": 0.03182,
+          "matchLoad": 0,
+          "recentEffort": 0,
+          "ageResponse": 0.952
+        }
+      },
+      "halfTime": {
+        "starter": {
+          "seconds": 3004,
+          "energy": 79,
+          "priorLoad": 0.07844,
+          "matchLoad": 0.13543,
+          "recentEffort": 0.00098,
+          "ageResponse": 1.024
+        },
+        "substitute": {
+          "seconds": 0,
+          "energy": 97,
+          "priorLoad": 0.03182,
+          "matchLoad": 0,
+          "recentEffort": 0,
+          "ageResponse": 0.952
+        }
+      },
+      "secondHalf30": {
+        "starter": {
+          "seconds": 3004,
+          "energy": 79,
+          "priorLoad": 0.07844,
+          "matchLoad": 0.13543,
+          "recentEffort": 0.00098,
+          "ageResponse": 1.024
+        },
+        "substitute": {
+          "seconds": 1803,
+          "energy": 89,
+          "priorLoad": 0.03182,
+          "matchLoad": 0.08039,
+          "recentEffort": 0.00001,
+          "ageResponse": 0.952
+        }
+      },
+      "fullTime": {
+        "starter": {
+          "seconds": 3004,
+          "energy": 79,
+          "priorLoad": 0.07844,
+          "matchLoad": 0.13543,
+          "recentEffort": 0.00098,
+          "ageResponse": 1.024
+        },
+        "substitute": {
+          "seconds": 2997,
+          "energy": 83,
+          "priorLoad": 0.03182,
+          "matchLoad": 0.13563,
+          "recentEffort": 0.00215,
+          "ageResponse": 0.952
+        }
+      }
+    }
+  },
+  "sameMotionAgeProbe": [
+    {
+      "age": 21,
+      "metresPerSecond": 2,
+      "seconds": 5,
+      "before": {
+        "seconds": 0,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 0.952
+      },
+      "after": {
+        "seconds": 5,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0.00025,
+        "recentEffort": 0,
+        "ageResponse": 0.952
+      },
+      "committedLoad": 0.00025
+    },
+    {
+      "age": 35,
+      "metresPerSecond": 2,
+      "seconds": 5,
+      "before": {
+        "seconds": 0,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 1.096
+      },
+      "after": {
+        "seconds": 5,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0.00025,
+        "recentEffort": 0,
+        "ageResponse": 1.096
+      },
+      "committedLoad": 0.00025
+    },
+    {
+      "age": 21,
+      "metresPerSecond": 6.5,
+      "seconds": 5,
+      "before": {
+        "seconds": 0,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 0.952
+      },
+      "after": {
+        "seconds": 5,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0.00041,
+        "recentEffort": 0.00348,
+        "ageResponse": 0.952
+      },
+      "committedLoad": 0.0039
+    },
+    {
+      "age": 35,
+      "metresPerSecond": 6.5,
+      "seconds": 5,
+      "before": {
+        "seconds": 0,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 1.096
+      },
+      "after": {
+        "seconds": 5,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0.00044,
+        "recentEffort": 0.00401,
+        "ageResponse": 1.096
+      },
+      "committedLoad": 0.00445
+    }
+  ],
+  "pairedGames": [
+    {
+      "seed": 4201709920,
+      "restHours": 48,
+      "ageYears": 21,
+      "entry": {
+        "seconds": 0,
+        "energy": 90,
+        "priorLoad": 0.09524,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 0.952
+      },
+      "final": {
+        "seconds": 5842,
+        "energy": 64,
+        "priorLoad": 0.09524,
+        "matchLoad": 0.26292,
+        "recentEffort": 0.00005,
+        "ageResponse": 0.952
+      },
+      "travelMetres": 5864.60448,
+      "secondsAtLeast4_5mps": 72,
+      "shots": 5,
+      "goals": 3,
+      "score": [
+        3,
+        1
+      ]
+    },
+    {
+      "seed": 4201709920,
+      "restHours": 48,
+      "ageYears": 35,
+      "entry": {
+        "seconds": 0,
+        "energy": 90,
+        "priorLoad": 0.09524,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 1.096
+      },
+      "final": {
+        "seconds": 5842,
+        "energy": 64,
+        "priorLoad": 0.09524,
+        "matchLoad": 0.26307,
+        "recentEffort": 0.00006,
+        "ageResponse": 1.096
+      },
+      "travelMetres": 5864.59892,
+      "secondsAtLeast4_5mps": 72,
+      "shots": 5,
+      "goals": 3,
+      "score": [
+        3,
+        1
+      ]
+    },
+    {
+      "seed": 4201709920,
+      "restHours": 168,
+      "ageYears": 21,
+      "entry": {
+        "seconds": 0,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 0.952
+      },
+      "final": {
+        "seconds": 5940,
+        "energy": 73,
+        "priorLoad": 0.00945,
+        "matchLoad": 0.26278,
+        "recentEffort": 0.00018,
+        "ageResponse": 0.952
+      },
+      "travelMetres": 5718.81933,
+      "secondsAtLeast4_5mps": 52,
+      "shots": 5,
+      "goals": 4,
+      "score": [
+        4,
+        2
+      ]
+    },
+    {
+      "seed": 4201709920,
+      "restHours": 168,
+      "ageYears": 35,
+      "entry": {
+        "seconds": 0,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 1.096
+      },
+      "final": {
+        "seconds": 5940,
+        "energy": 73,
+        "priorLoad": 0.00945,
+        "matchLoad": 0.26291,
+        "recentEffort": 0.00021,
+        "ageResponse": 1.096
+      },
+      "travelMetres": 5718.81544,
+      "secondsAtLeast4_5mps": 52,
+      "shots": 5,
+      "goals": 4,
+      "score": [
+        4,
+        2
+      ]
+    },
+    {
+      "seed": 4201709921,
+      "restHours": 48,
+      "ageYears": 21,
+      "entry": {
+        "seconds": 0,
+        "energy": 90,
+        "priorLoad": 0.09524,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 0.952
+      },
+      "final": {
+        "seconds": 5746,
+        "energy": 64,
+        "priorLoad": 0.09524,
+        "matchLoad": 0.26233,
+        "recentEffort": 0.00011,
+        "ageResponse": 0.952
+      },
+      "travelMetres": 5834.49436,
+      "secondsAtLeast4_5mps": 53,
+      "shots": 6,
+      "goals": 1,
+      "score": [
+        2,
+        1
+      ]
+    },
+    {
+      "seed": 4201709921,
+      "restHours": 48,
+      "ageYears": 35,
+      "entry": {
+        "seconds": 0,
+        "energy": 90,
+        "priorLoad": 0.09524,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 1.096
+      },
+      "final": {
+        "seconds": 5746,
+        "energy": 64,
+        "priorLoad": 0.09524,
+        "matchLoad": 0.26239,
+        "recentEffort": 0.00013,
+        "ageResponse": 1.096
+      },
+      "travelMetres": 5834.49188,
+      "secondsAtLeast4_5mps": 53,
+      "shots": 6,
+      "goals": 1,
+      "score": [
+        2,
+        1
+      ]
+    },
+    {
+      "seed": 4201709921,
+      "restHours": 168,
+      "ageYears": 21,
+      "entry": {
+        "seconds": 0,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 0.952
+      },
+      "final": {
+        "seconds": 5746,
+        "energy": 73,
+        "priorLoad": 0.00945,
+        "matchLoad": 0.26233,
+        "recentEffort": 0.00011,
+        "ageResponse": 0.952
+      },
+      "travelMetres": 5830.75654,
+      "secondsAtLeast4_5mps": 53,
+      "shots": 6,
+      "goals": 1,
+      "score": [
+        2,
+        1
+      ]
+    },
+    {
+      "seed": 4201709921,
+      "restHours": 168,
+      "ageYears": 35,
+      "entry": {
+        "seconds": 0,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 1.096
+      },
+      "final": {
+        "seconds": 5746,
+        "energy": 73,
+        "priorLoad": 0.00945,
+        "matchLoad": 0.2624,
+        "recentEffort": 0.00013,
+        "ageResponse": 1.096
+      },
+      "travelMetres": 5830.75402,
+      "secondsAtLeast4_5mps": 53,
+      "shots": 6,
+      "goals": 1,
+      "score": [
+        2,
+        1
+      ]
+    },
+    {
+      "seed": 4201709922,
+      "restHours": 48,
+      "ageYears": 21,
+      "entry": {
+        "seconds": 0,
+        "energy": 90,
+        "priorLoad": 0.09524,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 0.952
+      },
+      "final": {
+        "seconds": 5839,
+        "energy": 64,
+        "priorLoad": 0.09524,
+        "matchLoad": 0.26285,
+        "recentEffort": 0.00001,
+        "ageResponse": 0.952
+      },
+      "travelMetres": 5859.96824,
+      "secondsAtLeast4_5mps": 64,
+      "shots": 5,
+      "goals": 2,
+      "score": [
+        4,
+        0
+      ]
+    },
+    {
+      "seed": 4201709922,
+      "restHours": 48,
+      "ageYears": 35,
+      "entry": {
+        "seconds": 0,
+        "energy": 90,
+        "priorLoad": 0.09524,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 1.096
+      },
+      "final": {
+        "seconds": 5839,
+        "energy": 64,
+        "priorLoad": 0.09524,
+        "matchLoad": 0.26299,
+        "recentEffort": 0.00001,
+        "ageResponse": 1.096
+      },
+      "travelMetres": 5859.96222,
+      "secondsAtLeast4_5mps": 64,
+      "shots": 5,
+      "goals": 2,
+      "score": [
+        4,
+        0
+      ]
+    },
+    {
+      "seed": 4201709922,
+      "restHours": 168,
+      "ageYears": 21,
+      "entry": {
+        "seconds": 0,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 0.952
+      },
+      "final": {
+        "seconds": 5839,
+        "energy": 73,
+        "priorLoad": 0.00945,
+        "matchLoad": 0.26289,
+        "recentEffort": 0.00001,
+        "ageResponse": 0.952
+      },
+      "travelMetres": 5863.82411,
+      "secondsAtLeast4_5mps": 64,
+      "shots": 5,
+      "goals": 2,
+      "score": [
+        4,
+        0
+      ]
+    },
+    {
+      "seed": 4201709922,
+      "restHours": 168,
+      "ageYears": 35,
+      "entry": {
+        "seconds": 0,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 1.096
+      },
+      "final": {
+        "seconds": 5839,
+        "energy": 73,
+        "priorLoad": 0.00945,
+        "matchLoad": 0.26304,
+        "recentEffort": 0.00001,
+        "ageResponse": 1.096
+      },
+      "travelMetres": 5863.81748,
+      "secondsAtLeast4_5mps": 64,
+      "shots": 5,
+      "goals": 2,
+      "score": [
+        4,
+        0
+      ]
+    },
+    {
+      "seed": 4201709923,
+      "restHours": 48,
+      "ageYears": 21,
+      "entry": {
+        "seconds": 0,
+        "energy": 90,
+        "priorLoad": 0.09524,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 0.952
+      },
+      "final": {
+        "seconds": 5917,
+        "energy": 64,
+        "priorLoad": 0.09524,
+        "matchLoad": 0.26314,
+        "recentEffort": 0.00216,
+        "ageResponse": 0.952
+      },
+      "travelMetres": 5846.31733,
+      "secondsAtLeast4_5mps": 69,
+      "shots": 4,
+      "goals": 3,
+      "score": [
+        5,
+        0
+      ]
+    },
+    {
+      "seed": 4201709923,
+      "restHours": 48,
+      "ageYears": 35,
+      "entry": {
+        "seconds": 0,
+        "energy": 90,
+        "priorLoad": 0.09524,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 1.096
+      },
+      "final": {
+        "seconds": 5917,
+        "energy": 64,
+        "priorLoad": 0.09524,
+        "matchLoad": 0.26333,
+        "recentEffort": 0.00249,
+        "ageResponse": 1.096
+      },
+      "travelMetres": 5846.30296,
+      "secondsAtLeast4_5mps": 69,
+      "shots": 4,
+      "goals": 3,
+      "score": [
+        5,
+        0
+      ]
+    },
+    {
+      "seed": 4201709923,
+      "restHours": 168,
+      "ageYears": 21,
+      "entry": {
+        "seconds": 0,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 0.952
+      },
+      "final": {
+        "seconds": 5749,
+        "energy": 73,
+        "priorLoad": 0.00945,
+        "matchLoad": 0.26296,
+        "recentEffort": 0.00003,
+        "ageResponse": 0.952
+      },
+      "travelMetres": 5890.41364,
+      "secondsAtLeast4_5mps": 60,
+      "shots": 5,
+      "goals": 1,
+      "score": [
+        3,
+        0
+      ]
+    },
+    {
+      "seed": 4201709923,
+      "restHours": 168,
+      "ageYears": 35,
+      "entry": {
+        "seconds": 0,
+        "energy": 99,
+        "priorLoad": 0.00945,
+        "matchLoad": 0,
+        "recentEffort": 0,
+        "ageResponse": 1.096
+      },
+      "final": {
+        "seconds": 5749,
+        "energy": 73,
+        "priorLoad": 0.00945,
+        "matchLoad": 0.26312,
+        "recentEffort": 0.00004,
+        "ageResponse": 1.096
+      },
+      "travelMetres": 5890.4083,
+      "secondsAtLeast4_5mps": 60,
+      "shots": 5,
+      "goals": 1,
+      "score": [
+        3,
+        0
+      ]
+    }
+  ],
+  "seasons": {
+    "before": {
+      "engine": "8bbc28d698515fe714d752ac6d91038758119114d5347ca5c8f91ea16ceedd67",
+      "model": "dc7ec85959952abc91958d9bffec55a2a8e8c72b1e773b5c23b06a115f93a869",
+      "season": "86d3c579816e0dfaa56d7fb6eecd6416d0484fe488067d35418acfcfab7daea2",
+      "snapshot": "9815cf122d79ec8f98a3599c059928d0a8dc3784132205af37483f81b6782077",
+      "birthdates": "20d8b13345a091e7e8fd1741c5a95ade16efa463c95a83cdc4c768d27910323c",
+      "seasons": [
+        {
+          "seedSet": 801,
+          "fixtures": 380,
+          "homeWins": 164,
+          "draws": 88,
+          "awayWins": 128,
+          "homeGoals": 548,
+          "awayGoals": 455,
+          "drawScoreCounts": [
+            22,
+            38,
+            23,
+            5
+          ],
+          "shotsBySide": [
+            5088,
+            4354
+          ],
+          "onTargetBySide": [
+            1661,
+            1408
+          ],
+          "nonOwnGoalsBySide": [
+            532,
+            435
+          ]
+        },
+        {
+          "seedSet": 802,
+          "fixtures": 380,
+          "homeWins": 166,
+          "draws": 105,
+          "awayWins": 109,
+          "homeGoals": 581,
+          "awayGoals": 472,
+          "drawScoreCounts": [
+            33,
+            36,
+            30,
+            6
+          ],
+          "shotsBySide": [
+            5234,
+            4332
+          ],
+          "onTargetBySide": [
+            1737,
+            1474
+          ],
+          "nonOwnGoalsBySide": [
+            558,
+            457
+          ]
+        },
+        {
+          "seedSet": 811,
+          "fixtures": 380,
+          "homeWins": 138,
+          "draws": 109,
+          "awayWins": 133,
+          "homeGoals": 531,
+          "awayGoals": 489,
+          "drawScoreCounts": [
+            28,
+            52,
+            25,
+            4
+          ],
+          "shotsBySide": [
+            5273,
+            4345
+          ],
+          "onTargetBySide": [
+            1754,
+            1504
+          ],
+          "nonOwnGoalsBySide": [
+            514,
+            475
+          ]
+        },
+        {
+          "seedSet": 812,
+          "fixtures": 380,
+          "homeWins": 154,
+          "draws": 103,
+          "awayWins": 123,
+          "homeGoals": 545,
+          "awayGoals": 459,
+          "drawScoreCounts": [
+            31,
+            46,
+            20,
+            6
+          ],
+          "shotsBySide": [
+            5173,
+            4289
+          ],
+          "onTargetBySide": [
+            1706,
+            1392
+          ],
+          "nonOwnGoalsBySide": [
+            526,
+            448
+          ]
+        },
+        {
+          "seedSet": 813,
+          "fixtures": 380,
+          "homeWins": 148,
+          "draws": 108,
+          "awayWins": 124,
+          "homeGoals": 564,
+          "awayGoals": 468,
+          "drawScoreCounts": [
+            33,
+            43,
+            26,
+            6
+          ],
+          "shotsBySide": [
+            5196,
+            4370
+          ],
+          "onTargetBySide": [
+            1724,
+            1479
+          ],
+          "nonOwnGoalsBySide": [
+            548,
+            454
+          ]
+        },
+        {
+          "seedSet": 814,
+          "fixtures": 380,
+          "homeWins": 157,
+          "draws": 86,
+          "awayWins": 137,
+          "homeGoals": 517,
+          "awayGoals": 489,
+          "drawScoreCounts": [
+            27,
+            40,
+            16,
+            3
+          ],
+          "shotsBySide": [
+            5129,
+            4302
+          ],
+          "onTargetBySide": [
+            1663,
+            1432
+          ],
+          "nonOwnGoalsBySide": [
+            507,
+            473
+          ]
+        },
+        {
+          "seedSet": 815,
+          "fixtures": 380,
+          "homeWins": 154,
+          "draws": 108,
+          "awayWins": 118,
+          "homeGoals": 543,
+          "awayGoals": 468,
+          "drawScoreCounts": [
+            28,
+            56,
+            19,
+            5
+          ],
+          "shotsBySide": [
+            4979,
+            4327
+          ],
+          "onTargetBySide": [
+            1693,
+            1417
+          ],
+          "nonOwnGoalsBySide": [
+            534,
+            447
+          ]
+        },
+        {
+          "seedSet": 816,
+          "fixtures": 380,
+          "homeWins": 151,
+          "draws": 105,
+          "awayWins": 124,
+          "homeGoals": 549,
+          "awayGoals": 491,
+          "drawScoreCounts": [
+            23,
+            52,
+            24,
+            6
+          ],
+          "shotsBySide": [
+            5270,
+            4336
+          ],
+          "onTargetBySide": [
+            1745,
+            1448
+          ],
+          "nonOwnGoalsBySide": [
+            539,
+            475
+          ]
+        },
+        {
+          "seedSet": 817,
+          "fixtures": 380,
+          "homeWins": 159,
+          "draws": 107,
+          "awayWins": 114,
+          "homeGoals": 549,
+          "awayGoals": 444,
+          "drawScoreCounts": [
+            20,
+            48,
+            36,
+            3
+          ],
+          "shotsBySide": [
+            5144,
+            4263
+          ],
+          "onTargetBySide": [
+            1630,
+            1425
+          ],
+          "nonOwnGoalsBySide": [
+            534,
+            427
+          ]
+        },
+        {
+          "seedSet": 818,
+          "fixtures": 380,
+          "homeWins": 157,
+          "draws": 108,
+          "awayWins": 115,
+          "homeGoals": 537,
+          "awayGoals": 478,
+          "drawScoreCounts": [
+            26,
+            50,
+            27,
+            5
+          ],
+          "shotsBySide": [
+            5182,
+            4346
+          ],
+          "onTargetBySide": [
+            1691,
+            1453
+          ],
+          "nonOwnGoalsBySide": [
+            513,
+            456
+          ]
+        }
+      ],
+      "summary": {
+        "totals": {
+          "fixtures": 3800,
+          "homeWins": 1548,
+          "draws": 1027,
+          "awayWins": 1225,
+          "homeGoals": 5464,
+          "awayGoals": 4713,
+          "drawScoreCounts": [
+            271,
+            461,
+            246,
+            49
+          ],
+          "shotsBySide": [
+            51668,
+            43264
+          ],
+          "onTargetBySide": [
+            17004,
+            14432
+          ],
+          "nonOwnGoalsBySide": [
+            5305,
+            4547
+          ]
+        },
+        "rates": {
+          "homeWinPct": 40.73684,
+          "drawPct": 27.02632,
+          "awayWinPct": 32.23684,
+          "homeGoalsPerGame": 1.43789,
+          "awayGoalsPerGame": 1.24026,
+          "totalGoalsPerGame": 2.67816,
+          "homeGoalAdvantage": 0.19763
+        },
+        "seedSpread": {
+          "homeWinPct": {
+            "min": 36.31579,
+            "max": 43.68421,
+            "sampleSD": 2.11547
+          },
+          "drawPct": {
+            "min": 22.63158,
+            "max": 28.68421,
+            "sampleSD": 2.23314
+          },
+          "awayWinPct": {
+            "min": 28.68421,
+            "max": 36.05263,
+            "sampleSD": 2.29835
+          },
+          "homeGoalsPerGame": {
+            "min": 1.36053,
+            "max": 1.52895,
+            "sampleSD": 0.0458
+          },
+          "awayGoalsPerGame": {
+            "min": 1.16842,
+            "max": 1.29211,
+            "sampleSD": 0.04155
+          },
+          "totalGoalsPerGame": {
+            "min": 2.61316,
+            "max": 2.77105,
+            "sampleSD": 0.04928
+          },
+          "homeGoalAdvantage": {
+            "min": 0.07368,
+            "max": 0.28684,
+            "sampleSD": 0.07225
+          }
+        }
+      }
+    },
+    "after": {
+      "engine": "a7f3dc4744b200f1236fe3f100ae586a9b2f8cc3ce65d135c466c77192d0e260",
+      "model": "d5d77f09c3cb552ba2221ba0749b1901527a2ae84a72dc1078a77b2c26f811f9",
+      "season": "86d3c579816e0dfaa56d7fb6eecd6416d0484fe488067d35418acfcfab7daea2",
+      "snapshot": "9815cf122d79ec8f98a3599c059928d0a8dc3784132205af37483f81b6782077",
+      "birthdates": "20d8b13345a091e7e8fd1741c5a95ade16efa463c95a83cdc4c768d27910323c",
+      "seasons": [
+        {
+          "seedSet": 801,
+          "fixtures": 380,
+          "homeWins": 156,
+          "draws": 105,
+          "awayWins": 119,
+          "homeGoals": 572,
+          "awayGoals": 465,
+          "drawScoreCounts": [
+            29,
+            47,
+            24,
+            5
+          ],
+          "shotsBySide": [
+            5112,
+            4229
+          ],
+          "onTargetBySide": [
+            1707,
+            1409
+          ],
+          "nonOwnGoalsBySide": [
+            549,
+            446
+          ]
+        },
+        {
+          "seedSet": 802,
+          "fixtures": 380,
+          "homeWins": 156,
+          "draws": 106,
+          "awayWins": 118,
+          "homeGoals": 564,
+          "awayGoals": 483,
+          "drawScoreCounts": [
+            25,
+            49,
+            29,
+            3
+          ],
+          "shotsBySide": [
+            5131,
+            4386
+          ],
+          "onTargetBySide": [
+            1665,
+            1433
+          ],
+          "nonOwnGoalsBySide": [
+            551,
+            461
+          ]
+        },
+        {
+          "seedSet": 811,
+          "fixtures": 380,
+          "homeWins": 141,
+          "draws": 122,
+          "awayWins": 117,
+          "homeGoals": 503,
+          "awayGoals": 453,
+          "drawScoreCounts": [
+            30,
+            60,
+            27,
+            5
+          ],
+          "shotsBySide": [
+            5146,
+            4350
+          ],
+          "onTargetBySide": [
+            1621,
+            1411
+          ],
+          "nonOwnGoalsBySide": [
+            488,
+            432
+          ]
+        },
+        {
+          "seedSet": 812,
+          "fixtures": 380,
+          "homeWins": 163,
+          "draws": 94,
+          "awayWins": 123,
+          "homeGoals": 533,
+          "awayGoals": 474,
+          "drawScoreCounts": [
+            30,
+            38,
+            23,
+            3
+          ],
+          "shotsBySide": [
+            5042,
+            4288
+          ],
+          "onTargetBySide": [
+            1735,
+            1402
+          ],
+          "nonOwnGoalsBySide": [
+            517,
+            453
+          ]
+        },
+        {
+          "seedSet": 813,
+          "fixtures": 380,
+          "homeWins": 172,
+          "draws": 105,
+          "awayWins": 103,
+          "homeGoals": 591,
+          "awayGoals": 477,
+          "drawScoreCounts": [
+            22,
+            50,
+            27,
+            6
+          ],
+          "shotsBySide": [
+            5181,
+            4358
+          ],
+          "onTargetBySide": [
+            1742,
+            1470
+          ],
+          "nonOwnGoalsBySide": [
+            574,
+            460
+          ]
+        },
+        {
+          "seedSet": 814,
+          "fixtures": 380,
+          "homeWins": 165,
+          "draws": 95,
+          "awayWins": 120,
+          "homeGoals": 573,
+          "awayGoals": 473,
+          "drawScoreCounts": [
+            17,
+            50,
+            21,
+            7
+          ],
+          "shotsBySide": [
+            5066,
+            4332
+          ],
+          "onTargetBySide": [
+            1692,
+            1476
+          ],
+          "nonOwnGoalsBySide": [
+            563,
+            458
+          ]
+        },
+        {
+          "seedSet": 815,
+          "fixtures": 380,
+          "homeWins": 150,
+          "draws": 126,
+          "awayWins": 104,
+          "homeGoals": 560,
+          "awayGoals": 477,
+          "drawScoreCounts": [
+            26,
+            59,
+            33,
+            8
+          ],
+          "shotsBySide": [
+            5091,
+            4340
+          ],
+          "onTargetBySide": [
+            1720,
+            1442
+          ],
+          "nonOwnGoalsBySide": [
+            542,
+            468
+          ]
+        },
+        {
+          "seedSet": 816,
+          "fixtures": 380,
+          "homeWins": 169,
+          "draws": 90,
+          "awayWins": 121,
+          "homeGoals": 580,
+          "awayGoals": 475,
+          "drawScoreCounts": [
+            21,
+            45,
+            19,
+            5
+          ],
+          "shotsBySide": [
+            5113,
+            4356
+          ],
+          "onTargetBySide": [
+            1692,
+            1437
+          ],
+          "nonOwnGoalsBySide": [
+            562,
+            462
+          ]
+        },
+        {
+          "seedSet": 817,
+          "fixtures": 380,
+          "homeWins": 152,
+          "draws": 114,
+          "awayWins": 114,
+          "homeGoals": 562,
+          "awayGoals": 482,
+          "drawScoreCounts": [
+            28,
+            53,
+            27,
+            6
+          ],
+          "shotsBySide": [
+            5054,
+            4538
+          ],
+          "onTargetBySide": [
+            1679,
+            1470
+          ],
+          "nonOwnGoalsBySide": [
+            543,
+            460
+          ]
+        },
+        {
+          "seedSet": 818,
+          "fixtures": 380,
+          "homeWins": 155,
+          "draws": 103,
+          "awayWins": 122,
+          "homeGoals": 550,
+          "awayGoals": 483,
+          "drawScoreCounts": [
+            24,
+            60,
+            15,
+            4
+          ],
+          "shotsBySide": [
+            5154,
+            4263
+          ],
+          "onTargetBySide": [
+            1702,
+            1424
+          ],
+          "nonOwnGoalsBySide": [
+            533,
+            458
+          ]
+        }
+      ],
+      "summary": {
+        "totals": {
+          "fixtures": 3800,
+          "homeWins": 1579,
+          "draws": 1060,
+          "awayWins": 1161,
+          "homeGoals": 5588,
+          "awayGoals": 4742,
+          "drawScoreCounts": [
+            252,
+            511,
+            245,
+            52
+          ],
+          "shotsBySide": [
+            51090,
+            43440
+          ],
+          "onTargetBySide": [
+            16955,
+            14374
+          ],
+          "nonOwnGoalsBySide": [
+            5422,
+            4558
+          ]
+        },
+        "rates": {
+          "homeWinPct": 41.55263,
+          "drawPct": 27.89474,
+          "awayWinPct": 30.55263,
+          "homeGoalsPerGame": 1.47053,
+          "awayGoalsPerGame": 1.24789,
+          "totalGoalsPerGame": 2.71842,
+          "homeGoalAdvantage": 0.22263
+        },
+        "seedSpread": {
+          "homeWinPct": {
+            "min": 37.10526,
+            "max": 45.26316,
+            "sampleSD": 2.47626
+          },
+          "drawPct": {
+            "min": 23.68421,
+            "max": 33.15789,
+            "sampleSD": 3.10383
+          },
+          "awayWinPct": {
+            "min": 27.10526,
+            "max": 32.36842,
+            "sampleSD": 1.87502
+          },
+          "homeGoalsPerGame": {
+            "min": 1.32368,
+            "max": 1.55526,
+            "sampleSD": 0.06656
+          },
+          "awayGoalsPerGame": {
+            "min": 1.19211,
+            "max": 1.27105,
+            "sampleSD": 0.0243
+          },
+          "totalGoalsPerGame": {
+            "min": 2.51579,
+            "max": 2.81053,
+            "sampleSD": 0.08244
+          },
+          "homeGoalAdvantage": {
+            "min": 0.13158,
+            "max": 0.3,
+            "sampleSD": 0.05697
+          }
+        }
+      }
+    }
+  },
+  "leagueDiagnostics": {
+    "limits": {
+      "totalGoalsPerGame": 0.2,
+      "homeGoalAdvantage": 0.12,
+      "homeWinPct": 5,
+      "drawPct": 5,
+      "awayWinPct": 5,
+      "nilPct": 2.5,
+      "twoPct": 2.5
+    },
+    "units": "Paired change per match for goals and home edge. Percentage points for scorelines and 1X2.",
+    "interpretation": "Two complete seasons screen for large movement. Eight further prespecified fresh seeds were additionally requested to check draw rate and home advantage even though the initial trigger did not fire. The post-check is reported separately. Intervals are matched-seed, two-sided Student t intervals computed across seasons. They exclude real-world sampling uncertainty and are not evidence of physiological accuracy.",
+    "initial": {
+      "seeds": [
+        801,
+        802
+      ],
+      "before": {
+        "homeWinPct": 43.42105,
+        "drawPct": 25.39474,
+        "awayWinPct": 31.18421,
+        "homeGoalsPerGame": 1.48553,
+        "awayGoalsPerGame": 1.21974,
+        "totalGoalsPerGame": 2.70526,
+        "homeGoalAdvantage": 0.26579,
+        "nilPct": 7.2368421052631575,
+        "twoPct": 6.973684210526316,
+        "shotsPerMatch": 25.010526315789473
+      },
+      "after": {
+        "homeWinPct": 41.05263,
+        "drawPct": 27.76316,
+        "awayWinPct": 31.18421,
+        "homeGoalsPerGame": 1.49474,
+        "awayGoalsPerGame": 1.24737,
+        "totalGoalsPerGame": 2.74211,
+        "homeGoalAdvantage": 0.24737,
+        "nilPct": 7.105263157894737,
+        "twoPct": 6.973684210526316,
+        "shotsPerMatch": 24.813157894736843
+      },
+      "delta": {
+        "homeWinPct": -2.36842,
+        "drawPct": 2.36842,
+        "awayWinPct": 0,
+        "homeGoalsPerGame": 0.00921,
+        "awayGoalsPerGame": 0.02763,
+        "totalGoalsPerGame": 0.03685,
+        "homeGoalAdvantage": -0.01842,
+        "nilPct": -0.13158,
+        "twoPct": 0,
+        "shotsPerMatch": -0.19737
+      },
+      "pairedCI95": {
+        "totalGoalsPerGame": [
+          -0.63195,
+          0.70564
+        ],
+        "homeGoalAdvantage": [
+          -0.72056,
+          0.68372
+        ],
+        "homeWinPct": [
+          -5.71218,
+          0.97534
+        ],
+        "drawPct": [
+          -24.3815,
+          29.11835
+        ],
+        "awayWinPct": [
+          -30.09363,
+          30.09363
+        ],
+        "nilPct": [
+          -25.20962,
+          24.94646
+        ],
+        "twoPct": [
+          -3.34374,
+          3.34374
+        ]
+      },
+      "exceeds": []
+    },
+    "replication": {
+      "seeds": [
+        811,
+        812,
+        813,
+        814,
+        815,
+        816,
+        817,
+        818
+      ],
+      "before": {
+        "homeWinPct": 40.06579,
+        "drawPct": 27.43421,
+        "awayWinPct": 32.5,
+        "homeGoalsPerGame": 1.42599,
+        "awayGoalsPerGame": 1.24539,
+        "totalGoalsPerGame": 2.67138,
+        "homeGoalAdvantage": 0.18059,
+        "nilPct": 7.105263157894737,
+        "twoPct": 6.348684210526316,
+        "shotsPerMatch": 24.975
+      },
+      "after": {
+        "homeWinPct": 41.67763,
+        "drawPct": 27.92763,
+        "awayWinPct": 30.39474,
+        "homeGoalsPerGame": 1.46447,
+        "awayGoalsPerGame": 1.24803,
+        "totalGoalsPerGame": 2.7125,
+        "homeGoalAdvantage": 0.21645,
+        "nilPct": 6.5131578947368425,
+        "twoPct": 6.315789473684211,
+        "shotsPerMatch": 24.892105263157895
+      },
+      "delta": {
+        "homeWinPct": 1.61184,
+        "drawPct": 0.49342,
+        "awayWinPct": -2.10526,
+        "homeGoalsPerGame": 0.03848,
+        "awayGoalsPerGame": 0.00264,
+        "totalGoalsPerGame": 0.04112,
+        "homeGoalAdvantage": 0.03586,
+        "nilPct": -0.59211,
+        "twoPct": -0.03289,
+        "shotsPerMatch": -0.08289
+      },
+      "pairedCI95": {
+        "totalGoalsPerGame": [
+          -0.03721,
+          0.11945
+        ],
+        "homeGoalAdvantage": [
+          -0.03748,
+          0.1092
+        ],
+        "homeWinPct": [
+          -0.77351,
+          3.99719
+        ],
+        "drawPct": [
+          -2.04908,
+          3.03592
+        ],
+        "awayWinPct": [
+          -4.34889,
+          0.13836
+        ],
+        "nilPct": [
+          -1.93679,
+          0.75258
+        ],
+        "twoPct": [
+          -1.86394,
+          1.79815
+        ]
+      },
+      "exceeds": []
+    },
+    "pooled": {
+      "seeds": [
+        801,
+        802,
+        811,
+        812,
+        813,
+        814,
+        815,
+        816,
+        817,
+        818
+      ],
+      "before": {
+        "homeWinPct": 40.73684,
+        "drawPct": 27.02632,
+        "awayWinPct": 32.23684,
+        "homeGoalsPerGame": 1.43789,
+        "awayGoalsPerGame": 1.24026,
+        "totalGoalsPerGame": 2.67816,
+        "homeGoalAdvantage": 0.19763,
+        "nilPct": 7.131578947368421,
+        "twoPct": 6.473684210526316,
+        "shotsPerMatch": 24.982105263157894
+      },
+      "after": {
+        "homeWinPct": 41.55263,
+        "drawPct": 27.89474,
+        "awayWinPct": 30.55263,
+        "homeGoalsPerGame": 1.47053,
+        "awayGoalsPerGame": 1.24789,
+        "totalGoalsPerGame": 2.71842,
+        "homeGoalAdvantage": 0.22263,
+        "nilPct": 6.631578947368421,
+        "twoPct": 6.447368421052632,
+        "shotsPerMatch": 24.876315789473683
+      },
+      "delta": {
+        "homeWinPct": 0.81579,
+        "drawPct": 0.86842,
+        "awayWinPct": -1.68421,
+        "homeGoalsPerGame": 0.03264,
+        "awayGoalsPerGame": 0.00763,
+        "totalGoalsPerGame": 0.04026,
+        "homeGoalAdvantage": 0.025,
+        "nilPct": -0.5,
+        "twoPct": -0.02632,
+        "shotsPerMatch": -0.10579
+      },
+      "pairedCI95": {
+        "totalGoalsPerGame": [
+          -0.02147,
+          0.102
+        ],
+        "homeGoalAdvantage": [
+          -0.03565,
+          0.08565
+        ],
+        "homeWinPct": [
+          -1.3497,
+          2.98127
+        ],
+        "drawPct": [
+          -1.25409,
+          2.99093
+        ],
+        "awayWinPct": [
+          -3.661,
+          0.29258
+        ],
+        "nilPct": [
+          -1.72146,
+          0.72146
+        ],
+        "twoPct": [
+          -1.41096,
+          1.35833
+        ]
+      },
+      "exceeds": []
+    }
+  }
+}

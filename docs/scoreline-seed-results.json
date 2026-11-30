@@ -1,0 +1,1618 @@
+{
+  "fixturesPerSeason": 380,
+  "inputs": {
+    "baseline": {
+      "engineSHA256": "499c31304ccf9b4b07647620ae4007ed83f5d59c45deb739bdf61045a61c0fa3",
+      "modelSHA256": "9a1f6c93a8d9d2f0f9a1eb66a044ecc034eeb1417a619797bbde018a64aee9ff",
+      "seasonSHA256": "86d3c579816e0dfaa56d7fb6eecd6416d0484fe488067d35418acfcfab7daea2",
+      "playerOverlaySHA256": null
+    },
+    "updated": {
+      "engineSHA256": "a4d966106123487b4b118fe9192bd413a01dba5c18e82c749691b212fabb444e",
+      "modelSHA256": "dc4c7b363e8056d93f1a78175746d27385092945698ccf2e66fe8907c965af60",
+      "seasonSHA256": "86d3c579816e0dfaa56d7fb6eecd6416d0484fe488067d35418acfcfab7daea2",
+      "playerOverlaySHA256": null
+    }
+  },
+  "conventions": {
+    "pairs": "[home,away]",
+    "hda": "[home win,draw,away win]",
+    "drawScores": "[0-0,1-1,2-2,3+-3+]",
+    "xG": "Sum of actual engine probabilities at shot decision time, including penalties. Not provider xG.",
+    "shotGoals": "Converted shots only. goals includes own goals credited to the opponent.",
+    "fullTime": "Descriptive groups selected by final score. Shot conversion conditioned on finishing 0-0 or 2-2 cannot establish the cause of that score.",
+    "secondHalfAfter": "Second-half events conditional on the exact half-time score; hda, ft00 and ft22 are final outcomes.",
+    "preShotState": "Full-match play seconds (including stoppage time), shots taken and goals scored before the score changes. Half-time break excluded.",
+    "pairedChange": "Updated minus baseline across identical complete season seeds. 95% two-sided Student t interval for mean paired seed differences; excludes uncertainty in real league targets."
+  },
+  "realTargets": {
+    "source": "serie-a-calibration-reference.json",
+    "matches": 1520,
+    "nilCount": 100,
+    "twoCount": 97,
+    "nilPct": 6.57895,
+    "twoPct": 6.38158
+  },
+  "cohorts": {
+    "development": {
+      "seeds": [101,102,103,104],
+      "baseline": {
+        "perSeed": [
+          {
+            "seed": 101,
+            "fixtures": 380,
+            "hda": [154,101,125],
+            "goals": [510,443],
+            "drawScores": [22,48,26,5],
+            "nilPct": 5.78947,
+            "twoPct": 6.84211,
+            "homeGoalEdge": 0.17632
+          },
+          {
+            "seed": 102,
+            "fixtures": 380,
+            "hda": [141,118,121],
+            "goals": [511,463],
+            "drawScores": [28,65,15,10],
+            "nilPct": 7.36842,
+            "twoPct": 3.94737,
+            "homeGoalEdge": 0.12632
+          },
+          {
+            "seed": 103,
+            "fixtures": 380,
+            "hda": [155,102,123],
+            "goals": [493,410],
+            "drawScores": [33,49,19,1],
+            "nilPct": 8.68421,
+            "twoPct": 5,
+            "homeGoalEdge": 0.21842
+          },
+          {
+            "seed": 104,
+            "fixtures": 380,
+            "hda": [165,104,111],
+            "goals": [523,418],
+            "drawScores": [37,44,20,3],
+            "nilPct": 9.73684,
+            "twoPct": 5.26316,
+            "homeGoalEdge": 0.27632
+          }
+        ],
+        "rates": {
+          "nilPct": 7.89474,
+          "twoPct": 5.26316,
+          "homeGoalEdge": 0.19934,
+          "goalsPerGame": 2.48092,
+          "shotsPerGame": 24.22039,
+          "onTargetPerGame": 8.49145,
+          "modelXgPerShot": 0.09348,
+          "shotConversion": 0.09423,
+          "hdaPct": [40.46053,27.96053,31.57895]
+        },
+        "fullTime": {
+          "all": {
+            "matches": 1520,
+            "hda": [615,425,480],
+            "ft00": 120,
+            "ft22": 80,
+            "shots": [20107,16708],
+            "onTarget": [7079,5828],
+            "shotGoals": [1891,1578],
+            "goals": [2037,1734],
+            "xG": [1864.57848,1576.88387]
+          },
+          "0-0": {
+            "matches": 120,
+            "hda": [0,120,0],
+            "ft00": 120,
+            "ft22": 0,
+            "shots": [1423,1312],
+            "onTarget": [392,326],
+            "shotGoals": [0,0],
+            "goals": [0,0],
+            "xG": [93.72228,97.2986]
+          },
+          "2-2": {
+            "matches": 80,
+            "hda": [0,80,0],
+            "ft00": 0,
+            "ft22": 80,
+            "shots": [1131,897],
+            "onTarget": [449,374],
+            "shotGoals": [151,150],
+            "goals": [160,160],
+            "xG": [115.80387,103.05193]
+          },
+          "other": {
+            "matches": 1320,
+            "hda": [615,225,480],
+            "ft00": 0,
+            "ft22": 0,
+            "shots": [17553,14499],
+            "onTarget": [6238,5128],
+            "shotGoals": [1740,1428],
+            "goals": [1877,1574],
+            "xG": [1655.05233,1376.53334]
+          }
+        },
+        "secondHalfAfter": {
+          "0-0": {
+            "matches": 436,
+            "hda": [130,183,123],
+            "ft00": 120,
+            "ft22": 1,
+            "shots": [2866,2544],
+            "onTarget": [1015,839],
+            "shotGoals": [250,233],
+            "goals": [268,263],
+            "xG": [247.52255,236.7352]
+          },
+          "1-1": {
+            "matches": 174,
+            "hda": [53,70,51],
+            "ft00": 0,
+            "ft22": 20,
+            "shots": [1180,1022],
+            "onTarget": [402,370],
+            "shotGoals": [113,99],
+            "goals": [119,107],
+            "xG": [115.71035,98.34334]
+          },
+          "other": {
+            "matches": 910,
+            "hda": [432,172,306],
+            "ft00": 0,
+            "ft22": 59,
+            "shots": [5972,5155],
+            "onTarget": [2117,1841],
+            "shotGoals": [591,505],
+            "goals": [634,543],
+            "xG": [567.86005,497.09351]
+          }
+        },
+        "preShotState": {
+          "0-0": {
+            "seconds": 3196134,
+            "shots": [7490,6155],
+            "onTarget": [2604,2112],
+            "shotGoals": [696,578],
+            "goals": [749,651],
+            "xG": [689.9349,575.60938]
+          },
+          "1-1": {
+            "seconds": 830340,
+            "shots": [1981,1599],
+            "onTarget": [694,555],
+            "shotGoals": [178,142],
+            "goals": [190,157],
+            "xG": [179.60444,150.10165]
+          },
+          "2-2": {
+            "seconds": 123702,
+            "shots": [327,239],
+            "onTarget": [115,92],
+            "shotGoals": [32,23],
+            "goals": [34,25],
+            "xG": [26.31573,24.48635]
+          },
+          "1-0/0-1": {
+            "seconds": 2623881,
+            "shots": [5849,4878],
+            "onTarget": [2070,1682],
+            "shotGoals": [539,449],
+            "goals": [591,486],
+            "xG": [546.21059,458.11709]
+          },
+          "2-1/1-2": {
+            "seconds": 623826,
+            "shots": [1370,1120],
+            "onTarget": [499,421],
+            "shotGoals": [141,117],
+            "goals": [150,124],
+            "xG": [131.57331,110.60599]
+          },
+          "other": {
+            "seconds": 1431151,
+            "shots": [3090,2717],
+            "onTarget": [1097,966],
+            "shotGoals": [305,269],
+            "goals": [323,291],
+            "xG": [290.93951,257.96341]
+          }
+        }
+      },
+      "updated": {
+        "perSeed": [
+          {
+            "seed": 101,
+            "fixtures": 380,
+            "hda": [159,92,129],
+            "goals": [506,462],
+            "drawScores": [28,40,21,3],
+            "nilPct": 7.36842,
+            "twoPct": 5.52632,
+            "homeGoalEdge": 0.11579
+          },
+          {
+            "seed": 102,
+            "fixtures": 380,
+            "hda": [161,94,125],
+            "goals": [582,484],
+            "drawScores": [21,45,18,10],
+            "nilPct": 5.52632,
+            "twoPct": 4.73684,
+            "homeGoalEdge": 0.25789
+          },
+          {
+            "seed": 103,
+            "fixtures": 380,
+            "hda": [155,108,117],
+            "goals": [559,467],
+            "drawScores": [22,61,19,6],
+            "nilPct": 5.78947,
+            "twoPct": 5,
+            "homeGoalEdge": 0.24211
+          },
+          {
+            "seed": 104,
+            "fixtures": 380,
+            "hda": [161,109,110],
+            "goals": [563,468],
+            "drawScores": [20,55,28,6],
+            "nilPct": 5.26316,
+            "twoPct": 7.36842,
+            "homeGoalEdge": 0.25
+          }
+        ],
+        "rates": {
+          "nilPct": 5.98684,
+          "twoPct": 5.65789,
+          "homeGoalEdge": 0.21645,
+          "goalsPerGame": 2.69145,
+          "shotsPerGame": 25.27829,
+          "onTargetPerGame": 8.35987,
+          "modelXgPerShot": 0.10241,
+          "shotConversion": 0.10259,
+          "hdaPct": [41.84211,26.51316,31.64474]
+        },
+        "fullTime": {
+          "all": {
+            "matches": 1520,
+            "hda": [636,403,481],
+            "ft00": 91,
+            "ft22": 86,
+            "shots": [20968,17455],
+            "onTarget": [6953,5754],
+            "shotGoals": [2127,1815],
+            "goals": [2210,1881],
+            "xG": [2137.95584,1797.08699]
+          },
+          "0-0": {
+            "matches": 91,
+            "hda": [0,91,0],
+            "ft00": 91,
+            "ft22": 0,
+            "shots": [1129,947],
+            "onTarget": [288,212],
+            "shotGoals": [0,0],
+            "goals": [0,0],
+            "xG": [80.64663,74.45114]
+          },
+          "2-2": {
+            "matches": 86,
+            "hda": [0,86,0],
+            "ft00": 0,
+            "ft22": 86,
+            "shots": [1216,1059],
+            "onTarget": [427,396],
+            "shotGoals": [165,165],
+            "goals": [172,172],
+            "xG": [131.15516,122.19574]
+          },
+          "other": {
+            "matches": 1343,
+            "hda": [636,226,481],
+            "ft00": 0,
+            "ft22": 0,
+            "shots": [18623,15449],
+            "onTarget": [6238,5146],
+            "shotGoals": [1962,1650],
+            "goals": [2038,1709],
+            "xG": [1926.15406,1600.44012]
+          }
+        },
+        "secondHalfAfter": {
+          "0-0": {
+            "matches": 395,
+            "hda": [136,145,114],
+            "ft00": 91,
+            "ft22": 6,
+            "shots": [2712,2336],
+            "onTarget": [908,750],
+            "shotGoals": [277,248],
+            "goals": [289,256],
+            "xG": [275.60097,240.22315]
+          },
+          "1-1": {
+            "matches": 166,
+            "hda": [57,73,36],
+            "ft00": 0,
+            "ft22": 18,
+            "shots": [1146,984],
+            "onTarget": [391,314],
+            "shotGoals": [121,93],
+            "goals": [126,96],
+            "xG": [125.20612,102.89001]
+          },
+          "other": {
+            "matches": 959,
+            "hda": [443,185,331],
+            "ft00": 0,
+            "ft22": 62,
+            "shots": [6563,5748],
+            "onTarget": [2186,1939],
+            "shotGoals": [674,609],
+            "goals": [707,629],
+            "xG": [665.44843,591.51724]
+          }
+        },
+        "preShotState": {
+          "0-0": {
+            "seconds": 2999116,
+            "shots": [7351,5977],
+            "onTarget": [2420,1910],
+            "shotGoals": [746,626],
+            "goals": [772,657],
+            "xG": [737.34347,622.07207]
+          },
+          "1-1": {
+            "seconds": 816128,
+            "shots": [1954,1635],
+            "onTarget": [655,522],
+            "shotGoals": [196,169],
+            "goals": [201,176],
+            "xG": [202.74625,168.82055]
+          },
+          "2-2": {
+            "seconds": 155331,
+            "shots": [404,306],
+            "onTarget": [148,120],
+            "shotGoals": [39,32],
+            "goals": [42,33],
+            "xG": [40.36112,27.74337]
+          },
+          "1-0/0-1": {
+            "seconds": 2578675,
+            "shots": [5969,4954],
+            "onTarget": [1978,1667],
+            "shotGoals": [586,506],
+            "goals": [609,518],
+            "xG": [612.26001,499.57209]
+          },
+          "2-1/1-2": {
+            "seconds": 671892,
+            "shots": [1522,1298],
+            "onTarget": [497,469],
+            "shotGoals": [164,147],
+            "goals": [174,148],
+            "xG": [162.97881,141.29843]
+          },
+          "other": {
+            "seconds": 1622235,
+            "shots": [3768,3285],
+            "onTarget": [1255,1066],
+            "shotGoals": [396,335],
+            "goals": [412,349],
+            "xG": [382.26618,337.58047]
+          }
+        }
+      },
+      "pairedChange": {
+        "nilPct": {
+          "mean": -1.90789,
+          "min": -4.47368,
+          "max": 1.57895,
+          "meanCI95": [-5.98751,2.17172],
+          "negative": 3,
+          "positive": 1
+        },
+        "twoPct": {
+          "mean": 0.39474,
+          "min": -1.31579,
+          "max": 2.10526,
+          "meanCI95": [-1.88604,2.67551],
+          "negative": 1,
+          "positive": 2
+        },
+        "homeGoalEdge": {
+          "mean": 0.0171,
+          "min": -0.06053,
+          "max": 0.13157,
+          "meanCI95": [-0.11621,0.15042],
+          "negative": 2,
+          "positive": 2
+        }
+      },
+      "checks": {
+        "nilCloserToReal": true,
+        "twoCloserToReal": true,
+        "homeGoalEdgePositive": true,
+        "homeGoalEdgeChangeWithin005": true
+      }
+    },
+    "validation": {
+      "seeds": [201,202,203,204,205,206,207,208],
+      "baseline": {
+        "perSeed": [
+          {
+            "seed": 201,
+            "fixtures": 380,
+            "hda": [155,105,120],
+            "goals": [519,440],
+            "drawScores": [29,52,21,3],
+            "nilPct": 7.63158,
+            "twoPct": 5.52632,
+            "homeGoalEdge": 0.20789
+          },
+          {
+            "seed": 202,
+            "fixtures": 380,
+            "hda": [158,83,139],
+            "goals": [498,434],
+            "drawScores": [28,36,15,4],
+            "nilPct": 7.36842,
+            "twoPct": 3.94737,
+            "homeGoalEdge": 0.16842
+          },
+          {
+            "seed": 203,
+            "fixtures": 380,
+            "hda": [162,106,112],
+            "goals": [496,402],
+            "drawScores": [28,51,23,4],
+            "nilPct": 7.36842,
+            "twoPct": 6.05263,
+            "homeGoalEdge": 0.24737
+          },
+          {
+            "seed": 204,
+            "fixtures": 380,
+            "hda": [151,103,126],
+            "goals": [512,472],
+            "drawScores": [30,52,19,2],
+            "nilPct": 7.89474,
+            "twoPct": 5,
+            "homeGoalEdge": 0.10526
+          },
+          {
+            "seed": 205,
+            "fixtures": 380,
+            "hda": [162,98,120],
+            "goals": [528,416],
+            "drawScores": [26,42,24,6],
+            "nilPct": 6.84211,
+            "twoPct": 6.31579,
+            "homeGoalEdge": 0.29474
+          },
+          {
+            "seed": 206,
+            "fixtures": 380,
+            "hda": [149,100,131],
+            "goals": [465,428],
+            "drawScores": [35,49,14,2],
+            "nilPct": 9.21053,
+            "twoPct": 3.68421,
+            "homeGoalEdge": 0.09737
+          },
+          {
+            "seed": 207,
+            "fixtures": 380,
+            "hda": [147,100,133],
+            "goals": [455,433],
+            "drawScores": [28,54,16,2],
+            "nilPct": 7.36842,
+            "twoPct": 4.21053,
+            "homeGoalEdge": 0.05789
+          },
+          {
+            "seed": 208,
+            "fixtures": 380,
+            "hda": [167,109,104],
+            "goals": [527,400],
+            "drawScores": [39,47,20,3],
+            "nilPct": 10.26316,
+            "twoPct": 5.26316,
+            "homeGoalEdge": 0.33421
+          }
+        ],
+        "rates": {
+          "nilPct": 7.99342,
+          "twoPct": 5,
+          "homeGoalEdge": 0.18914,
+          "goalsPerGame": 2.44243,
+          "shotsPerGame": 24.13947,
+          "onTargetPerGame": 8.53224,
+          "modelXgPerShot": 0.09383,
+          "shotConversion": 0.09364,
+          "hdaPct": [41.15132,26.44737,32.40132]
+        },
+        "fullTime": {
+          "all": {
+            "matches": 3040,
+            "hda": [1251,804,985],
+            "ft00": 243,
+            "ft22": 152,
+            "shots": [39943,33441],
+            "onTarget": [14114,11824],
+            "shotGoals": [3720,3152],
+            "goals": [4000,3425],
+            "xG": [3701.69386,3183.85589]
+          },
+          "0-0": {
+            "matches": 243,
+            "hda": [0,243,0],
+            "ft00": 243,
+            "ft22": 0,
+            "shots": [2986,2437],
+            "onTarget": [876,673],
+            "shotGoals": [0,0],
+            "goals": [0,0],
+            "xG": [197.24988,169.22201]
+          },
+          "2-2": {
+            "matches": 152,
+            "hda": [0,152,0],
+            "ft00": 0,
+            "ft22": 152,
+            "shots": [2115,1812],
+            "onTarget": [831,737],
+            "shotGoals": [289,280],
+            "goals": [304,304],
+            "xG": [217.70127,194.6222]
+          },
+          "other": {
+            "matches": 2645,
+            "hda": [1251,409,985],
+            "ft00": 0,
+            "ft22": 0,
+            "shots": [34842,29192],
+            "onTarget": [12407,10414],
+            "shotGoals": [3431,2872],
+            "goals": [3696,3121],
+            "xG": [3286.74272,2820.01168]
+          }
+        },
+        "secondHalfAfter": {
+          "0-0": {
+            "matches": 904,
+            "hda": [294,353,257],
+            "ft00": 243,
+            "ft22": 14,
+            "shots": [6030,5208],
+            "onTarget": [2170,1820],
+            "shotGoals": [579,515],
+            "goals": [621,556],
+            "xG": [547.33066,513.80958]
+          },
+          "1-1": {
+            "matches": 340,
+            "hda": [98,154,88],
+            "ft00": 0,
+            "ft22": 46,
+            "shots": [2221,2020],
+            "onTarget": [786,719],
+            "shotGoals": [189,179],
+            "goals": [201,191],
+            "xG": [201.33586,193.34016]
+          },
+          "other": {
+            "matches": 1796,
+            "hda": [859,297,640],
+            "ft00": 0,
+            "ft22": 92,
+            "shots": [11872,10063],
+            "onTarget": [4231,3594],
+            "shotGoals": [1152,893],
+            "goals": [1235,978],
+            "xG": [1134.21752,944.33769]
+          }
+        },
+        "preShotState": {
+          "0-0": {
+            "seconds": 6474277,
+            "shots": [15051,12365],
+            "onTarget": [5266,4343],
+            "shotGoals": [1385,1209],
+            "goals": [1495,1302],
+            "xG": [1363.39813,1180.58831]
+          },
+          "1-1": {
+            "seconds": 1614181,
+            "shots": [3720,3065],
+            "onTarget": [1299,1097],
+            "shotGoals": [327,268],
+            "goals": [348,298],
+            "xG": [340.00069,283.73201]
+          },
+          "2-2": {
+            "seconds": 252872,
+            "shots": [591,489],
+            "onTarget": [204,186],
+            "shotGoals": [46,49],
+            "goals": [48,53],
+            "xG": [55.80006,44.78595]
+          },
+          "1-0/0-1": {
+            "seconds": 5172726,
+            "shots": [11512,9667],
+            "onTarget": [4069,3440],
+            "shotGoals": [1066,895],
+            "goals": [1151,984],
+            "xG": [1074.36648,907.37276]
+          },
+          "2-1/1-2": {
+            "seconds": 1173697,
+            "shots": [2504,2241],
+            "onTarget": [894,797],
+            "shotGoals": [242,213],
+            "goals": [258,227],
+            "xG": [245.74512,224.32965]
+          },
+          "other": {
+            "seconds": 2971290,
+            "shots": [6565,5614],
+            "onTarget": [2382,1961],
+            "shotGoals": [654,518],
+            "goals": [700,561],
+            "xG": [622.38338,543.04721]
+          }
+        }
+      },
+      "updated": {
+        "perSeed": [
+          {
+            "seed": 201,
+            "fixtures": 380,
+            "hda": [161,88,131],
+            "goals": [554,476],
+            "drawScores": [21,43,21,3],
+            "nilPct": 5.52632,
+            "twoPct": 5.52632,
+            "homeGoalEdge": 0.20526
+          },
+          {
+            "seed": 202,
+            "fixtures": 380,
+            "hda": [158,95,127],
+            "goals": [550,457],
+            "drawScores": [21,41,27,6],
+            "nilPct": 5.52632,
+            "twoPct": 7.10526,
+            "homeGoalEdge": 0.24474
+          },
+          {
+            "seed": 203,
+            "fixtures": 380,
+            "hda": [164,108,108],
+            "goals": [531,441],
+            "drawScores": [21,60,21,6],
+            "nilPct": 5.52632,
+            "twoPct": 5.52632,
+            "homeGoalEdge": 0.23684
+          },
+          {
+            "seed": 204,
+            "fixtures": 380,
+            "hda": [155,84,141],
+            "goals": [548,494],
+            "drawScores": [21,41,17,5],
+            "nilPct": 5.52632,
+            "twoPct": 4.47368,
+            "homeGoalEdge": 0.14211
+          },
+          {
+            "seed": 205,
+            "fixtures": 380,
+            "hda": [150,102,128],
+            "goals": [533,461],
+            "drawScores": [23,47,26,6],
+            "nilPct": 6.05263,
+            "twoPct": 6.84211,
+            "homeGoalEdge": 0.18947
+          },
+          {
+            "seed": 206,
+            "fixtures": 380,
+            "hda": [147,100,133],
+            "goals": [481,470],
+            "drawScores": [34,50,11,5],
+            "nilPct": 8.94737,
+            "twoPct": 2.89474,
+            "homeGoalEdge": 0.02895
+          },
+          {
+            "seed": 207,
+            "fixtures": 380,
+            "hda": [164,94,122],
+            "goals": [539,451],
+            "drawScores": [20,53,16,5],
+            "nilPct": 5.26316,
+            "twoPct": 4.21053,
+            "homeGoalEdge": 0.23158
+          },
+          {
+            "seed": 208,
+            "fixtures": 380,
+            "hda": [161,99,120],
+            "goals": [530,439],
+            "drawScores": [28,48,19,4],
+            "nilPct": 7.36842,
+            "twoPct": 5,
+            "homeGoalEdge": 0.23947
+          }
+        ],
+        "rates": {
+          "nilPct": 6.21711,
+          "twoPct": 5.19737,
+          "homeGoalEdge": 0.1898,
+          "goalsPerGame": 2.61678,
+          "shotsPerGame": 25.11217,
+          "onTargetPerGame": 8.16612,
+          "modelXgPerShot": 0.10161,
+          "shotConversion": 0.1004,
+          "hdaPct": [41.44737,25.32895,33.22368]
+        },
+        "fullTime": {
+          "all": {
+            "matches": 3040,
+            "hda": [1260,770,1010],
+            "ft00": 189,
+            "ft22": 158,
+            "shots": [41535,34806],
+            "onTarget": [13545,11280],
+            "shotGoals": [4120,3545],
+            "goals": [4266,3689],
+            "xG": [4191.72893,3565.01888]
+          },
+          "0-0": {
+            "matches": 189,
+            "hda": [0,189,0],
+            "ft00": 189,
+            "ft22": 0,
+            "shots": [2429,1969],
+            "onTarget": [634,505],
+            "shotGoals": [0,0],
+            "goals": [0,0],
+            "xG": [180.43351,147.46983]
+          },
+          "2-2": {
+            "matches": 158,
+            "hda": [0,158,0],
+            "ft00": 0,
+            "ft22": 158,
+            "shots": [2310,1916],
+            "onTarget": [812,700],
+            "shotGoals": [306,300],
+            "goals": [316,316],
+            "xG": [244.1273,211.16931]
+          },
+          "other": {
+            "matches": 2693,
+            "hda": [1260,423,1010],
+            "ft00": 0,
+            "ft22": 0,
+            "shots": [36796,30921],
+            "onTarget": [12099,10075],
+            "shotGoals": [3814,3245],
+            "goals": [3950,3373],
+            "xG": [3767.16812,3206.37974]
+          }
+        },
+        "secondHalfAfter": {
+          "0-0": {
+            "matches": 832,
+            "hda": [266,322,244],
+            "ft00": 189,
+            "ft22": 14,
+            "shots": [5698,4995],
+            "onTarget": [1854,1612],
+            "shotGoals": [563,531],
+            "goals": [580,548],
+            "xG": [561.64673,526.78594]
+          },
+          "1-1": {
+            "matches": 315,
+            "hda": [111,124,80],
+            "ft00": 0,
+            "ft22": 47,
+            "shots": [2245,1846],
+            "onTarget": [732,621],
+            "shotGoals": [232,184],
+            "goals": [248,190],
+            "xG": [232.09225,185.76619]
+          },
+          "other": {
+            "matches": 1893,
+            "hda": [883,324,686],
+            "ft00": 0,
+            "ft22": 97,
+            "shots": [13053,11064],
+            "onTarget": [4285,3549],
+            "shotGoals": [1303,1080],
+            "goals": [1343,1136],
+            "xG": [1338.78244,1127.63097]
+          }
+        },
+        "preShotState": {
+          "0-0": {
+            "seconds": 6122880,
+            "shots": [14809,12103],
+            "onTarget": [4803,3941],
+            "shotGoals": [1476,1277],
+            "goals": [1530,1321],
+            "xG": [1473.32573,1241.69449]
+          },
+          "1-1": {
+            "seconds": 1551998,
+            "shots": [3678,3071],
+            "onTarget": [1174,1006],
+            "shotGoals": [364,306],
+            "goals": [378,323],
+            "xG": [366.23695,311.28261]
+          },
+          "2-2": {
+            "seconds": 272685,
+            "shots": [696,597],
+            "onTarget": [228,200],
+            "shotGoals": [53,71],
+            "goals": [57,73],
+            "xG": [62.94016,62.36399]
+          },
+          "1-0/0-1": {
+            "seconds": 5069734,
+            "shots": [11538,9893],
+            "onTarget": [3755,3219],
+            "shotGoals": [1155,1006],
+            "goals": [1193,1046],
+            "xG": [1169.80643,1017.4936]
+          },
+          "2-1/1-2": {
+            "seconds": 1271159,
+            "shots": [2953,2431],
+            "onTarget": [985,828],
+            "shotGoals": [296,265],
+            "goals": [306,276],
+            "xG": [309.27166,258.30141]
+          },
+          "other": {
+            "seconds": 3390038,
+            "shots": [7861,6711],
+            "onTarget": [2600,2086],
+            "shotGoals": [776,620],
+            "goals": [802,650],
+            "xG": [810.14799,673.88278]
+          }
+        }
+      },
+      "pairedChange": {
+        "nilPct": {
+          "mean": -1.77631,
+          "min": -2.89474,
+          "max": -0.26316,
+          "meanCI95": [-2.48921,-1.06342],
+          "negative": 8,
+          "positive": 0
+        },
+        "twoPct": {
+          "mean": 0.19737,
+          "min": -0.78947,
+          "max": 3.15789,
+          "meanCI95": [-0.85937,1.25411],
+          "negative": 4,
+          "positive": 2
+        },
+        "homeGoalEdge": {
+          "mean": 0.00066,
+          "min": -0.10527,
+          "max": 0.17369,
+          "meanCI95": [-0.07815,0.07947],
+          "negative": 5,
+          "positive": 3
+        }
+      },
+      "checks": {
+        "nilCloserToReal": true,
+        "twoCloserToReal": true,
+        "homeGoalEdgePositive": true,
+        "homeGoalEdgeChangeWithin005": true
+      }
+    }
+  },
+  "regulationSupplement": {
+    "seeds": [101,102],
+    "fixturesPerArm": 760,
+    "reference": "scoreline-reference.json / preShotState",
+    "method": "Both halves truncated at 2700 seconds; stoppage-time goals still affect the score carried into the next half. Attack-oriented Wyscout percent coordinates x >= 84.29 and y in [36.29,63.71].",
+    "baseline": {
+      "0-0": {
+        "seconds": 1529253,
+        "shots": 6591,
+        "onTarget": 2300,
+        "dangerZoneShots": 1810,
+        "shotGoals": 633,
+        "allGoals": 697,
+        "shotsPer90": 23.27372,
+        "dangerZoneShare": 0.27462,
+        "shotGoalsPerShot": 0.09604,
+        "onTargetPerShot": 0.34896
+      },
+      "1-1": {
+        "seconds": 388692,
+        "shots": 1703,
+        "onTarget": 594,
+        "dangerZoneShots": 492,
+        "shotGoals": 156,
+        "allGoals": 166,
+        "shotsPer90": 23.65935,
+        "dangerZoneShare": 0.2889,
+        "shotGoalsPerShot": 0.0916,
+        "onTargetPerShot": 0.3488
+      },
+      "2-2": {
+        "seconds": 54117,
+        "shots": 240,
+        "onTarget": 83,
+        "dangerZoneShots": 69,
+        "shotGoals": 23,
+        "allGoals": 25,
+        "shotsPer90": 23.94811,
+        "dangerZoneShare": 0.2875,
+        "shotGoalsPerShot": 0.09583,
+        "onTargetPerShot": 0.34583
+      },
+      "oneGoalMargin": {
+        "seconds": 1554056,
+        "shots": 6380,
+        "onTarget": 2258,
+        "dangerZoneShots": 1803,
+        "shotGoals": 619,
+        "allGoals": 668,
+        "shotsPer90": 22.16909,
+        "dangerZoneShare": 0.2826,
+        "shotGoalsPerShot": 0.09702,
+        "onTargetPerShot": 0.35392
+      },
+      "other": {
+        "seconds": 577882,
+        "shots": 2372,
+        "onTarget": 857,
+        "dangerZoneShots": 671,
+        "shotGoals": 227,
+        "allGoals": 239,
+        "shotsPer90": 22.16508,
+        "dangerZoneShare": 0.28288,
+        "shotGoalsPerShot": 0.0957,
+        "onTargetPerShot": 0.3613
+      },
+      "all": {
+        "seconds": 4104000,
+        "shots": 17286,
+        "onTarget": 6092,
+        "dangerZoneShots": 4845,
+        "shotGoals": 1658,
+        "allGoals": 1795,
+        "shotsPer90": 22.74474,
+        "dangerZoneShare": 0.28028,
+        "shotGoalsPerShot": 0.09592,
+        "onTargetPerShot": 0.35242
+      }
+    },
+    "updated": {
+      "0-0": {
+        "seconds": 1466673,
+        "shots": 6516,
+        "onTarget": 2131,
+        "dangerZoneShots": 1750,
+        "shotGoals": 673,
+        "allGoals": 701,
+        "shotsPer90": 23.99062,
+        "dangerZoneShare": 0.26857,
+        "shotGoalsPerShot": 0.10328,
+        "onTargetPerShot": 0.32704
+      },
+      "1-1": {
+        "seconds": 367042,
+        "shots": 1572,
+        "onTarget": 532,
+        "dangerZoneShots": 466,
+        "shotGoals": 183,
+        "allGoals": 188,
+        "shotsPer90": 23.1276,
+        "dangerZoneShare": 0.29644,
+        "shotGoalsPerShot": 0.11641,
+        "onTargetPerShot": 0.33842
+      },
+      "2-2": {
+        "seconds": 64207,
+        "shots": 290,
+        "onTarget": 104,
+        "dangerZoneShots": 83,
+        "shotGoals": 30,
+        "allGoals": 32,
+        "shotsPer90": 24.38986,
+        "dangerZoneShare": 0.28621,
+        "shotGoalsPerShot": 0.10345,
+        "onTargetPerShot": 0.35862
+      },
+      "oneGoalMargin": {
+        "seconds": 1565248,
+        "shots": 6668,
+        "onTarget": 2234,
+        "dangerZoneShots": 1863,
+        "shotGoals": 667,
+        "allGoals": 683,
+        "shotsPer90": 23.00415,
+        "dangerZoneShare": 0.27939,
+        "shotGoalsPerShot": 0.10003,
+        "onTargetPerShot": 0.33503
+      },
+      "other": {
+        "seconds": 640830,
+        "shots": 2838,
+        "onTarget": 957,
+        "dangerZoneShots": 795,
+        "shotGoals": 273,
+        "allGoals": 285,
+        "shotsPer90": 23.91461,
+        "dangerZoneShare": 0.28013,
+        "shotGoalsPerShot": 0.09619,
+        "onTargetPerShot": 0.33721
+      },
+      "all": {
+        "seconds": 4104000,
+        "shots": 17884,
+        "onTarget": 5958,
+        "dangerZoneShots": 4957,
+        "shotGoals": 1826,
+        "allGoals": 1889,
+        "shotsPer90": 23.53158,
+        "dangerZoneShare": 0.27718,
+        "shotGoalsPerShot": 0.1021,
+        "onTargetPerShot": 0.33315
+      }
+    }
+  },
+  "realPlayerValidation": {
+    "playerOverlaySHA256": "48b478dc842593e9d77e2a12172ddefde1e0d08d1b5e8477387ca603b65d9ea4",
+    "overlayRecords": 479,
+    "overlayRosterMatches": 479,
+    "overlayReproduction": "python Tools/player-reference.py --overlay-only",
+    "method": "Fixed player season and recent statistics applied by roster ID to all 380 fixtures of each season. Assesses the player-attribute model; it is not a chronological forecast.",
+    "seeds": [401,402,403,404,405,406,407,408],
+    "baseline": {
+      "perSeed": [
+        {
+          "seed": 401,
+          "fixtures": 380,
+          "hda": [169,74,137],
+          "goals": [658,567],
+          "drawScores": [8,39,23,4],
+          "nilPct": 2.10526,
+          "twoPct": 6.05263,
+          "homeGoalEdge": 0.23947
+        },
+        {
+          "seed": 402,
+          "fixtures": 380,
+          "hda": [160,75,145],
+          "goals": [606,531],
+          "drawScores": [18,35,18,4],
+          "nilPct": 4.73684,
+          "twoPct": 4.73684,
+          "homeGoalEdge": 0.19737
+        },
+        {
+          "seed": 403,
+          "fixtures": 380,
+          "hda": [178,81,121],
+          "goals": [636,538],
+          "drawScores": [15,39,20,7],
+          "nilPct": 3.94737,
+          "twoPct": 5.26316,
+          "homeGoalEdge": 0.25789
+        },
+        {
+          "seed": 404,
+          "fixtures": 380,
+          "hda": [172,81,127],
+          "goals": [681,552],
+          "drawScores": [13,45,19,4],
+          "nilPct": 3.42105,
+          "twoPct": 5,
+          "homeGoalEdge": 0.33947
+        },
+        {
+          "seed": 405,
+          "fixtures": 380,
+          "hda": [143,107,130],
+          "goals": [614,572],
+          "drawScores": [17,57,28,5],
+          "nilPct": 4.47368,
+          "twoPct": 7.36842,
+          "homeGoalEdge": 0.11053
+        },
+        {
+          "seed": 406,
+          "fixtures": 380,
+          "hda": [157,101,122],
+          "goals": [638,563],
+          "drawScores": [16,39,34,12],
+          "nilPct": 4.21053,
+          "twoPct": 8.94737,
+          "homeGoalEdge": 0.19737
+        },
+        {
+          "seed": 407,
+          "fixtures": 380,
+          "hda": [163,81,136],
+          "goals": [643,567],
+          "drawScores": [12,43,18,8],
+          "nilPct": 3.15789,
+          "twoPct": 4.73684,
+          "homeGoalEdge": 0.2
+        },
+        {
+          "seed": 408,
+          "fixtures": 380,
+          "hda": [150,97,133],
+          "goals": [610,563],
+          "drawScores": [22,42,26,7],
+          "nilPct": 5.78947,
+          "twoPct": 6.84211,
+          "homeGoalEdge": 0.12368
+        }
+      ],
+      "rates": {
+        "nilPct": 3.98026,
+        "twoPct": 6.11842,
+        "homeGoalEdge": 0.20822,
+        "goalsPerGame": 3.13783,
+        "shotsPerGame": 29.32171,
+        "onTargetPerGame": 10.46184,
+        "modelXgPerShot": 0.10319,
+        "shotConversion": 0.10433,
+        "hdaPct": [42.5,22.92763,34.57237]
+      },
+      "fullTime": {
+        "all": {
+          "matches": 3040,
+          "hda": [1292,697,1051],
+          "ft00": 121,
+          "ft22": 186,
+          "shots": [48246,40892],
+          "onTarget": [17157,14647],
+          "shotGoals": [4967,4333],
+          "goals": [5086,4453],
+          "xG": [4927.0221,4270.86917]
+        },
+        "0-0": {
+          "matches": 121,
+          "hda": [0,121,0],
+          "ft00": 121,
+          "ft22": 0,
+          "shots": [1782,1406],
+          "onTarget": [524,378],
+          "shotGoals": [0,0],
+          "goals": [0,0],
+          "xG": [128.40415,101.71241]
+        },
+        "2-2": {
+          "matches": 186,
+          "hda": [0,186,0],
+          "ft00": 0,
+          "ft22": 186,
+          "shots": [2929,2655],
+          "onTarget": [1043,1012],
+          "shotGoals": [363,360],
+          "goals": [372,372],
+          "xG": [320.75214,293.83203]
+        },
+        "other": {
+          "matches": 2733,
+          "hda": [1292,390,1051],
+          "ft00": 0,
+          "ft22": 0,
+          "shots": [43535,36831],
+          "onTarget": [15590,13257],
+          "shotGoals": [4604,3973],
+          "goals": [4714,4081],
+          "xG": [4477.86582,3875.32472]
+        }
+      },
+      "secondHalfAfter": {
+        "0-0": {
+          "matches": 627,
+          "hda": [213,228,186],
+          "ft00": 121,
+          "ft22": 14,
+          "shots": [4950,4332],
+          "onTarget": [1793,1566],
+          "shotGoals": [523,477],
+          "goals": [534,493],
+          "xG": [496.32142,441.44955]
+        },
+        "1-1": {
+          "matches": 375,
+          "hda": [125,137,113],
+          "ft00": 0,
+          "ft22": 52,
+          "shots": [2963,2659],
+          "onTarget": [1068,958],
+          "shotGoals": [294,269],
+          "goals": [299,276],
+          "xG": [313.29549,271.51689]
+        },
+        "other": {
+          "matches": 2038,
+          "hda": [954,332,752],
+          "ft00": 0,
+          "ft22": 120,
+          "shots": [16210,14224],
+          "onTarget": [5782,5052],
+          "shotGoals": [1648,1502],
+          "goals": [1691,1547],
+          "xG": [1673.56701,1486.11998]
+        }
+      },
+      "preShotState": {
+        "0-0": {
+          "seconds": 5212329,
+          "shots": [14765,11994],
+          "onTarget": [5267,4354],
+          "shotGoals": [1552,1299],
+          "goals": [1584,1335],
+          "xG": [1487.3978,1275.76651]
+        },
+        "1-1": {
+          "seconds": 1720174,
+          "shots": [4654,3925],
+          "onTarget": [1663,1378],
+          "shotGoals": [460,405],
+          "goals": [469,414],
+          "xG": [468.28989,411.25468]
+        },
+        "2-2": {
+          "seconds": 395814,
+          "shots": [1056,946],
+          "onTarget": [356,337],
+          "shotGoals": [99,103],
+          "goals": [105,106],
+          "xG": [107.13713,96.88583]
+        },
+        "1-0/0-1": {
+          "seconds": 4760190,
+          "shots": [12793,11049],
+          "onTarget": [4542,3904],
+          "shotGoals": [1280,1172],
+          "goals": [1323,1194],
+          "xG": [1302.71377,1145.41064]
+        },
+        "2-1/1-2": {
+          "seconds": 1616628,
+          "shots": [4241,3759],
+          "onTarget": [1496,1326],
+          "shotGoals": [400,383],
+          "goals": [407,395],
+          "xG": [430.57551,381.85094]
+        },
+        "other": {
+          "seconds": 4006010,
+          "shots": [10737,9219],
+          "onTarget": [3833,3348],
+          "shotGoals": [1176,971],
+          "goals": [1198,1009],
+          "xG": [1130.90801,959.70057]
+        }
+      }
+    },
+    "updated": {
+      "perSeed": [
+        {
+          "seed": 401,
+          "fixtures": 380,
+          "hda": [158,88,134],
+          "goals": [602,512],
+          "drawScores": [19,40,24,5],
+          "nilPct": 5,
+          "twoPct": 6.31579,
+          "homeGoalEdge": 0.23684
+        },
+        {
+          "seed": 402,
+          "fixtures": 380,
+          "hda": [172,100,108],
+          "goals": [565,444],
+          "drawScores": [26,53,18,3],
+          "nilPct": 6.84211,
+          "twoPct": 4.73684,
+          "homeGoalEdge": 0.31842
+        },
+        {
+          "seed": 403,
+          "fixtures": 380,
+          "hda": [155,96,129],
+          "goals": [560,479],
+          "drawScores": [26,43,22,5],
+          "nilPct": 6.84211,
+          "twoPct": 5.78947,
+          "homeGoalEdge": 0.21316
+        },
+        {
+          "seed": 404,
+          "fixtures": 380,
+          "hda": [168,94,118],
+          "goals": [586,470],
+          "drawScores": [24,36,30,4],
+          "nilPct": 6.31579,
+          "twoPct": 7.89474,
+          "homeGoalEdge": 0.30526
+        },
+        {
+          "seed": 405,
+          "fixtures": 380,
+          "hda": [175,89,116],
+          "goals": [579,477],
+          "drawScores": [19,47,20,3],
+          "nilPct": 5,
+          "twoPct": 5.26316,
+          "homeGoalEdge": 0.26842
+        },
+        {
+          "seed": 406,
+          "fixtures": 380,
+          "hda": [161,96,123],
+          "goals": [537,456],
+          "drawScores": [27,49,15,5],
+          "nilPct": 7.10526,
+          "twoPct": 3.94737,
+          "homeGoalEdge": 0.21316
+        },
+        {
+          "seed": 407,
+          "fixtures": 380,
+          "hda": [161,101,118],
+          "goals": [525,450],
+          "drawScores": [29,50,14,8],
+          "nilPct": 7.63158,
+          "twoPct": 3.68421,
+          "homeGoalEdge": 0.19737
+        },
+        {
+          "seed": 408,
+          "fixtures": 380,
+          "hda": [145,119,116],
+          "goals": [541,468],
+          "drawScores": [33,47,35,4],
+          "nilPct": 8.68421,
+          "twoPct": 9.21053,
+          "homeGoalEdge": 0.19211
+        }
+      ],
+      "rates": {
+        "nilPct": 6.67763,
+        "twoPct": 5.85526,
+        "homeGoalEdge": 0.24309,
+        "goalsPerGame": 2.71414,
+        "shotsPerGame": 25.0352,
+        "onTargetPerGame": 8.28191,
+        "modelXgPerShot": 0.10505,
+        "shotConversion": 0.10466,
+        "hdaPct": [42.59868,25.75658,31.64474]
+      },
+      "fullTime": {
+        "all": {
+          "matches": 3040,
+          "hda": [1295,783,962],
+          "ft00": 203,
+          "ft22": 178,
+          "shots": [41407,34700],
+          "onTarget": [13824,11353],
+          "shotGoals": [4358,3607],
+          "goals": [4495,3756],
+          "xG": [4290.09722,3704.69756]
+        },
+        "0-0": {
+          "matches": 203,
+          "hda": [0,203,0],
+          "ft00": 203,
+          "ft22": 0,
+          "shots": [2399,2085],
+          "onTarget": [610,519],
+          "shotGoals": [0,0],
+          "goals": [0,0],
+          "xG": [181.37912,155.47785]
+        },
+        "2-2": {
+          "matches": 178,
+          "hda": [0,178,0],
+          "ft00": 0,
+          "ft22": 178,
+          "shots": [2513,2147],
+          "onTarget": [892,778],
+          "shotGoals": [343,341],
+          "goals": [356,356],
+          "xG": [272.94241,258.96352]
+        },
+        "other": {
+          "matches": 2659,
+          "hda": [1295,402,962],
+          "ft00": 0,
+          "ft22": 0,
+          "shots": [36495,30468],
+          "onTarget": [12322,10056],
+          "shotGoals": [4015,3266],
+          "goals": [4139,3400],
+          "xG": [3835.77569,3290.25619]
+        }
+      },
+      "secondHalfAfter": {
+        "0-0": {
+          "matches": 793,
+          "hda": [269,296,228],
+          "ft00": 203,
+          "ft22": 13,
+          "shots": [5344,4623],
+          "onTarget": [1778,1506],
+          "shotGoals": [525,450],
+          "goals": [539,475],
+          "xG": [532.44156,483.9097]
+        },
+        "1-1": {
+          "matches": 341,
+          "hda": [115,144,82],
+          "ft00": 0,
+          "ft22": 48,
+          "shots": [2313,2024],
+          "onTarget": [779,666],
+          "shotGoals": [254,210],
+          "goals": [264,217],
+          "xG": [247.88047,217.13209]
+        },
+        "other": {
+          "matches": 1906,
+          "hda": [911,343,652],
+          "ft00": 0,
+          "ft22": 117,
+          "shots": [13036,11236],
+          "onTarget": [4395,3659],
+          "shotGoals": [1407,1197],
+          "goals": [1451,1242],
+          "xG": [1367.62726,1236.92304]
+        }
+      },
+      "preShotState": {
+        "0-0": {
+          "seconds": 6028116,
+          "shots": [14656,11915],
+          "onTarget": [4848,3855],
+          "shotGoals": [1512,1226],
+          "goals": [1562,1275],
+          "xG": [1495.99544,1250.26908]
+        },
+        "1-1": {
+          "seconds": 1529946,
+          "shots": [3559,3085],
+          "onTarget": [1208,1026],
+          "shotGoals": [377,334],
+          "goals": [391,352],
+          "xG": [371.92738,336.34223]
+        },
+        "2-2": {
+          "seconds": 338118,
+          "shots": [764,706],
+          "onTarget": [240,247],
+          "shotGoals": [73,73],
+          "goals": [75,75],
+          "xG": [80.15572,78.44499]
+        },
+        "1-0/0-1": {
+          "seconds": 5073524,
+          "shots": [11607,9741],
+          "onTarget": [3840,3176],
+          "shotGoals": [1182,990],
+          "goals": [1216,1033],
+          "xG": [1180.18152,1029.99982]
+        },
+        "2-1/1-2": {
+          "seconds": 1355715,
+          "shots": [2978,2645],
+          "onTarget": [981,835],
+          "shotGoals": [343,264],
+          "goals": [358,277],
+          "xG": [322.50143,279.16851]
+        },
+        "other": {
+          "seconds": 3366120,
+          "shots": [7843,6608],
+          "onTarget": [2707,2214],
+          "shotGoals": [871,720],
+          "goals": [893,744],
+          "xG": [839.33573,730.47293]
+        }
+      }
+    },
+    "pairedChange": {
+      "nilPct": {
+        "mean": 2.69737,
+        "min": 0.52632,
+        "max": 4.47369,
+        "meanCI95": [1.78079,3.61395],
+        "negative": 0,
+        "positive": 8
+      },
+      "twoPct": {
+        "mean": -0.26316,
+        "min": -5,
+        "max": 2.89474,
+        "meanCI95": [-2.36681,1.84049],
+        "negative": 3,
+        "positive": 4
+      },
+      "homeGoalEdge": {
+        "mean": 0.03487,
+        "min": -0.04473,
+        "max": 0.15789,
+        "meanCI95": [-0.0267,0.09644],
+        "negative": 4,
+        "positive": 4
+      }
+    },
+    "checks": {
+      "nilCloserToReal": true,
+      "twoCloserToReal": false,
+      "homeGoalEdgePositive": true,
+      "homeGoalEdgeChangeWithin005": true
+    }
+  },
+  "twoOneDiagnosis": {
+    "seeds": [301,302],
+    "fixtures": 760,
+    "method": "Development-only diagnosis under fixed real player inputs after parameter lock. Both halves capped at 45 minutes. Classify by who leads immediately before the event at precisely 2-1 or 1-2. Own goals credit the opponent. Rates are observational.",
+    "realSource": "scoreline-reference.json / twoOneGameState",
+    "real": {
+      "minutesAt2-1EitherVenue": 2184.164,
+      "leading": {
+        "shots": 245,
+        "shotGoals": 25,
+        "allGoals": 26,
+        "shotsPer90": 10.095395,
+        "shotGoalsPerShot": 0.102041
+      },
+      "trailing": {
+        "shots": 314,
+        "shotGoals": 27,
+        "allGoals": 29,
+        "shotsPer90": 12.938588,
+        "shotGoalsPerShot": 0.085987
+      }
+    },
+    "simulated": {
+      "minutesAt2-1EitherVenue": 5089.33333,
+      "leading": {
+        "shots": 641,
+        "shotGoals": 77,
+        "allGoals": 79,
+        "shotsPer90": 11.33547,
+        "shotGoalsPerShot": 0.12012
+      },
+      "trailing": {
+        "shots": 672,
+        "shotGoals": 63,
+        "allGoals": 64,
+        "shotsPer90": 11.88368,
+        "shotGoalsPerShot": 0.09375
+      }
+    }
+  }
+}

@@ -1,0 +1,130 @@
+(function(g){
+'use strict';
+const sessions=new Map();
+const commands=new WeakMap(), deadlines=new WeakMap();
+const displays=new WeakMap();
+let nextDisplayRevision=0;
+function visible(s,time){return s.phase==='playing'&&s.reveal&&time<s.reveal.at?s.reveal:{score:s.score,count:s.events.length}}
+function sessionAt(id,time){
+  const s=sessions.get(id);
+  if(!s)throw Error('missing');
+  const at=s.pausedAt??time;
+  return [Engine.advance(s,at),at];
+}
+function clock(s,now){
+  const time=Math.min(s.next,Math.max(s.elapsed,now-s.start));
+  const inHalf=s.inHalf+(s.phase==='playing'?time-s.elapsed:0);
+  return {elapsed:time,clock:Math.floor(inHalf),interval:s.phase==='break'?Math.max(0,Math.ceil(s.next-time)):0};
+}
+function rosterPlayer(p){
+  const standout=p.playingTraits&&Object.entries(p.playingTraits)
+    .find(([,strength])=>Number.isFinite(strength)&&Math.abs(strength)>=.12);
+  const positions=p.providerPosition?[p.providerPosition]:p.positionEvidence;
+  return {id:p.id,en:p.en,zh:p.zh,ja:p.ja,number:p.number,role:p.role,availability:p.availability,
+    appeared:p.appeared,yellow:p.stats.yellow||0,played:p.played,fitness:Engine.matchFitness(p),fitnessHistory:p.fitness?.historyKnown,
+    playingTendency:standout?{kind:standout[0],direction:standout[1]>0?'high':'low'}:undefined,
+    positions:positions?.length?positions:undefined};
+}
+function brief(s,now,timing=clock(s,now)){
+  const view=visible(s,timing.elapsed);
+  return {fixture:s.fixture,rulesVersion:s.rulesVersion,start:s.start,half:s.half,phase:s.phase,...timing,added:s.added,score:view.score,controlled:s.controlled,confirmed:s.kitConfirmed,motion:s.motion,
+    events:s.events.slice(Math.max(0,view.count-35),view.count).reverse(),teams:s.teams.map((t,i)=>({club:t.club,shape:t.shape,kit:t.kit,ids:t.ids,bench:t.bench,subs:t.subs,windows:t.windows,players:Object.values(t.squad).map(rosterPlayer),pending:!!s.pending[i]}))};
+}
+// Squad order and translated names are frozen when a match starts. A display cursor
+// belongs to exactly one restored engine instance; an unfamiliar cursor gets a new roster.
+function teamUpdate(s,index){
+  const t=s.teams[index],players=Object.values(t.squad);
+  return {shape:t.shape,ids:t.ids,subs:t.subs,windows:t.windows,pending:!!s.pending[index],
+    played:players.map(p=>p.played),yellow:players.map(p=>p.stats.yellow||0),appeared:players.map(p=>p.appeared),
+    fitness:s.fitnessVersion===1?players.map(Engine.matchFitness):undefined};
+}
+function forecast(raw){
+  const copy=JSON.parse(raw);
+  if(copy.pausedAt!=null)throw Error('paused');
+  Engine.advance(copy,copy.start+3*60*60);
+  if(copy.phase!=='final'&&copy.phase!=='abandoned')throw Error('clock');
+  return copy.start+copy.elapsed;
+}
+g.Device={
+  start(input){return JSON.stringify(Engine.make(input))},
+  restore(raw){const s=JSON.parse(raw);if(s.version!==1)throw Error('version');sessions.set(s.fixture,s);return s.fixture},
+  tick(id,now){return brief(...sessionAt(id,now))},
+  tickDisplay(id,now,previous){
+    const [s,at]=sessionAt(id,now),timing=clock(s,at);
+    // Between event boundaries the real-time clock advances independently of the teams and ball path.
+    // The reveal count also changes inside a segment, when a player actually receives the ball.
+    const revision=[s.start,s.elapsed,s.phase,visible(s,timing.elapsed).count,commands.get(s)||0].join(':');
+    return revision===previous?{...timing,revision}:{...timing,revision,game:brief(s,at,timing)};
+  },
+  tickChanges(id,now,previous){
+    const [s,at]=sessionAt(id,now),timing=clock(s,at);
+    const seen=visible(s,timing.elapsed),command=commands.get(s)||0,old=displays.get(s);
+    const known=old && old.revision===previous && old.start===s.start && seen.count>=old.count;
+    const segmentChanged=!known || old.elapsed!==s.elapsed || old.phase!==s.phase || old.command!==command;
+    if(known && !segmentChanged && seen.count===old.count)return {...timing,revision:old.revision};
+    const revision=String(++nextDisplayRevision);
+    displays.set(s,{revision,start:s.start,elapsed:s.elapsed,phase:s.phase,count:seen.count,command,motion:s.motion});
+    if(!known)return {...timing,revision,game:brief(s,at,timing)};
+    const first=Math.max(old.count,seen.count-35);
+    const update={half:s.half,phase:s.phase,added:s.added,score:seen.score,
+      events:s.events.slice(first,seen.count).reverse()};
+    if(s.motion!==old.motion)update.motion=s.motion;
+    if(segmentChanged)update.teams=[teamUpdate(s,0),teamUpdate(s,1)];
+    return {...timing,revision,update};
+  },
+  tickQuiet(id,now){const [s,at]=sessionAt(id,now);return {phase:s.phase,score:visible(s,at-s.start).score}},
+  tickQuietMany(ids,now){
+    return ids.map(id=>{
+      try{return {id,...g.Device.tickQuiet(id,now)}}
+      catch(error){return {id,error:error.message||'engine'}}
+    });
+  },
+  interrupt(id,now){
+    const [s,at]=sessionAt(id,now);
+    if(s.phase!=='final'&&s.phase!=='abandoned')s.pausedAt=at;
+    return JSON.stringify(s);
+  },
+  resume(id,now,fixture){
+    const s=sessions.get(id);
+    if(!s||s.phase==='final'||s.phase==='abandoned'||s.pausedAt==null||fixture.id!==id)throw Error('used');
+    const gate=Engine.windowReason(fixture,now,false);
+    if(gate!=='open')throw Error(gate);
+    if(now<s.pausedAt)throw Error('clock');
+    s.start+=now-s.pausedAt;
+    s.realKickoff=fixture.kickoff;
+    delete s.pausedAt;
+    deadlines.delete(s);
+    return JSON.stringify(s);
+  },
+  finishTime(id){
+    const source=sessions.get(id);
+    if(!source||source.pausedAt!=null)throw Error('paused');
+    if(deadlines.has(source))return deadlines.get(source);
+    // Only the deadline leaves this copy. The live seed, score and statistics stay at the checkpoint.
+    const end=forecast(JSON.stringify(source));
+    deadlines.set(source,end);return end;
+  },
+  forecast,
+  command(id,now,side,kind,value){
+    const [s,at]=sessionAt(id,now);
+    if(s.pausedAt!=null||![0,1].includes(side))throw Error('control');
+    Engine.tactics(s,side,kind,value);
+    commands.set(s,(commands.get(s)||0)+1);deadlines.delete(s);
+    return brief(s,at);
+  },
+  save(id){return JSON.stringify(sessions.get(id))},report(id){return Engine.report(sessions.get(id))},log(id){return sessions.get(id).events.slice().reverse()},
+  release(id){sessions.delete(id);return true},eligible(f,now,used){return Engine.windowReason(f,now,used)},
+  projection(clubs,games){return Engine.table(clubs,games)},
+  lineupReadiness(players,reference,observedAt){
+    const scores={};
+    for(const player of players){
+      const {estimatedReadiness:score,observedGames}=Engine.fitnessProfile(player,reference,observedAt);
+      if(score!=null)scores[player.id]={score,observedGames,expectedGames:player.recentAppearanceFixtures??null};
+    }
+    return scores;
+  },
+  draft(players,shape,ids){return Engine.lineup(players,shape,ids)}
+};
+g.callJSON=function(group,method,args){const result=g[group][method](...JSON.parse(args));return JSON.stringify(result??null)};
+})(globalThis);
+

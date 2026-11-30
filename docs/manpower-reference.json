@@ -1,0 +1,61 @@
+{
+  "competition": "Serie A",
+  "season": "2017/18",
+  "matches": 380,
+  "source": "https://doi.org/10.6084/m9.figshare.c.4415000",
+  "archives": {
+    "events": {
+      "fileId": "14464685",
+      "md5": "7c20e8647e7eda58d7838a0c7b1ec6ab"
+    },
+    "matches": {
+      "fileId": "14464622",
+      "md5": "51d80beb17480919f69a53a0152c2d71"
+    }
+  },
+  "audit": {
+    "onPitchDismissals": 89,
+    "offPitchCardsExcluded": 2
+  },
+  "scope": "First 45 minutes of each half; shot and direct free-kick shot, excluding penalties. Level counts use the pre-shot score. Dismissal and scoring events in added time carry into the next half.",
+  "strengths": {
+    "equal": [
+      11,
+      11
+    ],
+    "oneMore": [
+      11,
+      10
+    ],
+    "oneFewer": [
+      10,
+      11
+    ]
+  },
+  "states": {
+    "equal": {
+      "teamMinutes": 63797.547243,
+      "shots": 8031,
+      "shotsPer90": 11.329432,
+      "levelTeamsMinutes": 32098.980069,
+      "levelShots": 4051,
+      "levelShotsPer90": 11.358305
+    },
+    "oneMore": {
+      "teamMinutes": 2130.491143,
+      "shots": 418,
+      "shotsPer90": 17.6579,
+      "levelTeamsMinutes": 634.671436,
+      "levelShots": 119,
+      "levelShotsPer90": 16.874873
+    },
+    "oneFewer": {
+      "teamMinutes": 2130.491143,
+      "shots": 168,
+      "shotsPer90": 7.096955,
+      "levelTeamsMinutes": 634.671436,
+      "levelShots": 54,
+      "levelShotsPer90": 7.657505
+    }
+  }
+}

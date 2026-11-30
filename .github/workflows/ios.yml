@@ -1,0 +1,102 @@
+name: iOS verification
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Match engine and data tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+
+  simulator:
+    name: iPhone simulator tests
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select an available iPhone for the active Xcode
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          def run(*args):
+              return subprocess.check_output(args, text=True).strip()
+
+          xcode = re.match(r"Xcode (\d+)", run("xcodebuild", "-version"))
+          sdk = tuple(map(int, run("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version").split(".")))
+          if not xcode or int(xcode[1]) < 26 or sdk[0] < 26:
+              raise SystemExit("Select Xcode 26 or newer with an iOS 26+ SDK")
+          devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "--json"))["devices"]
+          iphones = []
+          for runtime, entries in devices.items():
+              version = re.fullmatch(r"com\.apple\.CoreSimulator\.SimRuntime\.iOS-([0-9]+(?:-[0-9]+)*)", runtime)
+              if not version:
+                  continue
+              numbers = tuple(map(int, version[1].split("-")))
+              if numbers[0] < 17 or numbers[:2] > sdk[:2]:
+                  continue
+              for device in entries:
+                  if device["isAvailable"] and device["name"].startswith("iPhone"):
+                      iphones.append((numbers, device["name"], device["udid"]))
+          if not iphones:
+              raise SystemExit("No compatible iPhone simulator is installed on this runner")
+          selected, name, udid = max(iphones)
+          print(f"Testing on {name}, iOS {'.'.join(map(str, selected))}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              print(f"IPHONE_UDID={udid}", file=env)
+          PY
+      - name: Run native tests
+        run: |
+          xcodebuild test -project Touchline.xcodeproj -scheme Touchline \
+            -destination "platform=iOS Simulator,id=$IPHONE_UDID" \
+            -parallel-testing-enabled NO -destination-timeout 120
+
+  archive:
+    name: Unsigned iPhone release archive
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and package the unsigned device archive
+        run: |
+          OUTPUT_DIR="$RUNNER_TEMP/unsigned" bash Tools/testflight.sh check
+          archives=("$RUNNER_TEMP"/unsigned/run.*/Touchline.xcarchive)
+          test "${#archives[@]}" -eq 1
+          app="${archives[0]}/Products/Applications/Touchline.app"
+          test -f "$app/Info.plist"
+          test -f "$app/Touchline"
+          test ! -e "$app/embedded.mobileprovision"
+          ditto -c -k --norsrc --keepParent "${archives[0]}" "$RUNNER_TEMP/Touchline-unsigned.zip"
+      - name: Upload the unsigned archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Touchline-unsigned
+          path: ${{ runner.temp }}/Touchline-unsigned.zip
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0

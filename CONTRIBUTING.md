@@ -1,0 +1,50 @@
+# Contributing
+
+Serie A: Offline Season Sim is an iPhone-only, client-side simulation of the current Serie A schedule. The current season snapshot is 2026/27. The user controls the lineup before the match, then substitutions and formation changes during play. A contribution that adds a new control, a new competition or a server changes that scope. Describe the proposed behaviour and why the existing matchday needs it before implementing it.
+
+## Choose the right module
+
+| Change | Start here | Check |
+| --- | --- | --- |
+| Fixture refresh, provider coverage or lineup verification | [Sources.swift](Touchline/Sources.swift), [feeds.js](Touchline/Resources/feeds.js), [LeagueStore.swift](Touchline/LeagueStore.swift) | A stale response, a correction, an unavailable player and a response arriving at kickoff |
+| Player behaviour, rules, formations or probability | [engine.js](Touchline/Resources/engine.js), [match-engine guide](docs/MATCH_ENGINE.md) | Identical seeds and squads, current and legacy checkpoints, event totals and a whole-season distribution |
+| Live frames, background catch-up or the match clock | [device.js](Touchline/Resources/device.js), [Runtime.swift](Touchline/Runtime.swift), [PitchScene.swift](Touchline/PitchScene.swift) | A substitution at a stoppage, half-time, suspension and restoration near full time |
+| Results, standings or player history | [Storage.swift](Touchline/Storage.swift), [LeagueViews.swift](Touchline/LeagueViews.swift) | Duplicate writes, existing saved data, incomplete real reports and the real/simulated origin |
+| Names, settings, commentary or controls | [Models.swift](Touchline/Models.swift), [MatchRoom.swift](Touchline/MatchRoom.swift) | English, Simplified Chinese, Japanese, the system-language fallback and a small iPhone screen |
+
+## Data and time contracts
+
+- The bundled season can be read offline. Public schedule and roster refreshes, and the user's authenticated pre-match refresh, are separate operations. A date without a confirmed kickoff is enough to list a fixture. Opening its simulation requires a verified kickoff and player coverage.
+- Keep the stable fixture, club and player IDs when merging rows. Display names vary by language and source. Distinguish league fixtures from other competitions, and a player changing clubs from two different players.
+- Interpret local published Italian kickoff times in `Europe/Rome`, including daylight saving, then store seconds since the Unix epoch. Format the result in the user's time zone. Preserve the time when a fact was actually verified. Exclude the target outcome, data received after the observation cutoff and fixtures already included in a fitted form baseline from new pre-match evidence.
+- Preserve unknown statistics as missing. For example, an unavailable shots count cannot establish either zero shots or a finishing rate. The engine uses documented priors when a denominator is missing. On refresh, an incomplete individual report can add measured fields to an older report.
+- Keep original public source and attribution details when updating the bundled assets. A Sportmonks user must have coverage and permission for their own use. Keep provider responses, private datasets, authenticated URLs and debug captures containing them outside the repository. Use invented players and matches for regression cases involving restricted data. [Data and dependency notices](Touchline/Resources/Notices.txt)
+
+## Local storage and secrets
+
+The iPhone database lives at `Application Support/touchline.sqlite` inside the app sandbox. SQLite uses write-ahead logging. The `cache` table stores season and app state, `match_drafts` stores in-progress checkpoints, `simulations` stores completed runs, and `abandoned_matches` tracks attempts that ended with too few players. `player_reports` uses the composite key `(origin, fixture, club, player)`. The origins `real` and `sim` keep both histories queryable after a real result arrives. Keep final score, player reports and draft removal in the existing transaction. A repeated finish or a failed write must not award points twice.
+
+Personal data-provider tokens belong in the iOS Keychain. Apple signing keys, certificates, provisioning profiles and App Store Connect credentials belong in the release operator's credential store. Development downloads and research caches belong under a locally ignored directory such as `.cache/`. Before publishing a change, inspect the staged files and binary additions. Never attach an app sandbox, credentials, signed build or a raw provider response to a public issue, pull request or workflow log.
+
+## Localization
+
+The app recognizes English, Simplified Chinese and Japanese and offers a system setting. Pass all three strings through the existing language helpers for new labels and commentary. Use the player ID to fetch the localized name at display time. Keep user-visible shirt numbers paired with the actual actor, and distinguish an unknown number from zero. Test a longer Japanese name, a missing translated label and a commentary event reopened from an older saved match.
+
+## Tests and changes to the model
+
+Use Node.js 24. From the repository root, run `npm ci` and `npm test`. Run a focused suite first while working, for example:
+
+```sh
+node --test Tests/match-context.test.mjs
+node --test Tests/storage.test.mjs
+```
+
+The match-engine guide contains a standalone deterministic replay with invented lineups. To exercise SwiftUI, JavaScriptCore and the native database together, open the shared Touchline scheme and run **Product → Test** on an iPhone simulator. The [native tests](NativeTests/) and [iOS workflow](.github/workflows/ios.yml) provide the project-specific entry points. Publishing credentials are unnecessary for these checks.
+
+For a probability change, write down which decision the parameter affects and which other decisions it can influence. For example, an increased crossing rate can change both headed-shot frequency and conversion. Use the same roster snapshot and seeds for the old and new algorithms; reserve another seed group for validation. Report attempts, types of chances, conversion, goals, venue advantage, win/draw/loss shares and relevant scorelines. Identify which values come from observed football data and which are simulation choices. Supply the cutoff, sample size, engine version, model identifier and seeds so that another maintainer can reproduce the comparison.
+
+Use a saved checkpoint for compatibility checks. Inserts of new random draws, even for cosmetic events, can change every subsequent possession. Freeze new inputs on match creation, gate changed behaviour by the version stored in the checkpoint and keep legacy read paths. Treat background projections as disposable copies. Only advances on the actual match can commit effects to its archive.
+
+## Submitting a change
+
+Use English for implementation notes, test descriptions and maintenance documentation. Describe the player-visible change, the modules affected and the checks actually performed. Include the oldest supported checkpoint or schema affected by a compatibility change. For upstream library code, datasets or artwork, identify its source, license and required attribution in the review. The [project license](LICENSE) and [resource notices](Touchline/Resources/Notices.txt) apply to their respective material.

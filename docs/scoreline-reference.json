@@ -1,0 +1,767 @@
+{
+  "fixtureDefinitions": "Full-match shots in every group. Rates use summed counts; full-time goals include own goals. Group membership at full time selects on the outcome. Half-time groups have no first-/second-half shot breakdown. These five CSVs have no xG.",
+  "fixtureFields": "https://www.football-data.co.uk/notes.txt",
+  "fixtureSourcesAndChecksums": "serie-a-calibration-reference.json",
+  "fixtureStats": {
+    "calibration": {
+      "FT0-0": {
+        "matches": 100,
+        "shareOfAllMatches": 0.065789,
+        "sideTotals": {
+          "home": {
+            "shots": 1227,
+            "onTarget": 288,
+            "goals": 0,
+            "firstHalfGoals": 0,
+            "secondHalfGoals": 0
+          },
+          "away": {
+            "shots": 1011,
+            "onTarget": 252,
+            "goals": 0,
+            "firstHalfGoals": 0,
+            "secondHalfGoals": 0
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 22.38,
+          "onTarget": 5.4,
+          "goals": 0.0,
+          "firstHalfGoals": 0.0,
+          "secondHalfGoals": 0.0
+        },
+        "onTargetPerShot": 0.241287,
+        "scoreboardGoalsPerShot": 0.0,
+        "scoreboardGoalsPerOnTarget": 0.0,
+        "fullTimeCounts": {
+          "H": 0,
+          "D": 100,
+          "A": 0,
+          "0-0": 100,
+          "1-1": 0,
+          "2-2": 0
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.0,
+          "D": 1.0,
+          "A": 0.0,
+          "0-0": 1.0,
+          "1-1": 0.0,
+          "2-2": 0.0
+        }
+      },
+      "FT2-2": {
+        "matches": 97,
+        "shareOfAllMatches": 0.063816,
+        "sideTotals": {
+          "home": {
+            "shots": 1389,
+            "onTarget": 491,
+            "goals": 194,
+            "firstHalfGoals": 84,
+            "secondHalfGoals": 110
+          },
+          "away": {
+            "shots": 1187,
+            "onTarget": 453,
+            "goals": 194,
+            "firstHalfGoals": 92,
+            "secondHalfGoals": 102
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 26.556701,
+          "onTarget": 9.731959,
+          "goals": 4.0,
+          "firstHalfGoals": 1.814433,
+          "secondHalfGoals": 2.185567
+        },
+        "onTargetPerShot": 0.36646,
+        "scoreboardGoalsPerShot": 0.150621,
+        "scoreboardGoalsPerOnTarget": 0.411017,
+        "fullTimeCounts": {
+          "H": 0,
+          "D": 97,
+          "A": 0,
+          "0-0": 0,
+          "1-1": 0,
+          "2-2": 97
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.0,
+          "D": 1.0,
+          "A": 0.0,
+          "0-0": 0.0,
+          "1-1": 0.0,
+          "2-2": 1.0
+        }
+      },
+      "FTother": {
+        "matches": 1323,
+        "shareOfAllMatches": 0.870395,
+        "sideTotals": {
+          "home": {
+            "shots": 18261,
+            "onTarget": 6054,
+            "goals": 1968,
+            "firstHalfGoals": 864,
+            "secondHalfGoals": 1104
+          },
+          "away": {
+            "shots": 15254,
+            "onTarget": 5171,
+            "goals": 1672,
+            "firstHalfGoals": 745,
+            "secondHalfGoals": 927
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 25.332577,
+          "onTarget": 8.484505,
+          "goals": 2.751323,
+          "firstHalfGoals": 1.216175,
+          "secondHalfGoals": 1.535147
+        },
+        "onTargetPerShot": 0.334925,
+        "scoreboardGoalsPerShot": 0.108608,
+        "scoreboardGoalsPerOnTarget": 0.324276,
+        "fullTimeCounts": {
+          "H": 619,
+          "D": 221,
+          "A": 483,
+          "0-0": 0,
+          "1-1": 206,
+          "2-2": 0
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.467876,
+          "D": 0.167045,
+          "A": 0.365079,
+          "0-0": 0.0,
+          "1-1": 0.155707,
+          "2-2": 0.0
+        }
+      },
+      "HT0-0": {
+        "matches": 441,
+        "shareOfAllMatches": 0.290132,
+        "sideTotals": {
+          "home": {
+            "shots": 5843,
+            "onTarget": 1698,
+            "goals": 332,
+            "firstHalfGoals": 0,
+            "secondHalfGoals": 332
+          },
+          "away": {
+            "shots": 4836,
+            "onTarget": 1457,
+            "goals": 279,
+            "firstHalfGoals": 0,
+            "secondHalfGoals": 279
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 24.21542,
+          "onTarget": 7.154195,
+          "goals": 1.385488,
+          "firstHalfGoals": 0.0,
+          "secondHalfGoals": 1.385488
+        },
+        "onTargetPerShot": 0.29544,
+        "scoreboardGoalsPerShot": 0.057215,
+        "scoreboardGoalsPerOnTarget": 0.193661,
+        "fullTimeCounts": {
+          "H": 158,
+          "D": 166,
+          "A": 117,
+          "0-0": 100,
+          "1-1": 60,
+          "2-2": 6
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.358277,
+          "D": 0.376417,
+          "A": 0.265306,
+          "0-0": 0.226757,
+          "1-1": 0.136054,
+          "2-2": 0.013605
+        }
+      },
+      "HT1-1": {
+        "matches": 155,
+        "shareOfAllMatches": 0.101974,
+        "sideTotals": {
+          "home": {
+            "shots": 2208,
+            "onTarget": 748,
+            "goals": 258,
+            "firstHalfGoals": 155,
+            "secondHalfGoals": 103
+          },
+          "away": {
+            "shots": 1803,
+            "onTarget": 636,
+            "goals": 247,
+            "firstHalfGoals": 155,
+            "secondHalfGoals": 92
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 25.877419,
+          "onTarget": 8.929032,
+          "goals": 3.258065,
+          "firstHalfGoals": 2.0,
+          "secondHalfGoals": 1.258065
+        },
+        "onTargetPerShot": 0.345051,
+        "scoreboardGoalsPerShot": 0.125904,
+        "scoreboardGoalsPerOnTarget": 0.364884,
+        "fullTimeCounts": {
+          "H": 48,
+          "D": 64,
+          "A": 43,
+          "0-0": 0,
+          "1-1": 42,
+          "2-2": 20
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.309677,
+          "D": 0.412903,
+          "A": 0.277419,
+          "0-0": 0.0,
+          "1-1": 0.270968,
+          "2-2": 0.129032
+        }
+      },
+      "HTother": {
+        "matches": 924,
+        "shareOfAllMatches": 0.607895,
+        "sideTotals": {
+          "home": {
+            "shots": 12826,
+            "onTarget": 4387,
+            "goals": 1572,
+            "firstHalfGoals": 793,
+            "secondHalfGoals": 779
+          },
+          "away": {
+            "shots": 10813,
+            "onTarget": 3783,
+            "goals": 1340,
+            "firstHalfGoals": 682,
+            "secondHalfGoals": 658
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 25.583333,
+          "onTarget": 8.841991,
+          "goals": 3.151515,
+          "firstHalfGoals": 1.59632,
+          "secondHalfGoals": 1.555195
+        },
+        "onTargetPerShot": 0.345615,
+        "scoreboardGoalsPerShot": 0.123186,
+        "scoreboardGoalsPerOnTarget": 0.356426,
+        "fullTimeCounts": {
+          "H": 413,
+          "D": 188,
+          "A": 323,
+          "0-0": 0,
+          "1-1": 104,
+          "2-2": 71
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.44697,
+          "D": 0.203463,
+          "A": 0.349567,
+          "0-0": 0.0,
+          "1-1": 0.112554,
+          "2-2": 0.07684
+        }
+      },
+      "all": {
+        "matches": 1520,
+        "shareOfAllMatches": 1.0,
+        "sideTotals": {
+          "home": {
+            "shots": 20877,
+            "onTarget": 6833,
+            "goals": 2162,
+            "firstHalfGoals": 948,
+            "secondHalfGoals": 1214
+          },
+          "away": {
+            "shots": 17452,
+            "onTarget": 5876,
+            "goals": 1866,
+            "firstHalfGoals": 837,
+            "secondHalfGoals": 1029
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 25.216447,
+          "onTarget": 8.361184,
+          "goals": 2.65,
+          "firstHalfGoals": 1.174342,
+          "secondHalfGoals": 1.475658
+        },
+        "onTargetPerShot": 0.331577,
+        "scoreboardGoalsPerShot": 0.10509,
+        "scoreboardGoalsPerOnTarget": 0.316941,
+        "fullTimeCounts": {
+          "H": 619,
+          "D": 418,
+          "A": 483,
+          "0-0": 100,
+          "1-1": 206,
+          "2-2": 97
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.407237,
+          "D": 0.275,
+          "A": 0.317763,
+          "0-0": 0.065789,
+          "1-1": 0.135526,
+          "2-2": 0.063816
+        }
+      }
+    },
+    "holdout": {
+      "FT0-0": {
+        "matches": 36,
+        "shareOfAllMatches": 0.094737,
+        "sideTotals": {
+          "home": {
+            "shots": 463,
+            "onTarget": 133,
+            "goals": 0,
+            "firstHalfGoals": 0,
+            "secondHalfGoals": 0
+          },
+          "away": {
+            "shots": 331,
+            "onTarget": 86,
+            "goals": 0,
+            "firstHalfGoals": 0,
+            "secondHalfGoals": 0
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 22.055556,
+          "onTarget": 6.083333,
+          "goals": 0.0,
+          "firstHalfGoals": 0.0,
+          "secondHalfGoals": 0.0
+        },
+        "onTargetPerShot": 0.275819,
+        "scoreboardGoalsPerShot": 0.0,
+        "scoreboardGoalsPerOnTarget": 0.0,
+        "fullTimeCounts": {
+          "H": 0,
+          "D": 36,
+          "A": 0,
+          "0-0": 36,
+          "1-1": 0,
+          "2-2": 0
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.0,
+          "D": 1.0,
+          "A": 0.0,
+          "0-0": 1.0,
+          "1-1": 0.0,
+          "2-2": 0.0
+        }
+      },
+      "FT2-2": {
+        "matches": 21,
+        "shareOfAllMatches": 0.055263,
+        "sideTotals": {
+          "home": {
+            "shots": 331,
+            "onTarget": 109,
+            "goals": 42,
+            "firstHalfGoals": 15,
+            "secondHalfGoals": 27
+          },
+          "away": {
+            "shots": 226,
+            "onTarget": 76,
+            "goals": 42,
+            "firstHalfGoals": 20,
+            "secondHalfGoals": 22
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 26.52381,
+          "onTarget": 8.809524,
+          "goals": 4.0,
+          "firstHalfGoals": 1.666667,
+          "secondHalfGoals": 2.333333
+        },
+        "onTargetPerShot": 0.332136,
+        "scoreboardGoalsPerShot": 0.150808,
+        "scoreboardGoalsPerOnTarget": 0.454054,
+        "fullTimeCounts": {
+          "H": 0,
+          "D": 21,
+          "A": 0,
+          "0-0": 0,
+          "1-1": 0,
+          "2-2": 21
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.0,
+          "D": 1.0,
+          "A": 0.0,
+          "0-0": 0.0,
+          "1-1": 0.0,
+          "2-2": 1.0
+        }
+      },
+      "FTother": {
+        "matches": 323,
+        "shareOfAllMatches": 0.85,
+        "sideTotals": {
+          "home": {
+            "shots": 4397,
+            "onTarget": 1442,
+            "goals": 443,
+            "firstHalfGoals": 193,
+            "secondHalfGoals": 250
+          },
+          "away": {
+            "shots": 3623,
+            "onTarget": 1217,
+            "goals": 395,
+            "firstHalfGoals": 168,
+            "secondHalfGoals": 227
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 24.829721,
+          "onTarget": 8.232198,
+          "goals": 2.594427,
+          "firstHalfGoals": 1.117647,
+          "secondHalfGoals": 1.47678
+        },
+        "onTargetPerShot": 0.331546,
+        "scoreboardGoalsPerShot": 0.104489,
+        "scoreboardGoalsPerOnTarget": 0.315156,
+        "fullTimeCounts": {
+          "H": 148,
+          "D": 42,
+          "A": 133,
+          "0-0": 0,
+          "1-1": 37,
+          "2-2": 0
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.458204,
+          "D": 0.130031,
+          "A": 0.411765,
+          "0-0": 0.0,
+          "1-1": 0.114551,
+          "2-2": 0.0
+        }
+      },
+      "HT0-0": {
+        "matches": 131,
+        "shareOfAllMatches": 0.344737,
+        "sideTotals": {
+          "home": {
+            "shots": 1802,
+            "onTarget": 515,
+            "goals": 82,
+            "firstHalfGoals": 0,
+            "secondHalfGoals": 82
+          },
+          "away": {
+            "shots": 1309,
+            "onTarget": 393,
+            "goals": 85,
+            "firstHalfGoals": 0,
+            "secondHalfGoals": 85
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 23.748092,
+          "onTarget": 6.931298,
+          "goals": 1.274809,
+          "firstHalfGoals": 0.0,
+          "secondHalfGoals": 1.274809
+        },
+        "onTargetPerShot": 0.291868,
+        "scoreboardGoalsPerShot": 0.05368,
+        "scoreboardGoalsPerOnTarget": 0.183921,
+        "fullTimeCounts": {
+          "H": 40,
+          "D": 49,
+          "A": 42,
+          "0-0": 36,
+          "1-1": 12,
+          "2-2": 1
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.305344,
+          "D": 0.374046,
+          "A": 0.320611,
+          "0-0": 0.274809,
+          "1-1": 0.091603,
+          "2-2": 0.007634
+        }
+      },
+      "HT1-1": {
+        "matches": 33,
+        "shareOfAllMatches": 0.086842,
+        "sideTotals": {
+          "home": {
+            "shots": 491,
+            "onTarget": 175,
+            "goals": 55,
+            "firstHalfGoals": 33,
+            "secondHalfGoals": 22
+          },
+          "away": {
+            "shots": 386,
+            "onTarget": 145,
+            "goals": 57,
+            "firstHalfGoals": 33,
+            "secondHalfGoals": 24
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 26.575758,
+          "onTarget": 9.69697,
+          "goals": 3.393939,
+          "firstHalfGoals": 2.0,
+          "secondHalfGoals": 1.393939
+        },
+        "onTargetPerShot": 0.36488,
+        "scoreboardGoalsPerShot": 0.127708,
+        "scoreboardGoalsPerOnTarget": 0.35,
+        "fullTimeCounts": {
+          "H": 10,
+          "D": 13,
+          "A": 10,
+          "0-0": 0,
+          "1-1": 7,
+          "2-2": 6
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.30303,
+          "D": 0.393939,
+          "A": 0.30303,
+          "0-0": 0.0,
+          "1-1": 0.212121,
+          "2-2": 0.181818
+        }
+      },
+      "HTother": {
+        "matches": 216,
+        "shareOfAllMatches": 0.568421,
+        "sideTotals": {
+          "home": {
+            "shots": 2898,
+            "onTarget": 994,
+            "goals": 348,
+            "firstHalfGoals": 175,
+            "secondHalfGoals": 173
+          },
+          "away": {
+            "shots": 2485,
+            "onTarget": 841,
+            "goals": 295,
+            "firstHalfGoals": 155,
+            "secondHalfGoals": 140
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 24.921296,
+          "onTarget": 8.49537,
+          "goals": 2.976852,
+          "firstHalfGoals": 1.527778,
+          "secondHalfGoals": 1.449074
+        },
+        "onTargetPerShot": 0.340888,
+        "scoreboardGoalsPerShot": 0.11945,
+        "scoreboardGoalsPerOnTarget": 0.350409,
+        "fullTimeCounts": {
+          "H": 98,
+          "D": 37,
+          "A": 81,
+          "0-0": 0,
+          "1-1": 18,
+          "2-2": 14
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.453704,
+          "D": 0.171296,
+          "A": 0.375,
+          "0-0": 0.0,
+          "1-1": 0.083333,
+          "2-2": 0.064815
+        }
+      },
+      "all": {
+        "matches": 380,
+        "shareOfAllMatches": 1.0,
+        "sideTotals": {
+          "home": {
+            "shots": 5191,
+            "onTarget": 1684,
+            "goals": 485,
+            "firstHalfGoals": 208,
+            "secondHalfGoals": 277
+          },
+          "away": {
+            "shots": 4180,
+            "onTarget": 1379,
+            "goals": 437,
+            "firstHalfGoals": 188,
+            "secondHalfGoals": 249
+          }
+        },
+        "perMatchBothTeams": {
+          "shots": 24.660526,
+          "onTarget": 8.060526,
+          "goals": 2.426316,
+          "firstHalfGoals": 1.042105,
+          "secondHalfGoals": 1.384211
+        },
+        "onTargetPerShot": 0.326859,
+        "scoreboardGoalsPerShot": 0.098389,
+        "scoreboardGoalsPerOnTarget": 0.301012,
+        "fullTimeCounts": {
+          "H": 148,
+          "D": 99,
+          "A": 133,
+          "0-0": 36,
+          "1-1": 37,
+          "2-2": 21
+        },
+        "fullTimeRatesWithinGroup": {
+          "H": 0.389474,
+          "D": 0.260526,
+          "A": 0.35,
+          "0-0": 0.094737,
+          "1-1": 0.097368,
+          "2-2": 0.055263
+        }
+      }
+    }
+  },
+  "eventSeason": "Serie A 2017/18, 380 matches. Every team's score reconciled at half and full time.",
+  "eventDefinitions": "Two fixed 45-minute halves. Time and shot events in stoppage time are excluded from rates; all stoppage-time goals update the score carried into the next half. Each shot is assigned to the score immediately before it. Both sides combined. Shot, direct free-kick shot and penalty count as attempts. On-target uses the accurate shot tag 1801. Shot goals exclude own goals and direct goals tagged as corners; all goals include both. Danger zone follows Wyscout's published central shooting zone (x >= 84.29, y 36.29 to 63.71), a shot-location proxy, not xG. Observational rates are unadjusted for time, teams and opponent strength.",
+  "eventSources": {
+    "study": "https://www.nature.com/articles/s41597-019-0247-7",
+    "events": "https://figshare.com/articles/dataset/Events/7770599",
+    "matches": "https://figshare.com/articles/dataset/Matches/7770422",
+    "tags": "https://support.wyscout.com/matches-wyid-events",
+    "shotsAndDangerZone": "https://dataglossary.wyscout.com/shot/"
+  },
+  "preShotState": {
+    "0-0": {
+      "minutes": 13578.46,
+      "shots": 3458,
+      "onTarget": 1215,
+      "dangerZoneShots": 1189,
+      "shotGoals": 327,
+      "allGoals": 341,
+      "shotsPer90": 22.920125,
+      "onTargetPerShot": 0.351359,
+      "dangerZoneShare": 0.34384,
+      "shotGoalsPerShot": 0.094563,
+      "shotGoalsPerOnTarget": 0.269136
+    },
+    "1-1": {
+      "minutes": 2736.224,
+      "shots": 696,
+      "onTarget": 245,
+      "dangerZoneShots": 253,
+      "shotGoals": 79,
+      "allGoals": 82,
+      "shotsPer90": 22.892863,
+      "onTargetPerShot": 0.352011,
+      "dangerZoneShare": 0.363506,
+      "shotGoalsPerShot": 0.113506,
+      "shotGoalsPerOnTarget": 0.322449
+    },
+    "2-2": {
+      "minutes": 373.155,
+      "shots": 118,
+      "onTarget": 45,
+      "dangerZoneShots": 44,
+      "shotGoals": 22,
+      "allGoals": 22,
+      "shotsPer90": 28.460054,
+      "onTargetPerShot": 0.381356,
+      "dangerZoneShare": 0.372881,
+      "shotGoalsPerShot": 0.186441,
+      "shotGoalsPerOnTarget": 0.488889
+    },
+    "all": {
+      "minutes": 34200.0,
+      "shots": 8758,
+      "onTarget": 3093,
+      "dangerZoneShots": 3079,
+      "shotGoals": 907,
+      "allGoals": 944,
+      "shotsPer90": 23.047368,
+      "onTargetPerShot": 0.353163,
+      "dangerZoneShare": 0.351564,
+      "shotGoalsPerShot": 0.103562,
+      "shotGoalsPerOnTarget": 0.293243
+    },
+    "oneGoalMargin": {
+      "minutes": 12001.369,
+      "shots": 3005,
+      "onTarget": 1055,
+      "dangerZoneShots": 1090,
+      "shotGoals": 304,
+      "allGoals": 320,
+      "shotsPer90": 22.534929,
+      "onTargetPerShot": 0.351082,
+      "dangerZoneShare": 0.362729,
+      "shotGoalsPerShot": 0.101165,
+      "shotGoalsPerOnTarget": 0.288152
+    },
+    "other": {
+      "minutes": 5510.793,
+      "shots": 1481,
+      "onTarget": 533,
+      "dangerZoneShots": 503,
+      "shotGoals": 175,
+      "allGoals": 179,
+      "shotsPer90": 24.187083,
+      "onTargetPerShot": 0.359892,
+      "dangerZoneShare": 0.339635,
+      "shotGoalsPerShot": 0.118163,
+      "shotGoalsPerOnTarget": 0.32833
+    }
+  },
+  "eventGoalReconciliation": {
+    "includingStoppage": 1017,
+    "ownIncludingStoppage": 37,
+    "regulationOnly": 944,
+    "ownRegulationOnly": 35
+  },
+  "twoOneGameState": {
+    "minutesAt2-1EitherVenue": 2184.164,
+    "leading": {
+      "shots": 245,
+      "shotGoals": 25,
+      "allGoals": 26,
+      "shotsPer90": 10.095395,
+      "shotGoalsPerShot": 0.102041
+    },
+    "trailing": {
+      "shots": 314,
+      "shotGoals": 27,
+      "allGoals": 29,
+      "shotsPer90": 12.938588,
+      "shotGoalsPerShot": 0.085987
+    }
+  }
+}

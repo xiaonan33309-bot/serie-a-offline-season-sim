@@ -1,0 +1,381 @@
+﻿轮次,官方轮次参考日（意大利）,主场球队,客场球队,主场球队原名,客场球队原名
+1,2026-08-23,乌迪内斯,科莫,Udinese Calcio,Como 1907
+1,2026-08-23,国际米兰,蒙扎,FC Internazionale Milano,AC Monza
+1,2026-08-23,热那亚,那不勒斯,Genoa CFC,SSC Napoli
+1,2026-08-23,帕尔马,卡利亚里,Parma Calcio 1913,Cagliari Calcio
+1,2026-08-23,弗罗西诺内,尤文图斯,Frosinone Calcio,Juventus FC
+1,2026-08-23,威尼斯,莱切,Venezia FC,US Lecce
+1,2026-08-23,亚特兰大,萨索洛,Atalanta BC,US Sassuolo Calcio
+1,2026-08-23,都灵,AC 米兰,Torino FC,AC Milan
+1,2026-08-23,博洛尼亚,拉齐奥,Bologna FC 1909,SS Lazio
+1,2026-08-23,罗马,佛罗伦萨,AS Roma,ACF Fiorentina
+2,2026-08-30,AC 米兰,威尼斯,AC Milan,Venezia FC
+2,2026-08-30,萨索洛,都灵,US Sassuolo Calcio,Torino FC
+2,2026-08-30,蒙扎,乌迪内斯,AC Monza,Udinese Calcio
+2,2026-08-30,佛罗伦萨,弗罗西诺内,ACF Fiorentina,Frosinone Calcio
+2,2026-08-30,尤文图斯,帕尔马,Juventus FC,Parma Calcio 1913
+2,2026-08-30,那不勒斯,科莫,SSC Napoli,Como 1907
+2,2026-08-30,拉齐奥,热那亚,SS Lazio,Genoa CFC
+2,2026-08-30,卡利亚里,国际米兰,Cagliari Calcio,FC Internazionale Milano
+2,2026-08-30,莱切,罗马,US Lecce,AS Roma
+2,2026-08-30,亚特兰大,博洛尼亚,Atalanta BC,Bologna FC 1909
+3,2026-09-06,热那亚,科莫,Genoa CFC,Como 1907
+3,2026-09-06,佛罗伦萨,都灵,ACF Fiorentina,Torino FC
+3,2026-09-06,国际米兰,那不勒斯,FC Internazionale Milano,SSC Napoli
+3,2026-09-06,罗马,亚特兰大,AS Roma,Atalanta BC
+3,2026-09-06,帕尔马,蒙扎,Parma Calcio 1913,AC Monza
+3,2026-09-06,弗罗西诺内,威尼斯,Frosinone Calcio,Venezia FC
+3,2026-09-06,博洛尼亚,萨索洛,Bologna FC 1909,US Sassuolo Calcio
+3,2026-09-06,尤文图斯,AC 米兰,Juventus FC,AC Milan
+3,2026-09-06,卡利亚里,莱切,Cagliari Calcio,US Lecce
+3,2026-09-06,乌迪内斯,拉齐奥,Udinese Calcio,SS Lazio
+4,2026-09-13,威尼斯,佛罗伦萨,Venezia FC,ACF Fiorentina
+4,2026-09-13,热那亚,弗罗西诺内,Genoa CFC,Frosinone Calcio
+4,2026-09-13,拉齐奥,AC 米兰,SS Lazio,AC Milan
+4,2026-09-13,亚特兰大,卡利亚里,Atalanta BC,Cagliari Calcio
+4,2026-09-13,莱切,蒙扎,US Lecce,AC Monza
+4,2026-09-13,那不勒斯,博洛尼亚,SSC Napoli,Bologna FC 1909
+4,2026-09-13,萨索洛,尤文图斯,US Sassuolo Calcio,Juventus FC
+4,2026-09-13,科莫,帕尔马,Como 1907,Parma Calcio 1913
+4,2026-09-13,都灵,罗马,Torino FC,AS Roma
+4,2026-09-13,国际米兰,乌迪内斯,FC Internazionale Milano,Udinese Calcio
+5,2026-09-20,蒙扎,萨索洛,AC Monza,US Sassuolo Calcio
+5,2026-09-20,博洛尼亚,都灵,Bologna FC 1909,Torino FC
+5,2026-09-20,乌迪内斯,卡利亚里,Udinese Calcio,Cagliari Calcio
+5,2026-09-20,罗马,国际米兰,AS Roma,FC Internazionale Milano
+5,2026-09-20,威尼斯,拉齐奥,Venezia FC,SS Lazio
+5,2026-09-20,佛罗伦萨,那不勒斯,ACF Fiorentina,SSC Napoli
+5,2026-09-20,弗罗西诺内,科莫,Frosinone Calcio,Como 1907
+5,2026-09-20,帕尔马,热那亚,Parma Calcio 1913,Genoa CFC
+5,2026-09-20,尤文图斯,亚特兰大,Juventus FC,Atalanta BC
+5,2026-09-20,AC 米兰,莱切,AC Milan,US Lecce
+6,2026-10-11,热那亚,佛罗伦萨,Genoa CFC,ACF Fiorentina
+6,2026-10-11,国际米兰,帕尔马,FC Internazionale Milano,Parma Calcio 1913
+6,2026-10-11,那不勒斯,弗罗西诺内,SSC Napoli,Frosinone Calcio
+6,2026-10-11,科莫,罗马,Como 1907,AS Roma
+6,2026-10-11,莱切,博洛尼亚,US Lecce,Bologna FC 1909
+6,2026-10-11,拉齐奥,蒙扎,SS Lazio,AC Monza
+6,2026-10-11,萨索洛,AC 米兰,US Sassuolo Calcio,AC Milan
+6,2026-10-11,卡利亚里,尤文图斯,Cagliari Calcio,Juventus FC
+6,2026-10-11,亚特兰大,威尼斯,Atalanta BC,Venezia FC
+6,2026-10-11,都灵,乌迪内斯,Torino FC,Udinese Calcio
+7,2026-10-18,弗罗西诺内,萨索洛,Frosinone Calcio,US Sassuolo Calcio
+7,2026-10-18,威尼斯,那不勒斯,Venezia FC,SSC Napoli
+7,2026-10-18,博洛尼亚,国际米兰,Bologna FC 1909,FC Internazionale Milano
+7,2026-10-18,罗马,热那亚,AS Roma,Genoa CFC
+7,2026-10-18,乌迪内斯,莱切,Udinese Calcio,US Lecce
+7,2026-10-18,佛罗伦萨,科莫,ACF Fiorentina,Como 1907
+7,2026-10-18,AC 米兰,亚特兰大,AC Milan,Atalanta BC
+7,2026-10-18,尤文图斯,拉齐奥,Juventus FC,SS Lazio
+7,2026-10-18,蒙扎,卡利亚里,AC Monza,Cagliari Calcio
+7,2026-10-18,帕尔马,都灵,Parma Calcio 1913,Torino FC
+8,2026-10-25,都灵,蒙扎,Torino FC,AC Monza
+8,2026-10-25,卡利亚里,博洛尼亚,Cagliari Calcio,Bologna FC 1909
+8,2026-10-25,科莫,萨索洛,Como 1907,US Sassuolo Calcio
+8,2026-10-25,那不勒斯,罗马,SSC Napoli,AS Roma
+8,2026-10-25,拉齐奥,帕尔马,SS Lazio,Parma Calcio 1913
+8,2026-10-25,国际米兰,佛罗伦萨,FC Internazionale Milano,ACF Fiorentina
+8,2026-10-25,亚特兰大,弗罗西诺内,Atalanta BC,Frosinone Calcio
+8,2026-10-25,热那亚,威尼斯,Genoa CFC,Venezia FC
+8,2026-10-25,莱切,尤文图斯,US Lecce,Juventus FC
+8,2026-10-25,乌迪内斯,AC 米兰,Udinese Calcio,AC Milan
+9,2026-10-28,萨索洛,拉齐奥,US Sassuolo Calcio,SS Lazio
+9,2026-10-28,罗马,卡利亚里,AS Roma,Cagliari Calcio
+9,2026-10-28,都灵,科莫,Torino FC,Como 1907
+9,2026-10-28,AC 米兰,博洛尼亚,AC Milan,Bologna FC 1909
+9,2026-10-28,威尼斯,国际米兰,Venezia FC,FC Internazionale Milano
+9,2026-10-28,帕尔马,乌迪内斯,Parma Calcio 1913,Udinese Calcio
+9,2026-10-28,热那亚,尤文图斯,Genoa CFC,Juventus FC
+9,2026-10-28,蒙扎,那不勒斯,AC Monza,SSC Napoli
+9,2026-10-28,弗罗西诺内,莱切,Frosinone Calcio,US Lecce
+9,2026-10-28,佛罗伦萨,亚特兰大,ACF Fiorentina,Atalanta BC
+10,2026-11-01,博洛尼亚,蒙扎,Bologna FC 1909,AC Monza
+10,2026-11-01,乌迪内斯,罗马,Udinese Calcio,AS Roma
+10,2026-11-01,AC 米兰,国际米兰,AC Milan,FC Internazionale Milano
+10,2026-11-01,科莫,威尼斯,Como 1907,Venezia FC
+10,2026-11-01,弗罗西诺内,都灵,Frosinone Calcio,Torino FC
+10,2026-11-01,拉齐奥,卡利亚里,SS Lazio,Cagliari Calcio
+10,2026-11-01,莱切,热那亚,US Lecce,Genoa CFC
+10,2026-11-01,尤文图斯,那不勒斯,Juventus FC,SSC Napoli
+10,2026-11-01,萨索洛,佛罗伦萨,US Sassuolo Calcio,ACF Fiorentina
+10,2026-11-01,亚特兰大,帕尔马,Atalanta BC,Parma Calcio 1913
+11,2026-11-08,威尼斯,乌迪内斯,Venezia FC,Udinese Calcio
+11,2026-11-08,都灵,莱切,Torino FC,US Lecce
+11,2026-11-08,卡利亚里,弗罗西诺内,Cagliari Calcio,Frosinone Calcio
+11,2026-11-08,帕尔马,博洛尼亚,Parma Calcio 1913,Bologna FC 1909
+11,2026-11-08,罗马,萨索洛,AS Roma,US Sassuolo Calcio
+11,2026-11-08,那不勒斯,拉齐奥,SSC Napoli,SS Lazio
+11,2026-11-08,热那亚,AC 米兰,Genoa CFC,AC Milan
+11,2026-11-08,蒙扎,亚特兰大,AC Monza,Atalanta BC
+11,2026-11-08,国际米兰,科莫,FC Internazionale Milano,Como 1907
+11,2026-11-08,佛罗伦萨,尤文图斯,ACF Fiorentina,Juventus FC
+12,2026-11-22,科莫,卡利亚里,Como 1907,Cagliari Calcio
+12,2026-11-22,拉齐奥,莱切,SS Lazio,US Lecce
+12,2026-11-22,帕尔马,罗马,Parma Calcio 1913,AS Roma
+12,2026-11-22,那不勒斯,都灵,SSC Napoli,Torino FC
+12,2026-11-22,萨索洛,热那亚,US Sassuolo Calcio,Genoa CFC
+12,2026-11-22,AC 米兰,弗罗西诺内,AC Milan,Frosinone Calcio
+12,2026-11-22,博洛尼亚,乌迪内斯,Bologna FC 1909,Udinese Calcio
+12,2026-11-22,亚特兰大,国际米兰,Atalanta BC,FC Internazionale Milano
+12,2026-11-22,蒙扎,佛罗伦萨,AC Monza,ACF Fiorentina
+12,2026-11-22,尤文图斯,威尼斯,Juventus FC,Venezia FC
+13,2026-11-29,萨索洛,那不勒斯,US Sassuolo Calcio,SSC Napoli
+13,2026-11-29,卡利亚里,AC 米兰,Cagliari Calcio,AC Milan
+13,2026-11-29,科莫,尤文图斯,Como 1907,Juventus FC
+13,2026-11-29,罗马,蒙扎,AS Roma,AC Monza
+13,2026-11-29,弗罗西诺内,帕尔马,Frosinone Calcio,Parma Calcio 1913
+13,2026-11-29,都灵,拉齐奥,Torino FC,SS Lazio
+13,2026-11-29,威尼斯,博洛尼亚,Venezia FC,Bologna FC 1909
+13,2026-11-29,莱切,亚特兰大,US Lecce,Atalanta BC
+13,2026-11-29,乌迪内斯,佛罗伦萨,Udinese Calcio,ACF Fiorentina
+13,2026-11-29,国际米兰,热那亚,FC Internazionale Milano,Genoa CFC
+14,2026-12-06,热那亚,都灵,Genoa CFC,Torino FC
+14,2026-12-06,尤文图斯,乌迪内斯,Juventus FC,Udinese Calcio
+14,2026-12-06,弗罗西诺内,国际米兰,Frosinone Calcio,FC Internazionale Milano
+14,2026-12-06,博洛尼亚,罗马,Bologna FC 1909,AS Roma
+14,2026-12-06,佛罗伦萨,卡利亚里,ACF Fiorentina,Cagliari Calcio
+14,2026-12-06,拉齐奥,亚特兰大,SS Lazio,Atalanta BC
+14,2026-12-06,AC 米兰,帕尔马,AC Milan,Parma Calcio 1913
+14,2026-12-06,威尼斯,萨索洛,Venezia FC,US Sassuolo Calcio
+14,2026-12-06,蒙扎,科莫,AC Monza,Como 1907
+14,2026-12-06,那不勒斯,莱切,SSC Napoli,US Lecce
+15,2026-12-13,那不勒斯,AC 米兰,SSC Napoli,AC Milan
+15,2026-12-13,科莫,博洛尼亚,Como 1907,Bologna FC 1909
+15,2026-12-13,乌迪内斯,弗罗西诺内,Udinese Calcio,Frosinone Calcio
+15,2026-12-13,莱切,萨索洛,US Lecce,US Sassuolo Calcio
+15,2026-12-13,帕尔马,佛罗伦萨,Parma Calcio 1913,ACF Fiorentina
+15,2026-12-13,卡利亚里,威尼斯,Cagliari Calcio,Venezia FC
+15,2026-12-13,国际米兰,都灵,FC Internazionale Milano,Torino FC
+15,2026-12-13,尤文图斯,蒙扎,Juventus FC,AC Monza
+15,2026-12-13,亚特兰大,热那亚,Atalanta BC,Genoa CFC
+15,2026-12-13,拉齐奥,罗马,SS Lazio,AS Roma
+16,2026-12-20,AC 米兰,科莫,AC Milan,Como 1907
+16,2026-12-20,萨索洛,帕尔马,US Sassuolo Calcio,Parma Calcio 1913
+16,2026-12-20,罗马,尤文图斯,AS Roma,Juventus FC
+16,2026-12-20,弗罗西诺内,拉齐奥,Frosinone Calcio,SS Lazio
+16,2026-12-20,亚特兰大,那不勒斯,Atalanta BC,SSC Napoli
+16,2026-12-20,佛罗伦萨,博洛尼亚,ACF Fiorentina,Bologna FC 1909
+16,2026-12-20,热那亚,乌迪内斯,Genoa CFC,Udinese Calcio
+16,2026-12-20,莱切,国际米兰,US Lecce,FC Internazionale Milano
+16,2026-12-20,都灵,卡利亚里,Torino FC,Cagliari Calcio
+16,2026-12-20,威尼斯,蒙扎,Venezia FC,AC Monza
+17,2027-01-03,乌迪内斯,亚特兰大,Udinese Calcio,Atalanta BC
+17,2027-01-03,科莫,莱切,Como 1907,US Lecce
+17,2027-01-03,罗马,弗罗西诺内,AS Roma,Frosinone Calcio
+17,2027-01-03,帕尔马,那不勒斯,Parma Calcio 1913,SSC Napoli
+17,2027-01-03,卡利亚里,热那亚,Cagliari Calcio,Genoa CFC
+17,2027-01-03,都灵,威尼斯,Torino FC,Venezia FC
+17,2027-01-03,蒙扎,AC 米兰,AC Monza,AC Milan
+17,2027-01-03,国际米兰,萨索洛,FC Internazionale Milano,US Sassuolo Calcio
+17,2027-01-03,博洛尼亚,尤文图斯,Bologna FC 1909,Juventus FC
+17,2027-01-03,佛罗伦萨,拉齐奥,ACF Fiorentina,SS Lazio
+18,2027-01-06,弗罗西诺内,博洛尼亚,Frosinone Calcio,Bologna FC 1909
+18,2027-01-06,萨索洛,乌迪内斯,US Sassuolo Calcio,Udinese Calcio
+18,2027-01-06,热那亚,蒙扎,Genoa CFC,AC Monza
+18,2027-01-06,威尼斯,罗马,Venezia FC,AS Roma
+18,2027-01-06,那不勒斯,卡利亚里,SSC Napoli,Cagliari Calcio
+18,2027-01-06,AC 米兰,佛罗伦萨,AC Milan,ACF Fiorentina
+18,2027-01-06,尤文图斯,都灵,Juventus FC,Torino FC
+18,2027-01-06,亚特兰大,科莫,Atalanta BC,Como 1907
+18,2027-01-06,拉齐奥,国际米兰,SS Lazio,FC Internazionale Milano
+18,2027-01-06,莱切,帕尔马,US Lecce,Parma Calcio 1913
+19,2027-01-10,佛罗伦萨,莱切,ACF Fiorentina,US Lecce
+19,2027-01-10,乌迪内斯,那不勒斯,Udinese Calcio,SSC Napoli
+19,2027-01-10,都灵,亚特兰大,Torino FC,Atalanta BC
+19,2027-01-10,蒙扎,弗罗西诺内,AC Monza,Frosinone Calcio
+19,2027-01-10,国际米兰,尤文图斯,FC Internazionale Milano,Juventus FC
+19,2027-01-10,帕尔马,威尼斯,Parma Calcio 1913,Venezia FC
+19,2027-01-10,博洛尼亚,热那亚,Bologna FC 1909,Genoa CFC
+19,2027-01-10,卡利亚里,萨索洛,Cagliari Calcio,US Sassuolo Calcio
+19,2027-01-10,科莫,拉齐奥,Como 1907,SS Lazio
+19,2027-01-10,罗马,AC 米兰,AS Roma,AC Milan
+20,2027-01-17,AC 米兰,都灵,AC Milan,Torino FC
+20,2027-01-17,帕尔马,国际米兰,Parma Calcio 1913,FC Internazionale Milano
+20,2027-01-17,尤文图斯,热那亚,Juventus FC,Genoa CFC
+20,2027-01-17,莱切,乌迪内斯,US Lecce,Udinese Calcio
+20,2027-01-17,卡利亚里,科莫,Cagliari Calcio,Como 1907
+20,2027-01-17,萨索洛,蒙扎,US Sassuolo Calcio,AC Monza
+20,2027-01-17,那不勒斯,佛罗伦萨,SSC Napoli,ACF Fiorentina
+20,2027-01-17,拉齐奥,博洛尼亚,SS Lazio,Bologna FC 1909
+20,2027-01-17,威尼斯,弗罗西诺内,Venezia FC,Frosinone Calcio
+20,2027-01-17,亚特兰大,罗马,Atalanta BC,AS Roma
+21,2027-01-24,莱切,都灵,US Lecce,Torino FC
+21,2027-01-24,尤文图斯,卡利亚里,Juventus FC,Cagliari Calcio
+21,2027-01-24,国际米兰,威尼斯,FC Internazionale Milano,Venezia FC
+21,2027-01-24,佛罗伦萨,萨索洛,ACF Fiorentina,US Sassuolo Calcio
+21,2027-01-24,弗罗西诺内,AC 米兰,Frosinone Calcio,AC Milan
+21,2027-01-24,罗马,乌迪内斯,AS Roma,Udinese Calcio
+21,2027-01-24,博洛尼亚,亚特兰大,Bologna FC 1909,Atalanta BC
+21,2027-01-24,热那亚,帕尔马,Genoa CFC,Parma Calcio 1913
+21,2027-01-24,科莫,那不勒斯,Como 1907,SSC Napoli
+21,2027-01-24,蒙扎,拉齐奥,AC Monza,SS Lazio
+22,2027-01-31,AC 米兰,尤文图斯,AC Milan,Juventus FC
+22,2027-01-31,蒙扎,罗马,AC Monza,AS Roma
+22,2027-01-31,都灵,弗罗西诺内,Torino FC,Frosinone Calcio
+22,2027-01-31,乌迪内斯,博洛尼亚,Udinese Calcio,Bologna FC 1909
+22,2027-01-31,萨索洛,科莫,US Sassuolo Calcio,Como 1907
+22,2027-01-31,热那亚,莱切,Genoa CFC,US Lecce
+22,2027-01-31,卡利亚里,帕尔马,Cagliari Calcio,Parma Calcio 1913
+22,2027-01-31,亚特兰大,佛罗伦萨,Atalanta BC,ACF Fiorentina
+22,2027-01-31,拉齐奥,威尼斯,SS Lazio,Venezia FC
+22,2027-01-31,那不勒斯,国际米兰,SSC Napoli,FC Internazionale Milano
+23,2027-02-07,尤文图斯,萨索洛,Juventus FC,US Sassuolo Calcio
+23,2027-02-07,国际米兰,卡利亚里,FC Internazionale Milano,Cagliari Calcio
+23,2027-02-07,科莫,蒙扎,Como 1907,AC Monza
+23,2027-02-07,莱切,那不勒斯,US Lecce,SSC Napoli
+23,2027-02-07,威尼斯,热那亚,Venezia FC,Genoa CFC
+23,2027-02-07,罗马,都灵,AS Roma,Torino FC
+23,2027-02-07,亚特兰大,拉齐奥,Atalanta BC,SS Lazio
+23,2027-02-07,帕尔马,弗罗西诺内,Parma Calcio 1913,Frosinone Calcio
+23,2027-02-07,博洛尼亚,AC 米兰,Bologna FC 1909,AC Milan
+23,2027-02-07,佛罗伦萨,乌迪内斯,ACF Fiorentina,Udinese Calcio
+24,2027-02-14,那不勒斯,尤文图斯,SSC Napoli,Juventus FC
+24,2027-02-14,蒙扎,莱切,AC Monza,US Lecce
+24,2027-02-14,都灵,萨索洛,Torino FC,US Sassuolo Calcio
+24,2027-02-14,弗罗西诺内,佛罗伦萨,Frosinone Calcio,ACF Fiorentina
+24,2027-02-14,博洛尼亚,科莫,Bologna FC 1909,Como 1907
+24,2027-02-14,罗马,帕尔马,AS Roma,Parma Calcio 1913
+24,2027-02-14,乌迪内斯,威尼斯,Udinese Calcio,Venezia FC
+24,2027-02-14,热那亚,亚特兰大,Genoa CFC,Atalanta BC
+24,2027-02-14,卡利亚里,拉齐奥,Cagliari Calcio,SS Lazio
+24,2027-02-14,国际米兰,AC 米兰,FC Internazionale Milano,AC Milan
+25,2027-02-21,科莫,都灵,Como 1907,Torino FC
+25,2027-02-21,亚特兰大,蒙扎,Atalanta BC,AC Monza
+25,2027-02-21,乌迪内斯,帕尔马,Udinese Calcio,Parma Calcio 1913
+25,2027-02-21,尤文图斯,博洛尼亚,Juventus FC,Bologna FC 1909
+25,2027-02-21,佛罗伦萨,国际米兰,ACF Fiorentina,FC Internazionale Milano
+25,2027-02-21,萨索洛,罗马,US Sassuolo Calcio,AS Roma
+25,2027-02-21,AC 米兰,热那亚,AC Milan,Genoa CFC
+25,2027-02-21,威尼斯,卡利亚里,Venezia FC,Cagliari Calcio
+25,2027-02-21,莱切,弗罗西诺内,US Lecce,Frosinone Calcio
+25,2027-02-21,拉齐奥,那不勒斯,SS Lazio,SSC Napoli
+26,2027-02-28,国际米兰,亚特兰大,FC Internazionale Milano,Atalanta BC
+26,2027-02-28,卡利亚里,乌迪内斯,Cagliari Calcio,Udinese Calcio
+26,2027-02-28,帕尔马,萨索洛,Parma Calcio 1913,US Sassuolo Calcio
+26,2027-02-28,热那亚,拉齐奥,Genoa CFC,SS Lazio
+26,2027-02-28,罗马,威尼斯,AS Roma,Venezia FC
+26,2027-02-28,科莫,AC 米兰,Como 1907,AC Milan
+26,2027-02-28,都灵,佛罗伦萨,Torino FC,ACF Fiorentina
+26,2027-02-28,博洛尼亚,莱切,Bologna FC 1909,US Lecce
+26,2027-02-28,蒙扎,尤文图斯,AC Monza,Juventus FC
+26,2027-02-28,弗罗西诺内,那不勒斯,Frosinone Calcio,SSC Napoli
+27,2027-03-07,乌迪内斯,国际米兰,Udinese Calcio,FC Internazionale Milano
+27,2027-03-07,亚特兰大,都灵,Atalanta BC,Torino FC
+27,2027-03-07,那不勒斯,帕尔马,SSC Napoli,Parma Calcio 1913
+27,2027-03-07,莱切,科莫,US Lecce,Como 1907
+27,2027-03-07,拉齐奥,弗罗西诺内,SS Lazio,Frosinone Calcio
+27,2027-03-07,萨索洛,博洛尼亚,US Sassuolo Calcio,Bologna FC 1909
+27,2027-03-07,蒙扎,热那亚,AC Monza,Genoa CFC
+27,2027-03-07,佛罗伦萨,威尼斯,ACF Fiorentina,Venezia FC
+27,2027-03-07,AC 米兰,卡利亚里,AC Milan,Cagliari Calcio
+27,2027-03-07,尤文图斯,罗马,Juventus FC,AS Roma
+28,2027-03-14,博洛尼亚,那不勒斯,Bologna FC 1909,SSC Napoli
+28,2027-03-14,卡利亚里,佛罗伦萨,Cagliari Calcio,ACF Fiorentina
+28,2027-03-14,AC 米兰,萨索洛,AC Milan,US Sassuolo Calcio
+28,2027-03-14,热那亚,罗马,Genoa CFC,AS Roma
+28,2027-03-14,帕尔马,莱切,Parma Calcio 1913,US Lecce
+28,2027-03-14,都灵,国际米兰,Torino FC,FC Internazionale Milano
+28,2027-03-14,弗罗西诺内,蒙扎,Frosinone Calcio,AC Monza
+28,2027-03-14,科莫,乌迪内斯,Como 1907,Udinese Calcio
+28,2027-03-14,拉齐奥,尤文图斯,SS Lazio,Juventus FC
+28,2027-03-14,威尼斯,亚特兰大,Venezia FC,Atalanta BC
+29,2027-03-21,那不勒斯,威尼斯,SSC Napoli,Venezia FC
+29,2027-03-21,乌迪内斯,都灵,Udinese Calcio,Torino FC
+29,2027-03-21,尤文图斯,科莫,Juventus FC,Como 1907
+29,2027-03-21,佛罗伦萨,热那亚,ACF Fiorentina,Genoa CFC
+29,2027-03-21,帕尔马,拉齐奥,Parma Calcio 1913,SS Lazio
+29,2027-03-21,萨索洛,卡利亚里,US Sassuolo Calcio,Cagliari Calcio
+29,2027-03-21,蒙扎,博洛尼亚,AC Monza,Bologna FC 1909
+29,2027-03-21,国际米兰,弗罗西诺内,FC Internazionale Milano,Frosinone Calcio
+29,2027-03-21,罗马,莱切,AS Roma,US Lecce
+29,2027-03-21,亚特兰大,AC 米兰,Atalanta BC,AC Milan
+30,2027-04-04,莱切,拉齐奥,US Lecce,SS Lazio
+30,2027-04-04,卡利亚里,那不勒斯,Cagliari Calcio,SSC Napoli
+30,2027-04-04,科莫,佛罗伦萨,Como 1907,ACF Fiorentina
+30,2027-04-04,萨索洛,亚特兰大,US Sassuolo Calcio,Atalanta BC
+30,2027-04-04,罗马,博洛尼亚,AS Roma,Bologna FC 1909
+30,2027-04-04,AC 米兰,蒙扎,AC Milan,AC Monza
+30,2027-04-04,热那亚,国际米兰,Genoa CFC,FC Internazionale Milano
+30,2027-04-04,都灵,尤文图斯,Torino FC,Juventus FC
+30,2027-04-04,威尼斯,帕尔马,Venezia FC,Parma Calcio 1913
+30,2027-04-04,弗罗西诺内,乌迪内斯,Frosinone Calcio,Udinese Calcio
+31,2027-04-11,尤文图斯,莱切,Juventus FC,US Lecce
+31,2027-04-11,那不勒斯,萨索洛,SSC Napoli,US Sassuolo Calcio
+31,2027-04-11,佛罗伦萨,AC 米兰,ACF Fiorentina,AC Milan
+31,2027-04-11,拉齐奥,都灵,SS Lazio,Torino FC
+31,2027-04-11,卡利亚里,亚特兰大,Cagliari Calcio,Atalanta BC
+31,2027-04-11,帕尔马,科莫,Parma Calcio 1913,Como 1907
+31,2027-04-11,博洛尼亚,威尼斯,Bologna FC 1909,Venezia FC
+31,2027-04-11,弗罗西诺内,热那亚,Frosinone Calcio,Genoa CFC
+31,2027-04-11,国际米兰,罗马,FC Internazionale Milano,AS Roma
+31,2027-04-11,乌迪内斯,蒙扎,Udinese Calcio,AC Monza
+32,2027-04-18,蒙扎,国际米兰,AC Monza,FC Internazionale Milano
+32,2027-04-18,佛罗伦萨,帕尔马,ACF Fiorentina,Parma Calcio 1913
+32,2027-04-18,罗马,拉齐奥,AS Roma,SS Lazio
+32,2027-04-18,科莫,弗罗西诺内,Como 1907,Frosinone Calcio
+32,2027-04-18,萨索洛,莱切,US Sassuolo Calcio,US Lecce
+32,2027-04-18,博洛尼亚,卡利亚里,Bologna FC 1909,Cagliari Calcio
+32,2027-04-18,亚特兰大,乌迪内斯,Atalanta BC,Udinese Calcio
+32,2027-04-18,威尼斯,尤文图斯,Venezia FC,Juventus FC
+32,2027-04-18,AC 米兰,那不勒斯,AC Milan,SSC Napoli
+32,2027-04-18,都灵,热那亚,Torino FC,Genoa CFC
+33,2027-04-25,弗罗西诺内,罗马,Frosinone Calcio,AS Roma
+33,2027-04-25,卡利亚里,蒙扎,Cagliari Calcio,AC Monza
+33,2027-04-25,那不勒斯,乌迪内斯,SSC Napoli,Udinese Calcio
+33,2027-04-25,帕尔马,亚特兰大,Parma Calcio 1913,Atalanta BC
+33,2027-04-25,拉齐奥,科莫,SS Lazio,Como 1907
+33,2027-04-25,尤文图斯,佛罗伦萨,Juventus FC,ACF Fiorentina
+33,2027-04-25,热那亚,萨索洛,Genoa CFC,US Sassuolo Calcio
+33,2027-04-25,莱切,AC 米兰,US Lecce,AC Milan
+33,2027-04-25,威尼斯,都灵,Venezia FC,Torino FC
+33,2027-04-25,国际米兰,博洛尼亚,FC Internazionale Milano,Bologna FC 1909
+34,2027-05-02,亚特兰大,尤文图斯,Atalanta BC,Juventus FC
+34,2027-05-02,都灵,帕尔马,Torino FC,Parma Calcio 1913
+34,2027-05-02,AC 米兰,拉齐奥,AC Milan,SS Lazio
+34,2027-05-02,乌迪内斯,热那亚,Udinese Calcio,Genoa CFC
+34,2027-05-02,萨索洛,弗罗西诺内,US Sassuolo Calcio,Frosinone Calcio
+34,2027-05-02,博洛尼亚,佛罗伦萨,Bologna FC 1909,ACF Fiorentina
+34,2027-05-02,科莫,国际米兰,Como 1907,FC Internazionale Milano
+34,2027-05-02,蒙扎,威尼斯,AC Monza,Venezia FC
+34,2027-05-02,莱切,卡利亚里,US Lecce,Cagliari Calcio
+34,2027-05-02,罗马,那不勒斯,AS Roma,SSC Napoli
+35,2027-05-09,帕尔马,AC 米兰,Parma Calcio 1913,AC Milan
+35,2027-05-09,热那亚,卡利亚里,Genoa CFC,Cagliari Calcio
+35,2027-05-09,拉齐奥,萨索洛,SS Lazio,US Sassuolo Calcio
+35,2027-05-09,那不勒斯,蒙扎,SSC Napoli,AC Monza
+35,2027-05-09,国际米兰,莱切,FC Internazionale Milano,US Lecce
+35,2027-05-09,威尼斯,科莫,Venezia FC,Como 1907
+35,2027-05-09,乌迪内斯,尤文图斯,Udinese Calcio,Juventus FC
+35,2027-05-09,都灵,博洛尼亚,Torino FC,Bologna FC 1909
+35,2027-05-09,弗罗西诺内,亚特兰大,Frosinone Calcio,Atalanta BC
+35,2027-05-09,佛罗伦萨,罗马,ACF Fiorentina,AS Roma
+36,2027-05-16,那不勒斯,热那亚,SSC Napoli,Genoa CFC
+36,2027-05-16,莱切,佛罗伦萨,US Lecce,ACF Fiorentina
+36,2027-05-16,拉齐奥,乌迪内斯,SS Lazio,Udinese Calcio
+36,2027-05-16,博洛尼亚,弗罗西诺内,Bologna FC 1909,Frosinone Calcio
+36,2027-05-16,科莫,亚特兰大,Como 1907,Atalanta BC
+36,2027-05-16,尤文图斯,国际米兰,Juventus FC,FC Internazionale Milano
+36,2027-05-16,萨索洛,威尼斯,US Sassuolo Calcio,Venezia FC
+36,2027-05-16,蒙扎,帕尔马,AC Monza,Parma Calcio 1913
+36,2027-05-16,AC 米兰,罗马,AC Milan,AS Roma
+36,2027-05-16,卡利亚里,都灵,Cagliari Calcio,Torino FC
+37,2027-05-23,罗马,科莫,AS Roma,Como 1907
+37,2027-05-23,帕尔马,尤文图斯,Parma Calcio 1913,Juventus FC
+37,2027-05-23,都灵,那不勒斯,Torino FC,SSC Napoli
+37,2027-05-23,亚特兰大,莱切,Atalanta BC,US Lecce
+37,2027-05-23,国际米兰,拉齐奥,FC Internazionale Milano,SS Lazio
+37,2027-05-23,乌迪内斯,萨索洛,Udinese Calcio,US Sassuolo Calcio
+37,2027-05-23,弗罗西诺内,卡利亚里,Frosinone Calcio,Cagliari Calcio
+37,2027-05-23,佛罗伦萨,蒙扎,ACF Fiorentina,AC Monza
+37,2027-05-23,威尼斯,AC 米兰,Venezia FC,AC Milan
+37,2027-05-23,热那亚,博洛尼亚,Genoa CFC,Bologna FC 1909
+38,2027-05-30,AC 米兰,乌迪内斯,AC Milan,Udinese Calcio
+38,2027-05-30,尤文图斯,弗罗西诺内,Juventus FC,Frosinone Calcio
+38,2027-05-30,蒙扎,都灵,AC Monza,Torino FC
+38,2027-05-30,萨索洛,国际米兰,US Sassuolo Calcio,FC Internazionale Milano
+38,2027-05-30,卡利亚里,罗马,Cagliari Calcio,AS Roma
+38,2027-05-30,拉齐奥,佛罗伦萨,SS Lazio,ACF Fiorentina
+38,2027-05-30,科莫,热那亚,Como 1907,Genoa CFC
+38,2027-05-30,那不勒斯,亚特兰大,SSC Napoli,Atalanta BC
+38,2027-05-30,莱切,威尼斯,US Lecce,Venezia FC
+38,2027-05-30,博洛尼亚,帕尔马,Bologna FC 1909,Parma Calcio 1913

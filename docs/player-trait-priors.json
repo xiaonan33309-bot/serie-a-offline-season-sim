@@ -1,0 +1,155 @@
+{
+  "season": "Serie A 2017/18",
+  "matches": 380,
+  "roleBaselines": {
+    "GK": {
+      "shotVolume": 0.0,
+      "passInvolvement": 15.49018,
+      "dribbleFrequency": 0.00526,
+      "longDistribution": 7.31148,
+      "crossing": 0.0,
+      "chanceCreation": 0.00132,
+      "interceptionFrequency": 1.45545
+    },
+    "DF": {
+      "shotVolume": 0.40463,
+      "passInvolvement": 38.27043,
+      "dribbleFrequency": 0.67394,
+      "longDistribution": 4.75956,
+      "crossing": 1.35654,
+      "chanceCreation": 0.15499,
+      "interceptionFrequency": 5.37883
+    },
+    "MF": {
+      "shotVolume": 1.21798,
+      "passInvolvement": 37.28244,
+      "dribbleFrequency": 1.35382,
+      "longDistribution": 3.05816,
+      "crossing": 1.72967,
+      "chanceCreation": 0.38781,
+      "interceptionFrequency": 4.07485
+    },
+    "FW": {
+      "shotVolume": 2.34663,
+      "passInvolvement": 20.31429,
+      "dribbleFrequency": 1.74826,
+      "longDistribution": 1.27766,
+      "crossing": 1.7552,
+      "chanceCreation": 0.43591,
+      "interceptionFrequency": 1.91361
+    }
+  },
+  "per90Auxiliary": {
+    "GK": {
+      "assists": 0.0,
+      "keyOrAssist": 0.00132
+    },
+    "DF": {
+      "assists": 0.03,
+      "keyOrAssist": 0.18498
+    },
+    "MF": {
+      "assists": 0.08868,
+      "keyOrAssist": 0.4765
+    },
+    "FW": {
+      "assists": 0.10811,
+      "keyOrAssist": 0.54402
+    }
+  },
+  "counts": {
+    "GK": {
+      "shotVolume": 0,
+      "passInvolvement": 11771,
+      "dribbleFrequency": 4,
+      "longDistribution": 5556,
+      "crossing": 0,
+      "chanceCreation": 1,
+      "interceptionFrequency": 1106,
+      "assists": 0,
+      "keyOrAssist": 1
+    },
+    "DF": {
+      "shotVolume": 1214,
+      "passInvolvement": 114822,
+      "dribbleFrequency": 2022,
+      "longDistribution": 14280,
+      "crossing": 4070,
+      "chanceCreation": 465,
+      "interceptionFrequency": 16138,
+      "assists": 90,
+      "keyOrAssist": 555
+    },
+    "MF": {
+      "shotVolume": 3461,
+      "passInvolvement": 105941,
+      "dribbleFrequency": 3847,
+      "longDistribution": 8690,
+      "crossing": 4915,
+      "chanceCreation": 1102,
+      "interceptionFrequency": 11579,
+      "assists": 252,
+      "keyOrAssist": 1354
+    },
+    "FW": {
+      "shotVolume": 4059,
+      "passInvolvement": 35138,
+      "dribbleFrequency": 3024,
+      "longDistribution": 2210,
+      "crossing": 3036,
+      "chanceCreation": 754,
+      "interceptionFrequency": 3310,
+      "assists": 187,
+      "keyOrAssist": 941
+    }
+  },
+  "regulationEventsBeforeAppearanceFilter": {
+    "assists": 529,
+    "chanceCreation": 2326,
+    "crossing": 12044,
+    "dribbleFrequency": 9533,
+    "interceptionFrequency": 32232,
+    "keyOrAssist": 2855,
+    "longDistribution": 30770,
+    "passInvolvement": 268013,
+    "shotVolume": 8758
+  },
+  "minutes": {
+    "GK": 68391.065,
+    "DF": 270025.204,
+    "MF": 255742.144,
+    "FW": 155674.625
+  },
+  "uniquePlayers": {
+    "GK": 39,
+    "DF": 193,
+    "MF": 172,
+    "FW": 129
+  },
+  "audit": {
+    "dismissalTimeFromEvent": 89,
+    "eventsOutsideRecordedInterval": 370,
+    "eventsWithoutAppearance": 757,
+    "unclassifiedPlayerMinutes": 95,
+    "unidentifiedIncomingSubstitutes": 8
+  },
+  "source": "https://figshare.com/collections/Soccer_match_event_dataset/4415000",
+  "license": "CC BY 4.0, Pappalardo et al. (2019), Wyscout",
+  "sourceMD5": {
+    "events": "7c20e8647e7eda58d7838a0c7b1ec6ab",
+    "matches": "51d80beb17480919f69a53a0152c2d71",
+    "players": "f28ddf6326281efeda6488b2169f5609"
+  },
+  "definitions": {
+    "exposure": "Two 45-minute halves, excluding both stoppage periods. Starters, substitute-in/out minutes and dismissal timestamps determine appearance intervals. Out-of-interval actions and unknown roles are excluded; substitution minutes have no second resolution.",
+    "role": "Player catalogue broad role, not a tracked tactical position in each match. Rates are minute-weighted by pooled playing time.",
+    "shotVolume": "Shot events plus free-kick shots and penalties.",
+    "passInvolvement": "Pass events with accurate tag 1801. Includes hand passes and crosses; the event log codes restarts separately.",
+    "dribbleFrequency": "Ground attacking duel with take-on left/right tag 503/504. Shielding and space-only moves are excluded.",
+    "longDistribution": "Among Pass events with both locations, launches, high passes >25m or simple passes >45m on a 105x68m pitch. Restarts and crosses are separate. Geometric approximation of long balls; Sportmonks publishes no common yardage cutoff.",
+    "crossing": "Open-play Cross subevent. Set-piece deliveries are separate in this event log.",
+    "chanceCreation": "Legacy Wyscout key-pass tag 302 (clear chance that teammate did not score). Broader Sportmonks key-passes include final passes before non-goal shots regardless of chance quality.",
+    "interceptionFrequency": "Distinct events tagged 1401. Wyscout's interception definition includes blocked shots and can be attached to a pass made directly on intercepting.",
+    "assists": "Event tagged 301. keyOrAssist is the union of tags 301 and 302."
+  }
+}

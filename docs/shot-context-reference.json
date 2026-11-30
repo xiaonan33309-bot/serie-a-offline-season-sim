@@ -1,0 +1,158 @@
+{
+  "source": "https://figshare.com/collections/Soccer_match_event_dataset/4415000",
+  "league": "Italian Serie A 2017/18",
+  "trainingMatches": 300,
+  "testMatches": 80,
+  "receptionWindowSeconds": 8,
+  "parameters": {
+    "box": {
+      "header": {
+        "cross": 0.406877,
+        "long": 0.102186,
+        "pass": 0.034445
+      },
+      "reception": {
+        "cross": 1.028323,
+        "long": 0.85,
+        "pass": 1.025408
+      }
+    },
+    "outside": {
+      "header": {
+        "cross": 0.072528,
+        "long": 0.000476,
+        "pass": 3.8e-05
+      },
+      "reception": {
+        "cross": 1.4,
+        "long": 0.85,
+        "pass": 1.021544
+      }
+    }
+  },
+  "heldOutHeaders": {
+    "sample": "Open-play shots immediately after a completed teammate delivery",
+    "shots": 730,
+    "headers": 70,
+    "brier": 0.063772,
+    "previousRuleBrier": 0.111847
+  },
+  "counts": {
+    "train": {
+      "box": {
+        "cross": {
+          "receptions": 2755,
+          "immediateShots": 628,
+          "shots": 628,
+          "headers": 260
+        },
+        "long": {
+          "receptions": 1205,
+          "immediateShots": 143,
+          "shots": 143,
+          "headers": 13
+        },
+        "pass": {
+          "receptions": 3850,
+          "immediateShots": 870,
+          "shots": 870,
+          "headers": 27
+        },
+        "loose": {
+          "shots": 1838,
+          "headers": 649
+        },
+        "carry": {
+          "shots": 309,
+          "headers": 1
+        }
+      },
+      "outside": {
+        "cross": {
+          "receptions": 475,
+          "immediateShots": 22,
+          "shots": 22,
+          "headers": 3
+        },
+        "long": {
+          "receptions": 27678,
+          "immediateShots": 77,
+          "shots": 77,
+          "headers": 0
+        },
+        "pass": {
+          "receptions": 187069,
+          "immediateShots": 1200,
+          "shots": 1200,
+          "headers": 0
+        },
+        "loose": {
+          "shots": 1285,
+          "headers": 5
+        },
+        "carry": {
+          "shots": 352,
+          "headers": 0
+        }
+      }
+    },
+    "test": {
+      "box": {
+        "cross": {
+          "receptions": 701,
+          "immediateShots": 144,
+          "shots": 144,
+          "headers": 57
+        },
+        "long": {
+          "receptions": 277,
+          "immediateShots": 35,
+          "shots": 35,
+          "headers": 5
+        },
+        "pass": {
+          "receptions": 988,
+          "immediateShots": 227,
+          "shots": 227,
+          "headers": 8
+        },
+        "loose": {
+          "shots": 485,
+          "headers": 176
+        },
+        "carry": {
+          "shots": 79,
+          "headers": 0
+        }
+      },
+      "outside": {
+        "cross": {
+          "receptions": 84,
+          "immediateShots": 7,
+          "shots": 7,
+          "headers": 0
+        },
+        "long": {
+          "receptions": 7085,
+          "immediateShots": 15,
+          "shots": 15,
+          "headers": 0
+        },
+        "pass": {
+          "receptions": 48712,
+          "immediateShots": 302,
+          "shots": 302,
+          "headers": 0
+        },
+        "loose": {
+          "shots": 350,
+          "headers": 1
+        },
+        "carry": {
+          "shots": 99,
+          "headers": 0
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,128 @@
+Licenses for bundled data
+
+The curated season.json snapshot combines a CC0 fixture source, adapted Wikipedia calendar and squad contributions, and Wikidata labels. The adapted compilation is distributed under CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/ . The project's software license does not replace its data licenses.
+
+The Wyscout-derived portions of model.json are attributed and made available under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ . The file contains fitted parameters and aggregate validation measurements. Per-match Football-Data.co.uk rows, bookmaker quotes, and provider API responses are not distributed. Independent evaluation scripts may use local, separately obtained data. The serie-a-observatory project's MIT license covers its software only; Lega Serie A match and player reports retain their original rights.
+
+TOUCHLINE / DATA & OPEN SOURCE
+
+Fixtures and results: openfootball/football.json (public domain, CC0). https://github.com/openfootball/football.json
+
+Supplementary match dates and scores: Italian Wikipedia contributors, Serie A 2026-2027, CC BY-SA 4.0. Calendar rows converted into local device times. https://it.wikipedia.org/wiki/Serie_A_2026-2027?action=history
+
+Squads: Florent Fougeres and OpenFootballBase contributors, with Wikipedia contributors as attributed in the source (article title) and revision fields of season.json. Open the credited revision at https://it.wikipedia.org/w/index.php?oldid=REVISION with REVISION replaced by the numeric revision for that player. Italian 2026/27 selection and editorial name readings, distributed under CC BY-SA 4.0. https://github.com/FlorentFougeres/OpenFootballBase • https://creativecommons.org/licenses/by-sa/4.0/
+
+Player labels, citizenship (P27), country for sport (P1532), football positions (P413) and day-precision dates of birth (P569): Wikidata contributors (CC0). Supplemental Chinese and Japanese phonetic match names and position terms are editorial readings. https://www.wikidata.org/
+
+Action data: Pappalardo et al., A public data set of spatio-temporal match events in soccer. Wyscout / Figshare, CC BY 4.0. Italian 2017/18 events transformed into shot coefficients, 12 × 8 expected-threat values, per-position action rates, shooting rates by on-field player count, and shooting and heading frequencies by preceding delivery. https://figshare.com/collections/Soccer_match_event_dataset/4415000 • https://creativecommons.org/licenses/by/4.0/
+
+Team strengths: local implementation of time-weighted Dixon–Coles score modeling. https://doi.org/10.1111/1467-9876.00065
+
+Venue, shooting and scoreline calibration: Football-Data.co.uk, Italian Serie A results, shots and shots on target over the 2021/22 through 2024/25 regular seasons. Historical match odds used in offline evaluation only. https://football-data.co.uk/italym.php
+
+Optional source: Sportmonks Football API v3, subject to the account coverage and provider terms. https://docs.sportmonks.com/v3/
+
+Axiom · SpriteKit development skill
+https://raw.githubusercontent.com/CharlesWiltgen/Axiom/44b8b1f5de8f2ac0626a79d4ce7642239c7650bb/LICENSE
+MIT License
+
+Copyright (c) 2025 Charles Wiltgen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+LaurieOnTracking · interception model
+https://raw.githubusercontent.com/Friends-of-Tracking-Data-FoTD/LaurieOnTracking/7ed3ff857940d3f4611be55f3c08c79525c32171/LICENSE
+MIT License
+
+Copyright (c) 2021 Friends-of-Tracking-Data-FoTD
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+socceraction · expected threat
+https://raw.githubusercontent.com/ML-KULeuven/socceraction/93a1242d46c104889205753accaabadb00c45c6d/LICENSE.rst
+MIT License
+===========
+
+Copyright (c) 2019 KU Leuven Machine Learning Research Group
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+**The software is provided "as is", without warranty of any kind, express or
+implied, including but not limited to the warranties of merchantability,
+fitness for a particular purpose and noninfringement. In no event shall the
+authors or copyright holders be liable for any claim, damages or other
+liability, whether in an action of contract, tort or otherwise, arising from,
+out of or in connection with the software or the use or other dealings in the
+software.**
+
+hyparquet
+The MIT License (MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+fzstd
+MIT License
+
+Copyright (c) 2020 Arjun Barrett
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

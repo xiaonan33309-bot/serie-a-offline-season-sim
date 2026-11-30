@@ -1,0 +1,116 @@
+{
+  "scope": "Historical external probability benchmark. The game can operate completely offline; only aggregate evaluation is exported here.",
+  "inputs": [
+    "AvgH",
+    "AvgD",
+    "AvgA",
+    "Avg>2.5",
+    "Avg<2.5"
+  ],
+  "timestamp": "Football-Data's first snapshot after markets open. No per-fixture quote timestamps are provided. These files cannot establish first tick or availability exactly 24 hours before kickoff. Closing columns, bookmaker-specific Pinnacle columns and final results are excluded from probability reconstruction.",
+  "split": "2021/22-2024/25 calibration and 2025/26 temporal comparison. Market models use no learned parameters. The no-market H/D/A baseline is frozen to the four calibration seasons.",
+  "method": "Normalize inverse decimal quotes separately within 1X2 and O/U 2.5. Average prices across books form a synthetic market, and normalization is an estimate of fair probabilities. Multi-class Brier is the sum across three outcomes per match; the binary Brier is the standard single-probability square error. Logarithms are natural.",
+  "scoreMethod": "Infer the Poisson sum of goal intensities from P(over 2.5); split the intensities to reproduce P(home win)-P(away win). For Dixon-Coles infer each match's rho from quoted draw probability, with positivity checks on its four low-score multipliers. The correction preserves each goal marginal and P(over 2.5), touches 0-0/0-1/1-0/1-1 only, and leaves 2-2 unchanged. The resulting score probabilities depend on the model; the source publishes no exact-score quotes in these files.",
+  "sources": {
+    "snapshotTiming": "https://football-data.co.uk/data.php",
+    "fieldDefinitions": "https://football-data.co.uk/notes.txt",
+    "historicalCsvsAndHashes": "serie-a-calibration-reference.json",
+    "overroundMethods": "https://researchbank.swinburne.edu.au/file/9986d69f-f5a0-4b32-8e5f-35d9ca1fb275/1/2017-clarke-adjusting_bookmakers_odds.pdf",
+    "scoreModel": "https://doi.org/10.1111/1467-9876.00065"
+  },
+  "trainingHdaPrior": {
+    "home": 0.407237,
+    "draw": 0.275,
+    "away": 0.317763
+  },
+  "results": {
+    "calibration": {
+      "fixtures": 1519,
+      "missingQuotes": [
+        "10/01/2022 Torino - Fiorentina"
+      ],
+      "mean": {
+        "hdaOverround": 0.046097,
+        "overUnderOverround": 0.048781,
+        "marketHdaLogLoss": 0.969271,
+        "marketHdaBrierSumThree": 0.577322,
+        "trainingFrequencyHdaLogLoss": 1.085288,
+        "trainingFrequencyHdaBrierSumThree": 0.657645,
+        "predictedHome": 0.430488,
+        "actualHome": 0.406847,
+        "predictedDraw": 0.253165,
+        "actualDraw": 0.275181,
+        "predictedAway": 0.316347,
+        "actualAway": 0.317972,
+        "predictedOver25": 0.508483,
+        "actualOver25": 0.496379,
+        "over25Brier": 0.243602,
+        "impliedHomeGoals": 1.499445,
+        "impliedAwayGoals": 1.221069,
+        "actualHomeGoals": 1.420671,
+        "actualAwayGoals": 1.22844,
+        "actual0-0": 0.065833,
+        "actual2-2": 0.063858
+      },
+      "scoreModels": {
+        "poisson": {
+          "exactScoreLogLoss": 2.790534,
+          "p0-0": 0.068711,
+          "brier0-0": 0.061233,
+          "p2-2": 0.046081,
+          "brier2-2": 0.059989
+        },
+        "dixonColes": {
+          "exactScoreLogLoss": 2.789844,
+          "p0-0": 0.077613,
+          "brier0-0": 0.061369,
+          "p2-2": 0.046081,
+          "brier2-2": 0.059989
+        }
+      }
+    },
+    "holdout": {
+      "fixtures": 380,
+      "missingQuotes": [],
+      "mean": {
+        "hdaOverround": 0.064442,
+        "overUnderOverround": 0.06739,
+        "marketHdaLogLoss": 0.980157,
+        "marketHdaBrierSumThree": 0.583699,
+        "trainingFrequencyHdaLogLoss": 1.08748,
+        "trainingFrequencyHdaBrierSumThree": 0.659501,
+        "predictedHome": 0.420691,
+        "actualHome": 0.389474,
+        "predictedDraw": 0.263491,
+        "actualDraw": 0.260526,
+        "predictedAway": 0.315818,
+        "actualAway": 0.35,
+        "predictedOver25": 0.461257,
+        "actualOver25": 0.457895,
+        "over25Brier": 0.252088,
+        "impliedHomeGoals": 1.386127,
+        "impliedAwayGoals": 1.140071,
+        "actualHomeGoals": 1.276316,
+        "actualAwayGoals": 1.15,
+        "actual0-0": 0.094737,
+        "actual2-2": 0.055263
+      },
+      "scoreModels": {
+        "poisson": {
+          "exactScoreLogLoss": 2.737267,
+          "p0-0": 0.082252,
+          "brier0-0": 0.084869,
+          "p2-2": 0.041049,
+          "brier2-2": 0.052666
+        },
+        "dixonColes": {
+          "exactScoreLogLoss": 2.738729,
+          "p0-0": 0.091161,
+          "brier0-0": 0.084451,
+          "p2-2": 0.041049,
+          "brier2-2": 0.052666
+        }
+      }
+    }
+  }
+}

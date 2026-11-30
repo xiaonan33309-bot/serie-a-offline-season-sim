@@ -1,0 +1,294 @@
+import XCTest
+@testable import Touchline
+
+final class DeviceTests:XCTestCase {
+    func testLocalIdentityIsAppScopedAndDoesNotExposeVendorSeed() throws {
+        let seed=try XCTUnwrap(UUID(uuidString:"DF75D9AF-A28A-42D4-B414-E6857B961C40"))
+        let id=LocalPlayerIdentity.derive(seed:seed,namespace:"sample.app")
+        XCTAssertEqual(id.count,64)
+        XCTAssertEqual(id,LocalPlayerIdentity.derive(seed:seed,namespace:"sample.app"))
+        XCTAssertNotEqual(id,LocalPlayerIdentity.derive(seed:seed,namespace:"another.app"))
+        XCTAssertFalse(id.contains(seed.uuidString.lowercased()))
+    }
+
+    func testLocalIdentityOnlyCreatesOnceAndReusesConcurrentWinner() throws {
+        var persisted:String?
+        var seedReads=0
+        func generate() -> String { seedReads+=1;return "created" }
+        let first=try LocalPlayerIdentity.resolve(read:{persisted},insert:{persisted=$0;return true},makeIdentifier:generate)
+        XCTAssertEqual(first,"created")
+        XCTAssertEqual(try LocalPlayerIdentity.resolve(read:{persisted},insert:{_ in XCTFail("Replaced persisted identity");return false},makeIdentifier:generate),first)
+        XCTAssertEqual(seedReads,1)
+        persisted=nil
+        let winner=try LocalPlayerIdentity.resolve(read:{persisted},insert:{_ in persisted="winner";return false},makeIdentifier:generate)
+        XCTAssertEqual(winner,"winner")
+    }
+
+    func testUnavailableIdentityDoesNotMintAReplacement() {
+        enum Locked:Error { case unavailable }
+        XCTAssertThrowsError(try LocalPlayerIdentity.resolve(read:{throw Locked.unavailable},
+            insert:{_ in XCTFail("Tried to insert while locked");return true},
+            makeIdentifier:{XCTFail("Read seed while locked");return "unexpected"}))
+        XCTAssertThrowsError(try LocalPlayerIdentity.resolve(read:{nil},insert:{_ in throw Locked.unavailable},makeIdentifier:{"unpersisted"}))
+    }
+
+    func testExistingDatabaseAssociatesCurrentDeviceWithoutReplacingSaves() throws {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let url=directory.appendingPathComponent("identity.sqlite")
+        let db=try Database(url:url)
+        try db.set("old-preference","preserved")
+        try db.reserve("fixture",at:12,kickoff:100,state:"frozen")
+        try db.associateLocalOwner("original-local-id")
+        let reopened=try Database(url:url)
+        XCTAssertEqual(try reopened.get("local-owner-v1",as:String.self),"original-local-id")
+        try reopened.associateLocalOwner("restored-device-id")
+        XCTAssertEqual(try reopened.get("local-owner-v1",as:String.self),"restored-device-id")
+        XCTAssertEqual(try reopened.get("old-preference",as:String.self),"preserved")
+        XCTAssertEqual(try reopened.drafts().map(\.id),["fixture"])
+    }
+
+    func testHeaderCommentaryUsesRecordedDeliveryAndBothPlayers() throws {
+        let legacy=#"{"id":2,"side":0,"time":360,"half":1,"minute":6,"added":0,"kind":"goal","a":"striker","b":"wing"}"#
+        let decoder=JSONDecoder()
+        let old=try decoder.decode(MatchEvent.self,from:Data(legacy.utf8))
+        XCTAssertNil(old.shotBody)
+        XCTAssertNil(old.headerCommentary(shooter:"#9 A",other:"#7 B",language:.en))
+        for (kind,zh,en,ja) in [("goal","头球破门","heads in","頭で決めた"),
+                               ("miss","顶偏","wide","枠外"),("save","扑出","saves","セーブ")] {
+            var object=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(legacy.utf8)) as? [String:Any])
+            object["kind"]=kind;object["shotBody"]="head";object["shotOrigin"]="cross"
+            let event=try decoder.decode(MatchEvent.self,from:JSONSerialization.data(withJSONObject:object))
+            for (language,word) in [(Language.zh,zh),(.en,en),(.ja,ja)] {
+                let line=try XCTUnwrap(event.headerCommentary(shooter:"#9 A",other:"#7 B",language:language))
+                XCTAssertTrue(line.contains("#9 A") && line.contains(word))
+                if kind != "miss"{XCTAssertTrue(line.contains("#7 B"))}
+            }
+        }
+    }
+    func testShotReportSeparatesSimulatedValuesAndPreservesPrecision() {
+        let stats=["shots":2.0,"headedShots":1.0,"headedGoals":0.0,"shotsAfterCross":1.0,"simXG":0.467]
+        let keys=["headedShots","headedGoals","shotsAfterCross","simXG"]
+        XCTAssertTrue(keys.allSatisfy(reportStatKeys(stats,simulated:true).contains))
+        XCTAssertTrue(Set(keys).isDisjoint(with:reportStatKeys(stats,simulated:false)))
+        XCTAssertTrue(Set(keys).isDisjoint(with:reportStatKeys(["shots":1],simulated:true)))
+        XCTAssertEqual(reportStatValue(stats["simXG"],key:"simXG",language:.en),"0.47")
+        XCTAssertEqual(reportStatValue(0,key:"simXG",language:.ja),"0.00")
+        XCTAssertEqual(reportStatValue(nil,key:"simXG",language:.zh),"—")
+    }
+    func testPlayerTraitsKeepTheirEvidenceAndLocalizeTheFirstMarkedDifference() throws {
+        let old=#"{"attributes":{},"dynamic":{},"style":{},"personality":{"shotSelection":"balanced"}}"#
+        var profile=try JSONDecoder().decode(PlayerProfile.self,from:Data(old.utf8))
+        XCTAssertNil(profile.traits)
+        profile.traits=[
+            .init(kind:"shotVolume",direction:"typical",rate:1.1,baseline:1.2,minutes:927),
+            .init(kind:"futureMetric",direction:"high",rate:3,baseline:1,minutes:927),
+            .init(kind:"dribbleFrequency",direction:"high",rate:3.6,baseline:1.8,minutes:927),
+            .init(kind:"longDistribution",direction:"low",rate:1.2,baseline:3.1,minutes:927,referenceSource:"historical")
+        ]
+        let saved=try JSONDecoder().decode(PlayerProfile.self,from:JSONEncoder().encode(profile))
+        XCTAssertEqual(saved.standout(.zh),"过人尝试较多")
+        XCTAssertEqual(saved.standout(.en),"More take-on attempts")
+        XCTAssertEqual(saved.standout(.ja),"ドリブル突破の試行が多い")
+        let long=try XCTUnwrap(saved.traits?.last)
+        XCTAssertEqual(long.minutes,927)
+        XCTAssertEqual(long.rate,1.2)
+        XCTAssertEqual(long.baseline,3.1)
+        XCTAssertEqual(long.title(.en),"Fewer long passes attempted")
+        XCTAssertEqual(long.referenceLabel(.en,position:"Defender"),"2017/18 Defender reference")
+        let league=PlayerProfile.Trait(kind:"chanceCreation",direction:"high",rate:3.1,baseline:1.2,minutes:927,referenceSource:"league")
+        XCTAssertEqual(league.referenceLabel(.zh,position:"中场"),"本季中场参考")
+        profile.traits=[.init(kind:"shotVolume",direction:"typical",rate:1.1,baseline:1.2,minutes:927)]
+        XCTAssertNil(profile.standout(.zh))
+    }
+    func testFrozenSelectionPlayerAcceptsLegacyAndCurrentIdentity() throws {
+        let old=#"{"id":"p","en":"Player","role":"DF","availability":"available","appeared":true}"#
+        let legacy=try JSONDecoder().decode(ActivePlayer.self,from:Data(old.utf8))
+        XCTAssertNil(legacy.playingTendency);XCTAssertNil(legacy.positions)
+        let frame=#"{"id":"p","en":"Player","role":"DF","availability":"available","appeared":true,"playingTendency":{"kind":"crossing","direction":"high"},"positions":[{"id":"test-left","en":"Left-back","zh":"左后卫","ja":"左サイドバック"}]}"#
+        let live=try JSONDecoder().decode(ActivePlayer.self,from:Data(frame.utf8))
+        XCTAssertEqual(live.playingTendency?.title(.zh),"传中尝试较多")
+        XCTAssertEqual(live.positions?.first?.name(.ja),"左サイドバック")
+    }
+    func testLineupLabelsShowPartialCoverageBesideTheEstimate() throws {
+        let json=#"{"score":99,"observedGames":1,"expectedGames":3}"#
+        let partial=try JSONDecoder().decode(LineupReadiness.self,from:Data(json.utf8))
+        XCTAssertEqual(partial.label(.zh),"体能 99 · 已知 1/3 场")
+        XCTAssertEqual(partial.label(.en),"Fitness 99 · 1/3 matches recorded")
+        XCTAssertEqual(partial.label(.ja),"体力 99 · 3試合中1試合を記録")
+        XCTAssertEqual(LineupReadiness(score:99,observedGames:3,expectedGames:3).label(.zh),"体能 99")
+    }
+    func testPlayerEvidenceAndUnknownLegacyValuesSurviveDatabaseReopen() throws {
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
+        defer {try? FileManager.default.removeItem(at:url)}
+        let old=#"{"id":"p","club":"INT","role":"FW","en":"Player","availability":"unknown","stats":{}}"#
+        var player=try JSONDecoder().decode(Player.self,from:Data(old.utf8))
+        XCTAssertNil(player.profile)
+        XCTAssertNil(player.providerNationality)
+        XCTAssertNil(player.birthDate)
+        XCTAssertNil(player.recentAppearances)
+        let italy=PlayerCountry(iso2:"IT",name:"Italy",qid:"Q38",zh:"意大利",ja:"イタリア")
+        let france=PlayerCountry(iso2:"FR",name:"France")
+        player.countries=CountryEvidence(citizenships:[italy,france],sportCountries:[france])
+        player.birthDate="1999-11-30"
+        player.wikidataBirthDate=player.birthDate
+        player.recentAppearances=[RecordedAppearance(kickoff:10_000,minutes:32,fixtureID:"sm:77")]
+        player.recentAppearanceFixtures=2
+        player.recentAppearanceScope="clubCache"
+        player.profile=PlayerProfile(attributes:.init(passing:72,finishing:nil,ballWinning:nil,goalkeeping:nil),
+            dynamic:.init(form:6.8,workload:240),style:.init(shooting:1.4,discipline:nil),
+            personality:.init(shotSelection:"balanced",challenges:nil))
+        try Database(url:url).set("player",player)
+        let stored=try XCTUnwrap(try Database(url:url).get("player",as:Player.self))
+        XCTAssertEqual(stored.birthDate,"1999-11-30")
+        XCTAssertEqual(stored.recentAppearances?.first?.minutes,32)
+        XCTAssertEqual(stored.recentAppearanceFixtures,2)
+        XCTAssertEqual(stored.recentAppearanceScope,"clubCache")
+        XCTAssertEqual(stored.countries?.citizenships.map(\.iso2),["IT","FR"])
+        XCTAssertEqual(stored.countries?.sportCountries.count,1)
+        XCTAssertEqual(stored.countries?.citizenships.first?.display(.zh),"意大利")
+        XCTAssertEqual(stored.countries?.citizenships.first?.display(.ja),"イタリア")
+        XCTAssertEqual(PlayerCountry(iso2:"GB",name:"England").display(.zh),"England")
+        XCTAssertEqual(stored.profile?.dynamic.workload,240)
+        XCTAssertNil(stored.profile?.attributes.finishing)
+        XCTAssertEqual(stored.profile?.personality?.shotSelection,"balanced")
+    }
+    func testMatchMomentPlaybackIsOrderedAndDoesNotReplayCatchUpOrSplitASecondYellow() {
+        func event(_ id:Int,_ kind:String,_ reason:String?=nil)->MatchEvent {
+            MatchEvent(id:id,side:1,time:300,half:1,minute:6,added:0,kind:kind,a:"p",b:nil,reason:reason,minimum:nil)
+        }
+        var cursor=MatchMomentCursor()
+        let goal=event(1,"goal"),yellow=event(2,"yellow"),red=event(3,"red","secondYellow")
+        XCTAssertFalse(cursor.read([goal]).animated)
+        XCTAssertEqual(cursor.read([red,yellow,goal]).events.map(\.kind),["red"])
+        XCTAssertTrue(cursor.read([red,yellow,goal]).events.isEmpty)
+        let restored=cursor.read([event(100,"sub")])
+        XCTAssertFalse(restored.animated);XCTAssertEqual(restored.events.first?.kind,"sub")
+        XCTAssertFalse(cursor.read([red],reset:true).animated)
+        XCTAssertEqual(MatchMomentCursor.result(score:[0,2],managedSide:1),"win")
+        XCTAssertEqual(MatchMomentCursor.result(score:[0,2],managedSide:0),"loss")
+        XCTAssertEqual(MatchMomentCursor.result(score:[1,1],managedSide:0),"draw")
+        XCTAssertEqual(MatchMomentCursor.result(score:[1,0],managedSide:nil),"full")
+    }
+    @MainActor func testContinuousBackgroundFinishesAndColdExitExpiresWithoutReports() throws {
+        let vm=try Runtime()
+        var seed=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
+        let utc=Date().timeIntervalSince1970,uptime=MatchClock.continuous,start=utc-9000
+        var fixture=seed.fixtures[0]
+        fixture.status="scheduled";fixture.kickoff=utc-1200;fixture.score=nil
+        seed.fixtures[0]=fixture
+        let clubs=try [fixture.home,fixture.away].map{id in try XCTUnwrap(seed.clubs.first{$0.id==id})}
+        let squads=clubs.map{club in seed.players.filter{$0.club==club.id}.map{player in
+            var p=player;p.statsCovered=true;p.availability="available";return p
+        }}
+        let input:Payload=["f":try fixture.object(),"clubs":try clubs.object(),"players":try squads.object(),"now":start,"seed":6789,"verified":true,"controlled":0]
+        let raw:String=try vm.call("Device","start",[input])
+        let _:String=try vm.call("Device","restore",[raw])
+        let _:LiveGame=try vm.call("Device","tick",[fixture.id,start+350])
+        let checkpoint:String=try vm.call("Device","save",[fixture.id])
+        for systemWake in [true,false] {
+            let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
+            defer{try? FileManager.default.removeItem(at:url)}
+            let db=try Database(url:url)
+            var published=seed
+            if !systemWake {published.fixtures[0].status="live"}
+            try db.set("season-v1",published);try db.set("clock",[utc,uptime,utc-uptime])
+            try db.reserve(fixture.id,at:start,kickoff:try XCTUnwrap(fixture.kickoff),state:raw)
+            try db.checkpoint(fixture.id,at:start+350,state:checkpoint)
+            let store=LeagueStore(databaseURL:url)
+            store.boot(systemWake:systemWake);store.pathChanged(true,observed:MatchClock.continuous)
+            XCTAssertTrue(store.notice.isEmpty,store.notice)
+            XCTAssertTrue(try db.drafts().isEmpty)
+            XCTAssertEqual(try db.saved().count,systemWake ? 1:0)
+            XCTAssertEqual(try db.report("sim",fixture.id).isEmpty,!systemWake)
+            store.catchUp(force:true)
+            XCTAssertEqual(try db.saved().count,systemWake ? 1:0)
+        }
+    }
+    @MainActor func testBundleAndJavaScriptCore() throws {
+        let vm=try Runtime()
+        let seed=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
+        XCTAssertEqual(seed.clubs.count,20);XCTAssertEqual(seed.fixtures.count,380)
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
+        defer {try? FileManager.default.removeItem(at:url)}
+        let store=LeagueStore(databaseURL:url)
+        store.boot()
+        let thuram=try XCTUnwrap(store.book?.players.first{$0.qid=="Q19903718"})
+        XCTAssertEqual(thuram.birthDate,"1997-08-06")
+        XCTAssertEqual(thuram.wikidataBirthDate,thuram.birthDate)
+        XCTAssertNil(thuram.recentAppearances)
+        let bastoni=try XCTUnwrap(store.book?.players.first{$0.en=="Alessandro Bastoni"})
+        let pos=try XCTUnwrap(bastoni.positionEvidence?.first{$0.slot=="CB"})
+        XCTAssertEqual(pos.name(.zh),"中后卫")
+        XCTAssertEqual(pos.name(.ja),"センターバック")
+        let stored=try XCTUnwrap(Database(url:url).get("season-v1",as:Season.self))
+        let savedBastoni=try XCTUnwrap(stored.players.first{$0.id==bastoni.id})
+        XCTAssertEqual(savedBastoni.positionEvidence?.first{$0.slot=="CB"}?.en,"Centre-back")
+        let f:Payload=["status":"scheduled","kickoff":100000.0]
+        let open:String=try vm.call("Device","eligible",[f,13600.0,false])
+        let closed:String=try vm.call("Device","eligible",[f,100000.0,false])
+        XCTAssertEqual(open,"open");XCTAssertEqual(closed,"closed")
+    }
+    @MainActor func testNativeDisplayFrameMergeMatchesFullGameThroughTacticsAndFullTime() throws {
+        let vm=try Runtime()
+        let seed=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
+        var fixture=seed.fixtures[0]
+        fixture.kickoff=100000; fixture.status="scheduled"; fixture.score=nil
+        let clubs=try [fixture.home,fixture.away].map{id in try XCTUnwrap(seed.clubs.first{$0.id==id})}
+        let squads=clubs.map{club in seed.players.filter{$0.club==club.id}.map{player in
+            var p=player; p.statsCovered=true; p.availability="available"; return p
+        }}
+        let start=99400
+        let input:Payload=["f":try fixture.object(),"clubs":try clubs.object(),"players":try squads.object(),
+                           "now":start,"seed":71429,"verified":true,"controlled":0]
+        let raw:String=try vm.call("Device","start",[input])
+        let _:String=try vm.call("Device","restore",[raw])
+        let encoder=JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        var state:LiveGame?, cursor=""
+        for offset in [0,1,70,71,72,3200,4400,9000] {
+            let now=start+offset
+            if offset==71 {
+                let _:LiveGame=try vm.call("Device","command",[fixture.id,now,0,"shape","3-5-2"])
+            }
+            if offset==72 {
+                let t=try XCTUnwrap(state?.teams.first)
+                let outgoing=try XCTUnwrap(t.ids[5])
+                let reserve=try XCTUnwrap(t.players.first{t.bench.contains($0.id) && $0.role != "GK"})
+                let _:LiveGame=try vm.call("Device","command",[fixture.id,now,0,"sub",[["out":outgoing,"in":reserve.id]]])
+            }
+            let frame:DisplayFrame=try vm.call("Device","tickChanges",[fixture.id,now,cursor])
+            let actual=try frame.applying(to:state,fixture:fixture.id)
+            let expected:LiveGame=try vm.call("Device","tick",[fixture.id,now])
+            XCTAssertEqual(try encoder.encode(actual),try encoder.encode(expected),"second \(offset)")
+            state=actual; cursor=frame.revision
+        }
+        XCTAssertEqual(state?.phase,"final")
+    }
+    func testAtomicReservationPersistsAndReportsAreIndependent() throws {
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
+        defer {try? FileManager.default.removeItem(at:url)}
+        let db=try Database(url:url)
+        try db.reserve("fixture",at:12,kickoff:100,state:"frozen");let reopened=try Database(url:url)
+        XCTAssertThrowsError(try reopened.reserve("fixture",at:14,kickoff:100,state:"other seed"))
+        XCTAssertEqual(try reopened.state("fixture"),"frozen")
+        XCTAssertTrue(try reopened.saved().isEmpty)
+        let p=ReportPlayer(id:"q",en:"A",club:"MIL",role:"FW",zh:nil,ja:nil,number:9,stats:["goals":2])
+        try db.realReport("fixture",[p])
+        let final=#"{"fixture":"fixture","phase":"final","start":12,"elapsed":6500,"score":[1,0]}"#
+        try db.interrupt("fixture",at:18,state:"minute one")
+        XCTAssertFalse(try db.finish("fixture",at:8000,state:final,score:[1,0],report:[p]))
+        XCTAssertThrowsError(try db.resume("fixture",at:100,kickoff:100,state:"too late"))
+        try db.resume("fixture",at:99,kickoff:100,state:"resumed")
+        XCTAssertFalse(try db.finish("fixture",at:6511,state:final,score:[1,0],report:[p]))
+        XCTAssertTrue(try db.finish("fixture",at:6512,state:final,score:[1,0],report:[p]))
+        XCTAssertFalse(try db.finish("fixture",at:8000,state:final,score:[9,9],report:[]))
+        XCTAssertEqual(try reopened.report("real","fixture").first?.stats["goals"],2)
+        XCTAssertEqual(try reopened.report("sim","fixture").first?.stats["goals"],2)
+        XCTAssertEqual(try reopened.saved().first?.score,[1,0])
+        XCTAssertTrue(try reopened.drafts().isEmpty)
+        XCTAssertThrowsError(try reopened.reserve("fixture",at:30,kickoff:100,state:"another seed"))
+    }
+}
+

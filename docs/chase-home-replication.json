@@ -1,0 +1,289 @@
+{
+  "originalStudy": "chase-seed-results.json",
+  "originalStudySHA256": "c107e8f1c0c3ca48b4611f84c6c17d35b3c56e3d2ddaf3aeab59d2cbb9a7c195",
+  "registeredAfter": "The initial eight real-player seeds exceeded the absolute 0.05 home-goal-edge change guard. A single additional batch of eight fresh whole-season seeds was then fixed, with no parameter changes. Combined results are secondary to the two separately reported cohorts.",
+  "definitions": {
+    "perSeed": "[home goals,away goals,0-0 matches,2-2 matches] per complete 380-fixture season",
+    "pairedChange": "Updated minus original release, paired by complete season. 95% two-sided Student t intervals with 7 or 15 degrees of freedom. Scoreline rates are percentage points; home edge is home minus away goals per match."
+  },
+  "inputs": {
+    "baseline": {
+      "engineSHA256": "499c31304ccf9b4b07647620ae4007ed83f5d59c45deb739bdf61045a61c0fa3",
+      "modelSHA256": "9a1f6c93a8d9d2f0f9a1eb66a044ecc034eeb1417a619797bbde018a64aee9ff",
+      "seasonSHA256": "86d3c579816e0dfaa56d7fb6eecd6416d0484fe488067d35418acfcfab7daea2"
+    },
+    "stageOne": {
+      "engineSHA256": "a4d966106123487b4b118fe9192bd413a01dba5c18e82c749691b212fabb444e",
+      "modelSHA256": "dc4c7b363e8056d93f1a78175746d27385092945698ccf2e66fe8907c965af60",
+      "seasonSHA256": "86d3c579816e0dfaa56d7fb6eecd6416d0484fe488067d35418acfcfab7daea2"
+    },
+    "updated": {
+      "engineSHA256": "8bbc28d698515fe714d752ac6d91038758119114d5347ca5c8f91ea16ceedd67",
+      "modelSHA256": "dc7ec85959952abc91958d9bffec55a2a8e8c72b1e773b5c23b06a115f93a869",
+      "seasonSHA256": "86d3c579816e0dfaa56d7fb6eecd6416d0484fe488067d35418acfcfab7daea2"
+    },
+    "neutralOverlaySHA256": null,
+    "playerOverlaySHA256": "48b478dc842593e9d77e2a12172ddefde1e0d08d1b5e8477387ca603b65d9ea4",
+    "overlayRecords": 479,
+    "overlayRosterMatches": 479
+  },
+  "realTargets": {
+    "source": "serie-a-calibration-reference.json",
+    "matches": 1520,
+    "ft00": 100,
+    "ft22": 97,
+    "nilPct": 6.57895,
+    "twoPct": 6.38158,
+    "goalEdge": 0.19474,
+    "goalsPerGame": 2.65
+  },
+  "initial": {
+    "seeds": [601,602,603,604,605,606,607,608],
+    "baseline": {
+      "matches": 3040,
+      "homeGoals": 4987,
+      "awayGoals": 4316,
+      "ft00": 148,
+      "ft22": 199,
+      "nilPct": 4.86842,
+      "twoPct": 6.54605,
+      "homeGoalEdge": 0.22072
+    },
+    "updated": {
+      "matches": 3040,
+      "homeGoals": 4372,
+      "awayGoals": 3915,
+      "ft00": 199,
+      "ft22": 195,
+      "nilPct": 6.54605,
+      "twoPct": 6.41447,
+      "homeGoalEdge": 0.15033
+    },
+    "pairedChange": {
+      "nilPct": {
+        "mean": 1.67763,
+        "min": -0.26316,
+        "max": 3.42105,
+        "meanCI95": [0.63945,2.71581],
+        "negative": 1,
+        "positive": 7
+      },
+      "twoPct": {
+        "mean": -0.13158,
+        "min": -1.31579,
+        "max": 1.31578,
+        "meanCI95": [-1.0116,0.74844],
+        "negative": 5,
+        "positive": 3
+      },
+      "homeGoalEdge": {
+        "mean": -0.07039,
+        "min": -0.16315,
+        "max": 0.01053,
+        "meanCI95": [-0.13127,-0.00952],
+        "negative": 6,
+        "positive": 2
+      }
+    },
+    "checks": {
+      "nilCloserToReal": true,
+      "twoCloserToReal": true,
+      "homeGoalEdgePositive": true,
+      "homeGoalEdgeChangeWithin005": false
+    },
+    "perSeed": [
+      {
+        "seed": 601,
+        "baseline": [663,579,18,26],
+        "updated": [557,522,20,25]
+      },
+      {
+        "seed": 602,
+        "baseline": [651,537,16,24],
+        "updated": [556,503,24,21]
+      },
+      {
+        "seed": 603,
+        "baseline": [638,521,16,23],
+        "updated": [532,477,29,18]
+      },
+      {
+        "seed": 604,
+        "baseline": [592,559,18,25],
+        "updated": [538,501,27,29]
+      },
+      {
+        "seed": 605,
+        "baseline": [616,505,18,26],
+        "updated": [560,478,23,29]
+      },
+      {
+        "seed": 606,
+        "baseline": [640,541,18,26],
+        "updated": [574,489,22,31]
+      },
+      {
+        "seed": 607,
+        "baseline": [573,549,20,24],
+        "updated": [506,489,31,19]
+      },
+      {
+        "seed": 608,
+        "baseline": [614,525,24,25],
+        "updated": [549,456,23,23]
+      }
+    ]
+  },
+  "replication": {
+    "seeds": [701,702,703,704,705,706,707,708],
+    "baseline": {
+      "matches": 3040,
+      "homeGoals": 4974,
+      "awayGoals": 4303,
+      "ft00": 148,
+      "ft22": 157,
+      "nilPct": 4.86842,
+      "twoPct": 5.16447,
+      "homeGoalEdge": 0.22072
+    },
+    "updated": {
+      "matches": 3040,
+      "homeGoals": 4484,
+      "awayGoals": 3756,
+      "ft00": 222,
+      "ft22": 199,
+      "nilPct": 7.30263,
+      "twoPct": 6.54605,
+      "homeGoalEdge": 0.23947
+    },
+    "pairedChange": {
+      "nilPct": {
+        "mean": 2.43421,
+        "min": -0.52631,
+        "max": 4.73684,
+        "meanCI95": [1.04402,3.8244],
+        "negative": 1,
+        "positive": 7
+      },
+      "twoPct": {
+        "mean": 1.38158,
+        "min": 0,
+        "max": 2.63158,
+        "meanCI95": [0.68835,2.07481],
+        "negative": 0,
+        "positive": 7
+      },
+      "homeGoalEdge": {
+        "mean": 0.01875,
+        "min": -0.11316,
+        "max": 0.26053,
+        "meanCI95": [-0.08582,0.12332],
+        "negative": 4,
+        "positive": 4
+      }
+    },
+    "checks": {
+      "nilCloserToReal": true,
+      "twoCloserToReal": true,
+      "homeGoalEdgePositive": true,
+      "homeGoalEdgeChangeWithin005": true
+    },
+    "perSeed": [
+      {
+        "seed": 701,
+        "baseline": [570,545,20,16],
+        "updated": [562,438,23,22]
+      },
+      {
+        "seed": 702,
+        "baseline": [657,561,16,22],
+        "updated": [532,447,25,26]
+      },
+      {
+        "seed": 703,
+        "baseline": [647,546,15,23],
+        "updated": [561,503,24,27]
+      },
+      {
+        "seed": 704,
+        "baseline": [602,514,22,21],
+        "updated": [580,484,20,26]
+      },
+      {
+        "seed": 705,
+        "baseline": [653,557,15,24],
+        "updated": [562,489,29,24]
+      },
+      {
+        "seed": 706,
+        "baseline": [599,543,20,14],
+        "updated": [582,475,33,24]
+      },
+      {
+        "seed": 707,
+        "baseline": [610,523,21,18],
+        "updated": [537,440,39,22]
+      },
+      {
+        "seed": 708,
+        "baseline": [636,514,19,19],
+        "updated": [568,480,29,28]
+      }
+    ]
+  },
+  "combined": {
+    "seeds": [601,602,603,604,605,606,607,608,701,702,703,704,705,706,707,708],
+    "baseline": {
+      "matches": 6080,
+      "homeGoals": 9961,
+      "awayGoals": 8619,
+      "ft00": 296,
+      "ft22": 356,
+      "nilPct": 4.86842,
+      "twoPct": 5.85526,
+      "homeGoalEdge": 0.22072
+    },
+    "updated": {
+      "matches": 6080,
+      "homeGoals": 8856,
+      "awayGoals": 7671,
+      "ft00": 421,
+      "ft22": 394,
+      "nilPct": 6.92434,
+      "twoPct": 6.48026,
+      "homeGoalEdge": 0.1949
+    },
+    "pairedChange": {
+      "nilPct": {
+        "mean": 2.05592,
+        "min": -0.52631,
+        "max": 4.73684,
+        "meanCI95": [1.27229,2.83955],
+        "negative": 2,
+        "positive": 14
+      },
+      "twoPct": {
+        "mean": 0.625,
+        "min": -1.31579,
+        "max": 2.63158,
+        "meanCI95": [-0.01633,1.26632],
+        "negative": 5,
+        "positive": 10
+      },
+      "homeGoalEdge": {
+        "mean": -0.02582,
+        "min": -0.16315,
+        "max": 0.26053,
+        "meanCI95": [-0.08394,0.03229],
+        "negative": 10,
+        "positive": 6
+      }
+    },
+    "checks": {
+      "nilCloserToReal": true,
+      "twoCloserToReal": true,
+      "homeGoalEdgePositive": true,
+      "homeGoalEdgeChangeWithin005": true
+    }
+  }
+}

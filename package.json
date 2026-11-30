@@ -1,0 +1,9 @@
+{
+  "name": "touchline-serie-a",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {"test":"node --test Tests/*.test.mjs","bundle:rosters":"esbuild Tools/rosters.mjs --bundle --format=iife --platform=browser --target=safari17 --global-name=RosterReader --minify --legal-comments=inline --outfile=Touchline/Resources/roster-reader.js"},
+  "dependencies":{"hyparquet":"1.33.2","fzstd":"0.1.1"},
+  "devDependencies":{"esbuild":"0.25.12"}
+}

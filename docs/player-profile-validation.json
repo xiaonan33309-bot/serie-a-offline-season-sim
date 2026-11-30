@@ -1,0 +1,495 @@
+{
+  "source": "https://raw.githubusercontent.com/matteovezzoli/serie-a-observatory/285b08bbf28fdac7d55ef3851eec9d9b8a9f19e1/data/processed/players.csv",
+  "datesSource": "https://raw.githubusercontent.com/matteovezzoli/serie-a-observatory/285b08bbf28fdac7d55ef3851eec9d9b8a9f19e1/data/processed/matches.csv",
+  "fieldDefinitions": "https://raw.githubusercontent.com/matteovezzoli/serie-a-observatory/285b08bbf28fdac7d55ef3851eec9d9b8a9f19e1/src/glossary.py",
+  "sourceSha256": {
+    "players": "9b60f7ef02fe2829f585e18f17295ccdf1eaf590e27eb5b480e75fc67d77e243",
+    "matches": "2973be0ae5afb80bd7023a50905d62ff60c00cb45f6caa72b468bebf353fec3f"
+  },
+  "credit": "Lega Serie A Match Reports. Statistical extraction by Matteo Vezzoli, Serie A Observatory.",
+  "season": "2026/27 rounds 1-12. Fixed-roster scenario for research, not historical predictions for earlier matches.",
+  "method": "Club + unique name match (full, surname suffix or first initial + surname), shirt number and keeper role must agree. Ambiguous players and appearances without minutes excluded. Source counts include stoppage time. Latest five team fixtures by date: workload is actual minutes, skill uses 0.84^i weights. Season stats use observed appearances only. Source lacks attempts at passing, fouls committed, tackles, player ratings and availability. Fouls suffered are not fouls committed; recoveries are not tackles. These unavailable fields are omitted.",
+  "matchCount": 120,
+  "sourceAppearances": 3810,
+  "matchedAppearances": 3676,
+  "excludedAppearances": {
+    "unmatchedNameOrNumber": 123,
+    "missingMinutes": 11
+  },
+  "rosterPlayers": 613,
+  "overlayPlayers": 479,
+  "matchedPlayersByClub": {
+    "ATA": 24,
+    "BOL": 27,
+    "CAG": 26,
+    "COM": 24,
+    "FIO": 20,
+    "FRO": 23,
+    "GEN": 21,
+    "INT": 23,
+    "JUV": 23,
+    "LAZ": 21,
+    "LEC": 24,
+    "MIL": 23,
+    "MON": 26,
+    "NAP": 22,
+    "PAR": 27,
+    "ROM": 23,
+    "SAS": 28,
+    "TOR": 25,
+    "UDI": 26,
+    "VEN": 23
+  },
+  "overlaySha256": "48b478dc842593e9d77e2a12172ddefde1e0d08d1b5e8477387ca603b65d9ea4",
+  "evidence": [
+    {
+      "id": "Q21484126",
+      "name": "Lautaro Martínez",
+      "role": "FW",
+      "passingWithUnknownAttempts": 0.8,
+      "beforeRound12": {
+        "stats": {
+          "minutes": 381,
+          "goals": 4,
+          "assists": 0,
+          "shots": 25,
+          "onTarget": 6,
+          "completed": 100
+        },
+        "profile": {
+          "attributes": {
+            "passing": null,
+            "finishing": 13,
+            "ballWinning": null,
+            "goalkeeping": null
+          },
+          "dynamic": {
+            "form": null,
+            "workload": null,
+            "availability": "unknown"
+          },
+          "style": {
+            "shooting": 5.905511811023622,
+            "discipline": null
+          },
+          "personality": {
+            "shotSelection": null,
+            "challenges": null
+          }
+        }
+      },
+      "afterRound12": {
+        "stats": {
+          "minutes": 400,
+          "goals": 4,
+          "assists": 0,
+          "shots": 25,
+          "onTarget": 6,
+          "completed": 107
+        },
+        "profile": {
+          "attributes": {
+            "passing": null,
+            "finishing": 13,
+            "ballWinning": null,
+            "goalkeeping": null
+          },
+          "dynamic": {
+            "form": null,
+            "workload": 19,
+            "availability": "unknown"
+          },
+          "style": {
+            "shooting": 5.625,
+            "discipline": null
+          },
+          "personality": {
+            "shotSelection": null,
+            "challenges": null
+          }
+        }
+      }
+    },
+    {
+      "id": "Q119237165",
+      "name": "Francesco Pio Esposito",
+      "role": "FW",
+      "passingWithUnknownAttempts": 0.8,
+      "beforeRound12": {
+        "stats": {
+          "minutes": 618,
+          "goals": 3,
+          "assists": 1,
+          "shots": 17,
+          "onTarget": 9,
+          "completed": 109
+        },
+        "profile": {
+          "attributes": {
+            "passing": null,
+            "finishing": 13,
+            "ballWinning": null,
+            "goalkeeping": null
+          },
+          "dynamic": {
+            "form": null,
+            "workload": 243,
+            "availability": "unknown"
+          },
+          "style": {
+            "shooting": 2.4757281553398056,
+            "discipline": null
+          },
+          "personality": {
+            "shotSelection": "balanced",
+            "challenges": null
+          }
+        }
+      },
+      "afterRound12": {
+        "stats": {
+          "minutes": 697,
+          "goals": 6,
+          "assists": 1,
+          "shots": 22,
+          "onTarget": 13,
+          "completed": 119
+        },
+        "profile": {
+          "attributes": {
+            "passing": null,
+            "finishing": 20,
+            "ballWinning": null,
+            "goalkeeping": null
+          },
+          "dynamic": {
+            "form": null,
+            "workload": 261,
+            "availability": "unknown"
+          },
+          "style": {
+            "shooting": 2.840746054519369,
+            "discipline": null
+          },
+          "personality": {
+            "shotSelection": "balanced",
+            "challenges": null
+          }
+        }
+      }
+    }
+  ],
+  "round12CrossCheck": "https://www.inter.it/it/match_center/5381/atalanta-inter",
+  "scenario": {
+    "type": "Matched seed pairs, same centre-forward slot; hypothetical Inter v Genoa. All matched players are considered available for this research fixture. Round 12 snapshots are frozen. Substitute at half time unless the starter has already been dismissed. Small integration probe; observed game totals have large sampling uncertainty.",
+    "modelSha256": "dc7ec85959952abc91958d9bffec55a2a8e8c72b1e773b5c23b06a115f93a869",
+    "seeds": [
+      2802064361,
+      2802082495,
+      2802083959,
+      2802092041,
+      2802109369,
+      2802118795
+    ],
+    "trials": [
+      {
+        "seed": 2802064361,
+        "first": "Q21484126",
+        "second": "Q119237165",
+        "halfTimeChange": true,
+        "players": [
+          {
+            "id": "Q21484126",
+            "shootMultiplier": 1.123076923076923,
+            "seconds": 2942,
+            "shots": 5,
+            "goals": 2
+          },
+          {
+            "id": "Q119237165",
+            "shootMultiplier": 1.0424903837552555,
+            "seconds": 2862,
+            "shots": 2,
+            "goals": 0
+          }
+        ]
+      },
+      {
+        "seed": 2802064361,
+        "first": "Q119237165",
+        "second": "Q21484126",
+        "halfTimeChange": true,
+        "players": [
+          {
+            "id": "Q21484126",
+            "shootMultiplier": 1.123076923076923,
+            "seconds": 2862,
+            "shots": 2,
+            "goals": 0
+          },
+          {
+            "id": "Q119237165",
+            "shootMultiplier": 1.0424903837552555,
+            "seconds": 2942,
+            "shots": 5,
+            "goals": 2
+          }
+        ]
+      },
+      {
+        "seed": 2802082495,
+        "first": "Q21484126",
+        "second": "Q119237165",
+        "halfTimeChange": true,
+        "players": [
+          {
+            "id": "Q21484126",
+            "shootMultiplier": 1.123076923076923,
+            "seconds": 2945,
+            "shots": 3,
+            "goals": 1
+          },
+          {
+            "id": "Q119237165",
+            "shootMultiplier": 1.0424903837552555,
+            "seconds": 2993,
+            "shots": 2,
+            "goals": 1
+          }
+        ]
+      },
+      {
+        "seed": 2802082495,
+        "first": "Q119237165",
+        "second": "Q21484126",
+        "halfTimeChange": true,
+        "players": [
+          {
+            "id": "Q21484126",
+            "shootMultiplier": 1.123076923076923,
+            "seconds": 3063,
+            "shots": 6,
+            "goals": 2
+          },
+          {
+            "id": "Q119237165",
+            "shootMultiplier": 1.0424903837552555,
+            "seconds": 2836,
+            "shots": 2,
+            "goals": 1
+          }
+        ]
+      },
+      {
+        "seed": 2802083959,
+        "first": "Q21484126",
+        "second": "Q119237165",
+        "halfTimeChange": true,
+        "players": [
+          {
+            "id": "Q21484126",
+            "shootMultiplier": 1.123076923076923,
+            "seconds": 2932,
+            "shots": 2,
+            "goals": 2
+          },
+          {
+            "id": "Q119237165",
+            "shootMultiplier": 1.0424903837552555,
+            "seconds": 2879,
+            "shots": 0,
+            "goals": 0
+          }
+        ]
+      },
+      {
+        "seed": 2802083959,
+        "first": "Q119237165",
+        "second": "Q21484126",
+        "halfTimeChange": true,
+        "players": [
+          {
+            "id": "Q21484126",
+            "shootMultiplier": 1.123076923076923,
+            "seconds": 2879,
+            "shots": 0,
+            "goals": 0
+          },
+          {
+            "id": "Q119237165",
+            "shootMultiplier": 1.0424903837552555,
+            "seconds": 2932,
+            "shots": 2,
+            "goals": 2
+          }
+        ]
+      },
+      {
+        "seed": 2802092041,
+        "first": "Q21484126",
+        "second": "Q119237165",
+        "halfTimeChange": true,
+        "players": [
+          {
+            "id": "Q21484126",
+            "shootMultiplier": 1.123076923076923,
+            "seconds": 2919,
+            "shots": 2,
+            "goals": 0
+          },
+          {
+            "id": "Q119237165",
+            "shootMultiplier": 1.0424903837552555,
+            "seconds": 2850,
+            "shots": 0,
+            "goals": 0
+          }
+        ]
+      },
+      {
+        "seed": 2802092041,
+        "first": "Q119237165",
+        "second": "Q21484126",
+        "halfTimeChange": true,
+        "players": [
+          {
+            "id": "Q21484126",
+            "shootMultiplier": 1.123076923076923,
+            "seconds": 2914,
+            "shots": 4,
+            "goals": 1
+          },
+          {
+            "id": "Q119237165",
+            "shootMultiplier": 1.0424903837552555,
+            "seconds": 2959,
+            "shots": 4,
+            "goals": 3
+          }
+        ]
+      },
+      {
+        "seed": 2802109369,
+        "first": "Q21484126",
+        "second": "Q119237165",
+        "halfTimeChange": true,
+        "players": [
+          {
+            "id": "Q21484126",
+            "shootMultiplier": 1.123076923076923,
+            "seconds": 2979,
+            "shots": 3,
+            "goals": 2
+          },
+          {
+            "id": "Q119237165",
+            "shootMultiplier": 1.0424903837552555,
+            "seconds": 2840,
+            "shots": 5,
+            "goals": 0
+          }
+        ]
+      },
+      {
+        "seed": 2802109369,
+        "first": "Q119237165",
+        "second": "Q21484126",
+        "halfTimeChange": true,
+        "players": [
+          {
+            "id": "Q21484126",
+            "shootMultiplier": 1.123076923076923,
+            "seconds": 2929,
+            "shots": 4,
+            "goals": 0
+          },
+          {
+            "id": "Q119237165",
+            "shootMultiplier": 1.0424903837552555,
+            "seconds": 2979,
+            "shots": 3,
+            "goals": 2
+          }
+        ]
+      },
+      {
+        "seed": 2802118795,
+        "first": "Q21484126",
+        "second": "Q119237165",
+        "halfTimeChange": true,
+        "players": [
+          {
+            "id": "Q21484126",
+            "shootMultiplier": 1.123076923076923,
+            "seconds": 2859,
+            "shots": 4,
+            "goals": 1
+          },
+          {
+            "id": "Q119237165",
+            "shootMultiplier": 1.0424903837552555,
+            "seconds": 2978,
+            "shots": 2,
+            "goals": 2
+          }
+        ]
+      },
+      {
+        "seed": 2802118795,
+        "first": "Q119237165",
+        "second": "Q21484126",
+        "halfTimeChange": true,
+        "players": [
+          {
+            "id": "Q21484126",
+            "shootMultiplier": 1.123076923076923,
+            "seconds": 3010,
+            "shots": 6,
+            "goals": 3
+          },
+          {
+            "id": "Q119237165",
+            "shootMultiplier": 1.0424903837552555,
+            "seconds": 2979,
+            "shots": 1,
+            "goals": 0
+          }
+        ]
+      }
+    ]
+  },
+  "archivedDiscipline": {
+    "season": "2017/18 Serie A, regulation time in full starts with no substitution or dismissal. Count Wyscout Foul events inside the two 45-minute halves. This measures observable foul incidence. Historical stats never enter the current-season overlay.",
+    "source": "https://figshare.com/articles/dataset/Events/7770599",
+    "matches": "https://figshare.com/articles/dataset/Matches/7770422",
+    "players": "https://figshare.com/articles/dataset/Players/7765196",
+    "examples": [
+      {
+        "id": "21234",
+        "en": "A. Belotti",
+        "role": "FW",
+        "sourceRole": "Forward",
+        "fullStarts": 28,
+        "stats": {
+          "minutes": 2520,
+          "fouls": 51
+        },
+        "disciplinePer90": 1.8214285714285714,
+        "challengeMultiplier": 1.208133971291866
+      },
+      {
+        "id": "206314",
+        "en": "M. Icardi",
+        "role": "FW",
+        "sourceRole": "Forward",
+        "fullStarts": 22,
+        "stats": {
+          "minutes": 1980,
+          "fouls": 12
+        },
+        "disciplinePer90": 0.5454545454545454,
+        "challengeMultiplier": 0.7954545454545455
+      }
+    ]
+  }
+}

@@ -1,0 +1,882 @@
+/* TOUCHLINE · All simulation distances are metres and all times are seconds. */
+(function (g) {
+'use strict';
+let model;
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const formations={
+ '4-3-3':[['DF',4,.26],['MF',3,.50],['FW',3,.73]],
+ '4-4-2':[['DF',4,.26],['MF',4,.50],['FW',2,.74]],
+ '3-5-2':[['DF',3,.25],['MF',5,.50],['FW',2,.74]],
+ '4-2-3-1':[['DF',4,.25],['MF',2,.42],['MF',3,.62],['FW',1,.77]],
+ '3-4-3':[['DF',3,.25],['MF',4,.49],['FW',3,.74]],
+ '5-3-2':[['DF',5,.26],['MF',3,.50],['FW',2,.72]]
+};
+function makeSlots(shape){
+  const a=[{role:'GK',x:5,y:34}];for(const [role,n,x] of formations[shape]||formations['4-3-3'])
+    for(let i=0;i<n;i++)a.push({role,x:x*105,y:(i+1)*68/(n+1)});
+  return a;
+}
+const formationSlots=Object.fromEntries(Object.keys(formations).map(shape=>[shape,makeSlots(shape)]));
+const slots=shape=>formationSlots[shape]||formationSlots['4-3-3'];
+// Minimum-cost assignment among the ten outfield slots. A dismissal remains a vacant slot.
+function reshape(oldShape,newShape,ids,players){
+  if(!Object.hasOwn(formations,oldShape)||!Object.hasOwn(formations,newShape)||ids.length!==11)throw Error('formation');
+  if(oldShape===newShape)return ids.slice();
+  const previous=slots(oldShape),desired=slots(newShape),roles=new Map(players.map(p=>[p.id,p.role]));
+  const assignmentCost=previous.slice(1).map((from,i)=>{
+    const role=roles.get(ids[i+1])||from.role;
+    return desired.slice(1).map(to=>Math.hypot(from.x-to.x,from.y-to.y)+(role===to.role?0:48));
+  });
+  const options=1024,costs=new Float64Array(options).fill(Infinity),parents=new Int8Array(options);
+  costs[0]=0;
+  for(let mask=0;mask<options-1;mask++){
+    let to=1;
+    for(let bits=mask;bits;bits&=bits-1)to++;
+    for(let i=0;i<10;i++){
+      if(mask&(1<<i))continue;
+      const cost=costs[mask]+assignmentCost[i][to-1];
+      const next=mask|(1<<i);
+      if(cost<costs[next]){costs[next]=cost;parents[next]=i}
+    }
+  }
+  const result=[ids[0]];let mask=options-1;
+  for(let to=10;to>0;to--){const i=parents[mask];result[to]=ids[i+1];mask^=1<<i}
+  return result;
+}
+function windowReason(f,now,used){
+  if(used)return 'used';if(f.status!=='scheduled')return 'closed';
+  if(!Number.isFinite(f.kickoff))return 'unconfirmed';
+  if(now>=f.kickoff)return 'closed';return now<f.kickoff-86400?'early':'open';
+}
+function measured(s){
+  const m=Math.max(0,s.minutes||0), weight=m/(m+520);
+  const shrunk=(count,prior)=>((count??(prior*m/90))*90+prior*480)/(m+480);
+  const pass=observedRate(s.completed,s.passes)?clamp((s.completed+48)/(s.passes+60),.5,.96):.8;
+  const finish=observedRate(s.goals,s.shots)?clamp((s.goals+2)/(s.shots+20),.04,.32):.1;
+  const rating=clamp(.5+weight*((s.rating||6.7)-6.7)*.18+Math.min(.1,m/15000),.25,.9);
+  const keeper=Number.isFinite(s.saves)&&s.saves>=0&&Number.isFinite(s.conceded)&&s.conceded>=0?
+    clamp((s.saves+21)/(s.saves+s.conceded+30),.5,.89):.7;
+  return {pass,finish,work:clamp(.48+.09*shrunk(s.tackles,1.6)+.11*rating,.4,.9),rating,keeper};
+}
+function observedRate(count,total){
+  return Number.isFinite(count)&&count>=0&&Number.isFinite(total)&&total>0&&count<=total;
+}
+function ability(p){
+  const year=measured(p.stats||{}),recent=measured(p.recent||{});
+  const weight=.38*(p.recent?.minutes||0)/((p.recent?.minutes||0)+120);
+  for(const k of Object.keys(year))year[k]=year[k]*(1-weight)+recent[k]*weight;
+  return year;
+}
+// Match behaviour is estimated from this player's own recorded actions. Country and
+// biographical descriptions are display fields and never enter the simulation.
+function per90(count,minutes){
+  return Number.isFinite(count)&&count>=0&&Number.isFinite(minutes)&&minutes>0?90*count/minutes:null;
+}
+function matchStyle(p){
+  const s=p.stats||{},minutes=s.minutes||0,weight=minutes/(minutes+900);
+  const typicalShots={GK:.03,DF:.6,MF:1.2,FW:2.5}[p.role]??1.2;
+  // Compare with positional baselines so forwards do not get their role bonus twice.
+  const response=(count,baseline)=>{
+    const rate=per90(count,minutes);
+    return rate===null?1:1+weight*clamp((rate-baseline)/(1+baseline),-.40,.40);
+  };
+  return {shoot:response(s.shots,typicalShots),challenge:response(s.fouls,1.2)};
+}
+const traitFields={
+  shotVolume:'shots',passInvolvement:'completed',dribbleFrequency:'dribbleAttempts',
+  longDistribution:'longPasses',crossing:'crosses',chanceCreation:'keyPasses',interceptionFrequency:'interceptions'
+};
+// Compare the same action per 90 within a position. Sparse events and short careers
+// need more evidence before modifying a decision. Unknown counts do not enter the model.
+function traitCount(stats,field){
+  const count=stats[field];
+  if(!Number.isInteger(count)||count<0)return null;
+  if(['completed','longPasses','crosses','keyPasses'].includes(field)&&
+     Number.isFinite(stats.passes)&&count>stats.passes)return null;
+  return count;
+}
+function playingTraits(role,stats,local){
+  const reference=model?.traitPriors?.[role],minutes=stats?.minutes;
+  if(!reference||!Number.isFinite(minutes)||minutes<450)return [];
+  const traits=[];
+  for(const [kind,field] of Object.entries(traitFields)){
+    const count=traitCount(stats,field),current=local?.[kind];
+    const sameSource=Number.isFinite(current)&&current>0;
+    // Historical key-pass and interception tags use different event definitions.
+    if(!sameSource&&(kind==='chanceCreation'||kind==='interceptionFrequency'))continue;
+    const baseline=sameSource?current:reference[kind];
+    if(count===null||!(baseline>0))continue;
+    if(role==='GK'&&kind!=='longDistribution'&&kind!=='passInvolvement')continue;
+    const rate=90*count/minutes;
+    const observedAndExpected=count+minutes*baseline/90;
+    const strength=(rate-baseline)/(rate+baseline)*minutes/(minutes+450)*observedAndExpected/(observedAndExpected+6);
+    const direction=strength>=.12?'high':strength<=-.12?'low':'typical';
+    traits.push({kind,rate,baseline,minutes:Math.round(minutes),direction,strength,
+      referenceSource:sameSource?'league':'historical'});
+  }
+  return traits.sort((a,b)=>Math.abs(b.strength)-Math.abs(a.strength));
+}
+// Build comparable rates from the most recent registered league rosters available on
+// this device. A zero is observed only when the provider has explicitly returned it.
+function applyTraitReferences(roster,pool=roster){
+  const roles=new Map();
+  const unique=new Map(pool.filter(p=>p.providerID!=null&&p.statsCovered).map(p=>[p.providerID,p]));
+  for(const p of unique.values()){
+    const minutes=p.stats?.minutes;
+    if(!Number.isFinite(minutes)||minutes<450||!p.club||!model?.traitPriors?.[p.role])continue;
+    if(!roles.has(p.role))roles.set(p.role,{minutes:0,fields:{}});
+    const group=roles.get(p.role);group.minutes+=minutes;
+    for(const [kind,field] of Object.entries(traitFields)){
+      const count=traitCount(p.stats,field);
+      if(count===null)continue;
+      const record=group.fields[kind]??={minutes:0,count:0,players:0,clubs:new Set()};
+      record.minutes+=minutes;record.count+=count;record.players++;record.clubs.add(p.club);
+    }
+  }
+  const rates={};
+  for(const [role,group] of roles){
+    for(const [kind,record] of Object.entries(group.fields)){
+      if(record.count===0||record.minutes<group.minutes*.70||record.clubs.size<10||
+         record.players<(role==='GK'?10:20)||record.minutes<(role==='GK'?9000:12000))continue;
+      (rates[role]??={})[kind]=90*record.count/record.minutes;
+    }
+  }
+  return roster.map(p=>{
+    const result={...p,traitReference:p.providerID!=null&&p.statsCovered?rates[p.role]??null:null};
+    result.profile=playerProfile(result);
+    return result;
+  });
+}
+function playerProfile(p){
+  const s=p.stats||{},r=p.recent||{},skill=ability(p);
+  const valid=n=>Number.isFinite(n)&&n>=0;
+  const supported=(count,total)=>valid(count)&&Number.isFinite(total)&&total>0;
+  const score=value=>Math.round(clamp(value,0,1)*100);
+  const style=matchStyle(p);
+  const tendency=(count,rate,high,low)=>s.minutes>=450&&valid(count)?
+    (rate>1.06?high:rate<.94?low:'balanced'):null;
+  return {
+    traits:playingTraits(p.role,s,p.traitReference).map(({strength,...observed})=>observed),
+    attributes:{
+      passing:observedRate(s.completed,s.passes)?score(skill.pass):null,
+      finishing:observedRate(s.goals,s.shots)?score(skill.finish):null,
+      ballWinning:supported(s.tackles,s.minutes)?score(skill.work):null,
+      goalkeeping:p.role==='GK'&&valid(s.conceded)&&valid(s.saves)&&s.saves+s.conceded>0?score(skill.keeper):null
+    },
+    dynamic:{form:r.minutes>0&&valid(r.rating)&&r.rating<=10?r.rating:null,
+      workload:valid(r.workloadMinutes)?r.workloadMinutes:null,availability:p.availability||'unknown'},
+    style:{shooting:per90(s.shots,s.minutes),discipline:per90(s.fouls,s.minutes)},
+    personality:{shotSelection:tendency(s.shots,style.shoot,'proactive','selective'),
+      challenges:tendency(s.fouls,style.challenge,'frequent','restrained')}
+  };
+}
+const leagueDay=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'});
+function dateInLeague(seconds){
+  if(!Number.isFinite(seconds))return null;
+  const date=new Date(seconds*1000);
+  if(!Number.isFinite(date.getTime()))return null;
+  const parts=leagueDay.formatToParts(date);
+  return ['year','month','day'].map(key=>parts.find(p=>p.type===key).value).join('-');
+}
+function ageOn(birth,date){
+  if(!date||typeof birth!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(birth)||birth>date)return null;
+  const parsed=new Date(birth+'T00:00:00Z');
+  if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==birth)return null;
+  const age=Number(date.slice(0,4))-Number(birth.slice(0,4))-Number(date.slice(5)<birth.slice(5));
+  return age<=110?age:null;
+}
+// Research guides the direction of these bounded game parameters. The input is observed
+// match exposure, not medical testing. Freeze it before the first simulated kick.
+function fitnessProfile(p,kickoff,observedAt=kickoff,date=dateInLeague(kickoff)){
+  const ageYears=ageOn(p.birthDate,date),appearances=new Map();
+  const validClock=Number.isFinite(kickoff)&&Number.isFinite(observedAt);
+  for(const a of Array.isArray(p.recentAppearances)?p.recentAppearances:[]){
+    if(!validClock||!Number.isFinite(a?.kickoff)||a.kickoff<=0||a.kickoff>=Math.min(observedAt,kickoff)
+      ||!Number.isFinite(a.minutes)||a.minutes<0||a.minutes>150)continue;
+    appearances.set(a.kickoff,Math.max(appearances.get(a.kickoff)??0,a.minutes));
+  }
+  let minutes7d=0,hoursSinceKickoff=null,load=0,observedGames=0;
+  for(const [at,minutes] of appearances){
+    const hours=(kickoff-at)/3600;
+    if(!(hours>=0&&hours<=14*24))continue;
+    observedGames++;
+    if(hours<=7*24)minutes7d+=minutes;
+    if(minutes===0)continue;
+    hoursSinceKickoff=Math.min(hoursSinceKickoff??Infinity,hours);
+    load+=minutes/90*2**(-hours/36);
+  }
+  const observed=validClock&&(observedGames>0||
+    (Array.isArray(p.recentAppearances)&&p.recentAppearances.length===0&&p.recentAppearanceFixtures===0));
+  // A bench zero describes that fixture only. Missing minutes elsewhere can hide a full appearance.
+  const known=observed&&(hoursSinceKickoff!==null||!(p.recentAppearanceFixtures>observedGames));
+  const startLoad=known?clamp(load*(p.role==='GK' ? .09 : .24),0,.28):0;
+  return {ageYears,minutes7d:observed?minutes7d:null,hoursSinceKickoff,observedGames,
+    estimatedReadiness:known?Math.round(100*(1-startLoad)):null,startLoad};
+}
+function fitnessLoss(p){return p.fitness.startLoad+p.fitness.sustained+p.fitness.burst}
+function matchFitness(p){return p.fitness?Math.round(100*clamp(1-fitnessLoss(p),0,1)):null}
+function movementFactor(p,legacyDuration,legacyFloor,sensitivity){
+  return p.fitness?1-sensitivity*fitnessLoss(p):clamp(1-p.played/legacyDuration,legacyFloor,1);
+}
+// Charge elapsed *committed* movement exactly once. The motion markers already carry
+// actual velocity, including the keeper marker when an outfield player takes over.
+function recordExertion(s,dt){
+  const smoothing=dt/(110+dt),waiting=s.referee?.waiting;
+  for(const marker of s.motion.to){
+    const p=s.teams[marker.side].squad[marker.id],f=p.fitness;
+    if(!f)continue;
+    const squaredSpeed=marker.vx*marker.vx+marker.vy*marker.vy;
+    const high=waiting?0:clamp(((squaredSpeed||0)-20.25)/28.75,0,1)*f.ageResponse;
+    if(!waiting)f.sustained=Math.min(.53,f.sustained+dt/5400*((marker.keeper ? .075 : .27)+.24*high));
+    f.burst+=smoothing*(.11*high-f.burst);
+  }
+}
+const selectable=p=>p.en&&Number.isInteger(p.number)&&p.number>0&&p.number<=99&&!['out','suspended'].includes(p.availability);
+function preferredPositions(shape){
+  const positions=[['GK']];
+  for(const [role,n,x] of formations[shape]||formations['4-3-3']){
+    for(let i=0;i<n;i++){
+      const wide=i===0||i===n-1,left=i===0;
+      if(role==='DF')positions.push(n>=4&&wide?[left?'LB':'RB','FB']:['CB']);
+      else if(role==='FW')positions.push(n===3&&wide?[left?'LW':'RW','W']:['CF','SS']);
+      else if(x<.45)positions.push(['DM','CM']);
+      else if((n>=4||x>.60)&&wide)positions.push([left?'LM':'RM',left?'LW':'RW','WM','W']);
+      else positions.push(x>.60?['AM','SS']:['CM','DM','AM']);
+    }
+  }
+  return positions;
+}
+const formationPositions=Object.fromEntries(Object.keys(formations).map(s=>[s,preferredPositions(s)]));
+function lineup(players,shape,draft){
+  const available=players.filter(selectable),ratings=new Map(available.map(p=>[p.id,ability(p).rating]));
+  available.sort((a,b)=>ratings.get(b.id)-ratings.get(a.id)||(b.stats?.minutes||0)-(a.stats?.minutes||0)||a.number-b.number);
+  const picks=[],seen=new Set(),usedNumbers=new Set();
+  const preferences=formationPositions[shape]||formationPositions['4-3-3'];
+  const positions=new Map();
+  if(model?.traitPriors)for(const p of available){
+    const codes=p.providerPosition?.slot?[p.providerPosition.slot]:(p.positionEvidence||[]).map(x=>x.slot).filter(Boolean);
+    if(codes.length)positions.set(p.id,codes);
+  }
+  for(const [i,slot] of slots(shape).entries()){
+    const ok=p=>p&&!seen.has(p.id)&&!usedNumbers.has(p.number)&&(slot.role==='GK'?p.role==='GK':p.role!=='GK');
+    const wants=available.find(p=>p.id===draft?.[i]&&ok(p));
+    let pick=wants;
+    if(!pick&&positions.size){
+      let best=-Infinity;
+      for(const p of available){
+        if(p.role!==slot.role||!ok(p))continue;
+        const codes=positions.get(p.id),fits=codes?.some(code=>preferences[i].includes(code));
+        const score=ratings.get(p.id)+(fits ? .045 : codes ? -.012 : 0);
+        if(score>best){best=score;pick=p}
+      }
+    }
+    pick??=available.find(p=>ok(p)&&p.role===slot.role)||available.find(ok);
+    if(pick){picks.push(pick.id);seen.add(pick.id);usedNumbers.add(pick.number)}else picks.push(null);
+  }
+  return picks;
+}
+function random(s){let r=s.rng>>>0;r^=r<<13;r^=r>>>17;r^=r<<5;s.rng=r>>>0;return s.rng/4294967296}
+function weighted(s,items,weight){
+  let weights=items.map(x=>Math.max(.0001,weight(x))),n=random(s)*weights.reduce((a,b)=>a+b,0);
+  for(let i=0;i<items.length;i++){n-=weights[i];if(n<=0)return items[i]}return items.at(-1);
+}
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const pos=(x,y)=>({x:clamp(x,.7,104.3),y:clamp(y,.8,67.2)});
+const flip=(p,side)=>side?{x:105-p.x,y:68-p.y}:p;
+function xT(p,side,fit=model){p=flip(p,side);return fit.xt[clamp(Math.floor(p.y/68*8),0,7)*12+clamp(Math.floor(p.x/105*12),0,11)]}
+function xG(p,side,header,fit=model){
+  p=flip(p,side);const dx=Math.max(.15,105-p.x),dy=Math.abs(p.y-34),f=[1,Math.hypot(dx,dy)/15,Math.atan2(7.32*dx,dx*dx+dy*dy-3.66**2),header?1:0];
+  return 1/(1+Math.exp(-fit.xg.reduce((sum,c,i)=>sum+c*f[i],0)));
+}
+// Spearman / Friends of Tracking arrival model, evaluated at the receiver and along the passing lane.
+function arrival(p,target,travel,vmax=6.2){
+  const reaction=.7;const t=reaction+Math.hypot(target.x-p.x-(p.vx||0)*reaction,target.y-p.y-(p.vy||0)*reaction)/vmax;
+  return 1/(1+Math.exp(clamp(-Math.PI/(Math.sqrt(3)*.45)*(travel-t),-40,40)));
+}
+function threatOnPass(from,to,opponents){
+  if(!opponents.length)return 0;
+  const flight=dist(from,to)/15+.24,mx=(from.x+to.x)/2,my=(from.y+to.y)/2;
+  let margin=-Infinity;
+  for(const d of opponents){
+    const reaction=d.laneDelay??.7,speed=d.speed||6.2;
+    const x=d.x+(d.vx||0)*reaction,y=d.y+(d.vy||0)*reaction;
+    margin=Math.max(margin,flight*.5-reaction-Math.hypot(mx-x,my-y)/speed,flight-reaction-Math.hypot(to.x-x,to.y-y)/speed);
+  }
+  return 1/(1+Math.exp(clamp(-Math.PI/(Math.sqrt(3)*.45)*margin,-40,40)));
+}
+// Express the halfway line, ball and second-last opponent in the attacking direction.
+// The receiver's position is tested at the kick, before moving toward the pass target.
+function offsideLine(ball,defenders,dir){
+  let last=-Infinity,second=-Infinity;
+  for(const p of defenders){
+    const x=dir?105-p.x:p.x;
+    if(x>=last){second=last;last=x}else if(x>second)second=x;
+  }
+  return Math.max(52.5,dir?105-ball.x:ball.x,second);
+}
+function nearest(players,to){
+  let best=players[0],distance=Infinity;
+  for(const p of players){
+    const dx=p.x-to.x,dy=p.y-to.y,d=dx*dx+dy*dy;
+    if(d<distance){best=p;distance=d}
+  }
+  return best;
+}
+// A turnover can happen along the flight. Prefer the earliest reachable sample.
+function interceptPass(from,to,defenders){
+  const dx=to.x-from.x,dy=to.y-from.y,flight=Math.hypot(dx,dy)/15;
+  for(const fraction of [.25,.5,.75,1]){
+    const seconds=flight*fraction,point={x:from.x+dx*fraction,y:from.y+dy*fraction};
+    let first,earliest=Infinity;
+    for(const p of defenders){
+      const reaction=p.laneDelay??.7,speed=p.speed||6.2;
+      const distance=Math.hypot(point.x-p.x-(p.vx||0)*reaction,point.y-p.y-(p.vy||0)*reaction);
+      const arrivalTime=reaction+distance/speed;
+      if(arrivalTime<=seconds && arrivalTime<earliest){first=p;earliest=arrivalTime}
+    }
+    if(first)return {player:first,point,travel:seconds};
+  }
+  return {player:nearest(defenders,to),point:to,travel:flight};
+}
+const blank=()=>({minutes:0,goals:0,assists:0,shots:0,onTarget:0,passes:0,completed:0,tackles:0,interceptions:0,fouls:0,yellow:0,red:0,saves:0,conceded:0,ownGoals:0});
+function makeSide(club,players,shape,draft,kit,benchDraft){
+  if(!formations[shape])throw Error('formation');
+  const ids=lineup(players,shape,draft);
+  if(ids.includes(null)||new Set(ids).size!==11)throw Error('coverage');
+  if(draft?.length&&ids.some((id,i)=>id!==draft[i]))throw Error('lineup');
+  const numbers=new Set(ids.map(id=>players.find(p=>p.id===id).number));
+  const candidates=players.filter(p=>selectable(p)&&!ids.includes(p.id));
+  const ordered=benchDraft ? benchDraft.map(id=>candidates.find(p=>p.id===id)) :candidates.sort((a,b)=>Number(b.role==='GK')-Number(a.role==='GK')||ability(b).rating-ability(a).rating);
+  const bench=[];
+  for(const p of ordered){if(p&&!numbers.has(p.number)&&bench.length<15){bench.push(p.id);numbers.add(p.number)}}
+  if(benchDraft&&bench.length!==benchDraft.length)throw Error('lineup');
+  const squad=Object.fromEntries(players.map(p=>[p.id,{...p,pregameStats:p.stats||{},skill:ability(p),played:0,stats:blank(),started:ids.includes(p.id),appeared:ids.includes(p.id),entered:ids.includes(p.id)?0:null,exited:null}]));
+  return {club:club.id,official:club.official,shape,kit,ids,bench,squad,used:[],subs:0,windows:0,autoStep:0};
+}
+function kitPair(h,a,match){
+  const rgb=c=>[0,2,4].map(i=>parseInt(c.slice(i,i+2),16));
+  const contrast=(x,y)=>Math.hypot(...rgb(x).map((v,i)=>v-rgb(y)[i]));
+  const home=match?.[0]||h.homeKit;
+  const alternatives=[a.homeKit,a.awayKit,'EFF2E8','252633'];
+  const away=match?.[1]||alternatives.find(c=>contrast(home,c)>125)||alternatives.sort((a,b)=>contrast(home,b)-contrast(home,a))[0];
+  return [home,away];
+}
+function anchors(s,side,ball,elapsed){
+  const team=s.teams[side],attack=s.side===side,mirror=(s.half===2?1:0)^side;
+  let line=Infinity;
+  if(attack && s.decisionVersion===3 && s.motion){
+    const opponent=s.teams[1-side];
+    line=offsideLine(ball,s.motion.to.filter(p=>p.side!==side&&opponent.ids.includes(p.id)),mirror);
+  }
+  const rel=flip(ball,mirror);return slots(team.shape).map((slot,i)=>{
+    const id=team.ids[i];if(!id)return null;
+    const wave=Math.sin(elapsed/12.5+i*1.9+side);
+    let x=slot.x+(rel.x-52.5)*(i===0?.07:.29)+(i===0?0:attack?8:-6);
+    let y=slot.y+(rel.y-34)*(i===0?.10:.22)+wave*(i===0?.4:2.6);
+    if(s.rulesVersion===2&&i!==0){
+      const width=(slot.y-34)/34,nearFlank=width*(rel.y-34)>0;
+      const urgency=s.half===2 && s.inHalf>1500 ? clamp(s.score[1-side]-s.score[side],-1,1):0;
+      if(attack){
+        // The ball-side fullback overlaps; the far fullback and central defenders cover behind.
+        if(slot.role==='DF'&&Math.abs(width)>.5)x+=nearFlank?7:-3;
+        if(slot.role==='MF'&&slot.x<50)x-=3;
+        y+=width*(slot.role==='FW'?6:3);
+        x+=urgency*(slot.role==='DF'?3:4);
+        // Hold an onside support position before release; the selected receiver may run beyond it.
+        if(id!==s.owner)x=Math.min(x,line-1.2+.7*wave);
+      }else{
+        y=34+(y-34)*.85+(rel.y-34)*.08;
+        if(slot.role==='FW'&&Math.abs(width)>.4)x-=6;
+        if(slot.role==='MF'&&Math.abs(slot.y-rel.y)<12)x+=(rel.x-x)*.14;
+      }
+    }
+    return {id,side,number:team.squad[id].number,keeper:i===0,...flip(pos(x,y),mirror)};
+  }).filter(Boolean);
+}
+function addEvent(s,kind,side,a=null,b=null){
+  s.events.push({id:s.events.length,kind,side,a,b,time:s.play,half:s.half,minute:s.half===1?Math.min(45,1+Math.floor(s.inHalf/60)):Math.min(90,46+Math.floor(s.inHalf/60)),added:Math.max(0,Math.floor((s.inHalf-2700)/60)+1)});
+  if(s.rulesVersion===2&&['half','full','abandoned'].includes(kind))s.events.at(-1).added=Math.max(0,Math.ceil((s.inHalf-2700)/60));
+}
+// Freeze the share of chances, not a scoreline. Venue changes where chances are
+// created. Shot conversion still uses location, player, opponent and goalkeeper.
+function venuePlan(teams,fit){
+  const p=fit.matchBalance;
+  if(!p)return null;
+  const [home,away]=teams.map(t=>fit.teamModel.teams[t.official]||[0,0]);
+  const matchup=(home[0]+away[1])-(away[0]+home[1]);
+  const edge=clamp(p.venueResponse*p.homeShotLogRatio+p.matchupResponse*matchup,-1.15,1.15);
+  const share=Math.tanh(edge/2);
+  return {shotRate:[1+share,1-share],lateRisk:p.lateRisk};
+}
+function freezeMatchContext(config,form){
+  const logRate=(side,field)=>{
+    const entry=form?.[side];
+    return Number.isInteger(entry?.games)&&entry.games>0&&Number.isFinite(entry[field])
+      ?clamp(entry[field],-.10,.10):0;
+  };
+  const shotRates=[0,1].map(side=>Math.exp(clamp(logRate(side,'attack')+logRate(1-side,'defence'),-.18,.18)));
+  return {version:1,shotRates,manpower:{...config.manpower},
+    shotDelivery:Object.fromEntries(Object.entries(config.shotDelivery).map(([zone,p])=>[zone,{
+      header:{...p.header},reception:{...p.reception}
+    }]))};
+}
+function shotOrigin(previous,side,shooter,half,time){
+  if(!previous||previous.side!==side||previous.half!==half||previous.time>time||time-previous.time>8)return 'loose';
+  if(previous.kind==='carry'&&previous.a===shooter)return 'carry';
+  if(previous.kind!=='pass'||previous.b!==shooter)return 'loose';
+  return previous.move==='cross'?'cross':previous.move==='long'?'long':'pass';
+}
+function manpowerRate(difference,params){
+  if(!difference)return 1;
+  const factor=difference>0?params.oneMore:params.oneFewer;
+  // Multiple dismissals are sparse in the reference season. Limit extrapolation.
+  return clamp(factor**Math.min(2,Math.abs(difference)),.68,1.48);
+}
+function make(input){
+  const {f,clubs,players,drafts,now,seed,kits}=input;
+  if(windowReason(f,now,false)!=='open')throw Error('window');
+  if(!input.verified||!players.every(list=>list.length>=11&&list.every(p=>p.availability!=='unknown'&&p.statsCovered===true)))throw Error('coverage');
+  const colors=kitPair(...clubs,kits);
+  const teams=clubs.map((c,i)=>makeSide(c,players[i],drafts?.[i]?.shape||'4-3-3',drafts?.[i]?.ids,colors[i],drafts?.[i]?.bench));
+  for(const team of teams)for(const p of Object.values(team.squad))p.stats.offsides=0;
+  const s={version:1,rulesVersion:2,referee:{lost:0,delay:0,waiting:false},model:model.version,coefficients:{xg:model.xg,xt:model.xt,teamModel:model.teamModel},fixture:f.id,realKickoff:f.kickoff,start:now,verifiedAt:input.verifiedAt??now,seed:(seed>>>0)||1,rng:(seed>>>0)||1,
+    decisionVersion:3,controlled:input.controlled??-1,kitConfirmed:!!(kits?.[0]&&kits?.[1]),teams,score:[0,0],side:0,owner:teams[0].ids[9],assist:null,half:1,phase:'playing',play:0,inHalf:0,elapsed:0,next:0,stoppages:0,added:null,events:[],pending:[null,null],lastAction:'kickoff'};
+  const plan=venuePlan(teams,model);
+  if(plan)s.venuePlan=plan;
+  if(model.matchContext?.version===1){
+    s.matchContext=freezeMatchContext(model.matchContext,input.teamForm);
+    for(const team of teams)for(const p of Object.values(team.squad)){
+      Object.assign(p.stats,{headedShots:0,headedGoals:0,shotsAfterCross:0,simXG:0});
+    }
+  }
+  if(model.fitnessVersion===1){
+    s.fitnessVersion=1;
+    const date=dateInLeague(f.kickoff);
+    for(const team of teams)for(const p of Object.values(team.squad)){
+      const profile=fitnessProfile(p,f.kickoff,Math.min(now,s.verifiedAt),date);
+      const ageResponse=1+.012*clamp((profile.ageYears??27)-27,-4,12);
+      p.fitness={startLoad:profile.startLoad,sustained:0,burst:0,ageResponse,historyKnown:profile.estimatedReadiness!==null};
+    }
+  }
+  if(plan&&model.shotProfile){
+    s.shotProfile={...model.shotProfile};
+    for(const team of teams)for(const p of Object.values(team.squad)){
+      p.matchStyle=matchStyle({...p,stats:p.pregameStats});
+    }
+  }
+  if(model.traitPriors){
+    s.traitVersion=1;
+    for(const team of teams)for(const p of Object.values(team.squad)){
+      const traits=playingTraits(p.role,p.pregameStats,p.traitReference);
+      if(traits.length)p.playingTraits=Object.fromEntries(traits.map(t=>[t.kind,t.strength]));
+      if(p.matchStyle)p.matchStyle.shoot=1+.36*(p.playingTraits?.shotVolume??0);
+      Object.assign(p.stats,{dribbleAttempts:0,longPasses:0,crosses:0,keyPasses:0});
+    }
+  }
+  const b=pos(52.5,34);const points=teams.flatMap((t,i)=>anchors(s,i,b,0));Object.assign(points.find(p=>p.id===s.owner),b);
+  s.motion={begin:0,end:0,from:points,to:points,ballFrom:b,ballTo:b,travel:1,delay:0};
+  addEvent(s,'kickoff',s.side,s.owner);return s;
+}
+function onPitch(s,side){return s.teams[side].ids.filter(Boolean)}
+function validatePairs(s,side,pairs){
+  const t=s.teams[side];if(!Array.isArray(pairs)||!pairs.length||pairs.length+t.subs>5)throw Error('subs');
+  if(s.phase!=='break'&&t.windows>=3)throw Error('windows');
+  const ins=new Set(),outs=new Set(),numbers=new Set(t.ids.filter(id=>id&&!pairs.some(p=>p.out===id)).map(id=>t.squad[id].number));
+  for(const pair of pairs){
+    const p=t.squad[pair.in],index=t.ids.indexOf(pair.out);
+    if(index<0||!p||!t.bench.includes(pair.in)||p.appeared||!selectable(p)||ins.has(p.id)||outs.has(pair.out)||numbers.has(p.number)||(index===0)!==(p.role==='GK'))throw Error('subChoice');
+    ins.add(p.id);outs.add(pair.out);numbers.add(p.number);
+  }
+}
+function applySubs(s,side,pairs,interval){
+  const t=s.teams[side];for(const p of pairs){
+    const idx=t.ids.indexOf(p.out);if(idx<0)continue;t.ids[idx]=p.in;t.squad[p.in].appeared=true;t.squad[p.in].entered=s.play;t.squad[p.out].exited=s.play;t.used.push(p.out);t.subs++;
+    if(s.owner===p.out)s.owner=p.in;if(s.assist===p.out)s.assist=null;addEvent(s,'sub',side,p.out,p.in);
+    if(s.referee){
+      const replacement=marker=>marker.id===p.out?{...marker,id:p.in,number:t.squad[p.in].number}:marker;
+      s.motion={...s.motion,from:s.motion.from.map(replacement),to:s.motion.to.map(replacement)};
+    }
+  }
+  if(!interval)t.windows++;
+  if(!s.referee)s.stoppages+=20;
+  else if(!interval)delayRestart(s,18+12*(pairs.length-1));
+}
+function tactics(s,side,kind,value){
+  if(!['playing','break'].includes(s.phase)||![0,1].includes(side)||s.controlled!==side)throw Error('control');const t=s.teams[side];
+  if(kind==='shape'&&Object.hasOwn(formations,value)){
+    if(s.rulesVersion===2)t.ids=reshape(t.shape,value,t.ids,Object.values(t.squad));
+    t.shape=value;return;
+  }
+  if(kind!=='sub')throw Error('control');validatePairs(s,side,value);
+  if(s.rulesVersion===2&&s.pending[side]&&s.phase!=='break')throw Error('windows');
+  if(s.phase==='break'){applySubs(s,side,value,true);s.pending[side]=null}else s.pending[side]=value;
+}
+function stoppage(s){
+  for(let i=0;i<2;i++){const t=s.teams[i];let pairs=s.pending[i];
+    if(!pairs&&s.controlled!==i&&t.autoStep<3&&s.play>=[3500,4100,4750][t.autoStep]){
+      t.autoStep++;
+      const priority=id=>{
+        const p=t.squad[id];
+        if(s.rulesVersion!==2)return p.played;
+        const role=s.score[i]<s.score[1-i]?'FW':'MF';
+        return p.played*(1.14-.28*p.skill.work)+p.stats.yellow*620+(p.role===role?240:0)+(p.fitness?2200*fitnessLoss(p):0);
+      };
+      const out=t.ids.slice(1).filter(Boolean).sort((a,b)=>priority(b)-priority(a));
+      const group=[];
+      const margin=s.score[i]-s.score[1-i];
+      const doubleChange=t.autoStep===2||(t.autoStep===1&&margin<0)||(t.autoStep===3&&Math.abs(margin)<=1);
+      const targetCount=s.rulesVersion===2&&doubleChange?2:1;
+      for(const id of out){
+        const choices=t.bench.map(k=>t.squad[k]).filter(p=>selectable(p)&&!p.appeared&&!group.some(pair=>pair.in===p.id)&&p.role===t.squad[id].role&&!t.ids.some(x=>x&&t.squad[x].number===p.number));
+        if(s.rulesVersion===2){
+          const compareLoad=choices.every(p=>p.fitness?.historyKnown);
+          choices.sort((a,b)=>b.skill.rating-a.skill.rating+
+            (compareLoad ? .24*(fitnessLoss(a)-fitnessLoss(b)) : 0)||b.skill.work-a.skill.work);
+        }
+        if(choices.length)group.push({out:id,in:choices[0].id});
+        if(group.length>=Math.min(5-t.subs,targetCount))break;
+      }
+      if(group.length)pairs=group;
+    }
+    if(pairs){try{validatePairs(s,i,pairs);applySubs(s,i,pairs,s.phase==='break')}catch{}s.pending[i]=null}
+  }
+}
+function setMotion(s,points,ball,start,end,travel=1,sourceID=null){
+  const old=s.motion;const prev=new Map(old.to.map(p=>[p.id,p]));
+  const from=points.map(p=>prev.get(p.id)||p), dt=Math.max(1,end-start);
+  const to=points.map((p,i)=>{
+    const a=from[i],player=s.teams[p.side].squad[p.id];
+    const vmax=(5.6+player.skill.work*2.4)*movementFactor(player,33000,.8,.28);
+    const reach=Math.min(1,vmax*dt/Math.max(.01,dist(a,p)));
+    const x=a.x+(p.x-a.x)*reach,y=a.y+(p.y-a.y)*reach;return {...p,x,y,vx:(x-a.x)/dt,vy:(y-a.y)/dt};
+  });
+  const receiver=s.restart?null:to.find(p=>p.id===s.owner);
+  s.motion={begin:start,end,from,to,ballFrom:old.ballTo,ballTo:receiver?pos(receiver.x,receiver.y):ball,travel:clamp(travel,.4,dt),delay:Math.max(0,(dt-travel)*.45),sourceID,receiverID:receiver?.id??null};
+}
+// Concurrent delays at a single restart overlap (e.g. both teams making substitutions).
+function delayRestart(s,seconds){s.referee.delay=Math.max(s.referee.delay,seconds)}
+function holdForRestart(s){
+  const clock=s.referee;
+  const seconds=Math.min(clock.delay,s.inHalf<2700?2700-s.inHalf:Infinity);
+  const ids=new Set(s.teams.flatMap(t=>t.ids).filter(Boolean));
+  const markers=s.motion.to.filter(p=>ids.has(p.id)).map(p=>({...p,keeper:s.teams[p.side].ids[0]===p.id,vx:0,vy:0}));
+  const ball=s.motion.ballTo;
+  s.motion={begin:s.elapsed,end:s.elapsed+seconds,from:markers,to:markers,ballFrom:ball,ballTo:ball,travel:1,delay:0,sourceID:null,receiverID:null};
+  clock.waiting=true;s.next=s.elapsed+seconds;
+}
+function finishCard(s){
+  const card=s.pendingCard;
+  if(!card)return;
+  const team=s.teams[card.side],player=team.squad[card.player];
+  if(card.caution)player.stats.yellow++;
+  if(card.dismissal){
+    player.stats.red=1;player.exited=s.play;
+    const index=team.ids.indexOf(player.id);
+    team.ids[index]=null;
+    if(index===0){
+      const emergency=team.ids.slice(1).filter(Boolean).sort((a,b)=>team.squad[b].skill.keeper-team.squad[a].skill.keeper)[0];
+      if(emergency){team.ids[team.ids.indexOf(emergency)]=null;team.ids[0]=emergency}
+    }
+    // A waiting swap involving a dismissed player is no longer a valid substitution.
+    if(s.pending[card.side]?.some(pair=>pair.out===player.id))s.pending[card.side]=null;
+    if(team.ids.filter(Boolean).length<7){
+      const stillOn=marker=>marker.id!==player.id;
+      s.motion={...s.motion,from:s.motion.from.filter(stillOn),to:s.motion.to.filter(stillOn)};
+      s.phase='abandoned';addEvent(s,'abandoned',card.side);
+    }
+  }
+  delete s.pendingCard;
+}
+function action(s){
+  const start=s.elapsed,indirectSetup=s.restart==='indirect';
+  let duration=3+Math.floor(random(s)*5);
+  if(indirectSetup){
+    const taker=s.teams[s.side].squad[s.owner],marker=s.motion.to.find(p=>p.id===s.owner);
+    const speed=(5.6+taker.skill.work*2.4)*movementFactor(taker,33000,.8,.28);
+    duration=Math.max(duration,Math.ceil(dist(marker,s.motion.ballTo)/speed));
+  }
+  const dt=Math.min(duration,s.halfEnd-s.inHalf);
+  if(dt<=0)return;
+  const side=s.side,other=1-side,t=s.teams[side],op=s.teams[other],dir=side^(s.half===2?1:0);
+  const penalty=s.restart==='penalty';
+  if(penalty){
+    const spot=flip(pos(94,34),dir);
+    const line=flip(pos(104.3,34),dir);
+    const ready=s.motion.to.map(p=>p.id===s.owner?{...p,...spot}:p.id===op.ids[0]?{...p,...line}:p);
+    s.motion={...s.motion,to:ready,ballTo:spot};s.restart=null;s.assist=null;
+  }
+  const beforeEvents=s.events.length,beforeScore=s.score.slice(),firstOwner=s.restart?null:s.owner;
+  let ball=s.motion.ballTo,points=[...anchors(s,0,ball,start),...anchors(s,1,ball,start)];
+  const old=new Map(s.motion.to.map(p=>[p.id,p]));
+  const loc=id=>points.find(p=>p.id===id),holder=t.squad[s.owner]||t.squad[onPitch(s,side)[0]];
+  s.owner=holder.id;let carrier=loc(holder.id);
+  if(!carrier){s.owner=t.ids.find(Boolean);carrier=loc(s.owner)}
+  const receiverIDs=onPitch(s,side).filter(id=>id!==s.owner),opponents=onPitch(s,other).map(id=>{
+    const defender=op.squad[id],lane=defender.playingTraits?.interceptionFrequency;
+    return {...old.get(id)||loc(id),speed:(4.6+2.4*defender.skill.work)*movementFactor(defender,32000,.8,.32),
+      laneDelay:.7-.20*(lane??0)};
+  });
+  const near=nearest(opponents,ball);
+  const style=holder.playingTraits;
+  const contested=s.traitVersion===1&&(dir?ball.x-near.x:near.x-ball.x)>=-1&&
+    Math.abs(near.y-ball.y)<=5&&dist(near,ball)<=8;
+  const fit=s.coefficients||model,o=flip(ball,dir),tm=fit.teamModel;
+  const isKeeper=s.rulesVersion===2?s.owner===t.ids[0]:holder.role==='GK';
+  const plan=s.decisionVersion===3?s.venuePlan:null;
+  const h=tm.teams[t.official]||[0,0],a=tm.teams[op.official]||[0,0];const strength=Math.exp(clamp(h[0]+a[1]+(side||plan?0:tm.home),-.9,.9));
+  const run=movementFactor(holder,23500,.72,.42);let target=ball,travel=1,dead=false,offsideReceiver=null;
+  const urgency=s.play>4200 ? clamp(1+.09*(s.score[other]-s.score[side]),.85,1.23):1;
+  const closeChance=s.decisionVersion===3?1+.15*clamp((o.x-67)/26,0,1):1;
+  // Level teams can push for a winner from 60' on. The lead obtained from a shot
+  // ends that phase immediately. Stoppage time and penalties follow the same rules.
+  const levelRisk=plan && s.half===2 && s.score[0]===s.score[1]
+    ? plan.lateRisk*clamp((s.inHalf-900)/900,0,1) : 0;
+  const opportunity=plan?plan.shotRate[side]*(1+levelRisk):1;
+  const profile=plan&&s.shotProfile;
+  // A one-goal deficit changes the willingness to shoot as time runs down.
+  // Both clubs use the same rule. Shooting skill, penalties and level play keep their own rules.
+  const goalGap=s.score[other]-s.score[side];
+  const chase=profile?.chaseShare&&Math.abs(goalGap)===1
+    ?goalGap*profile.chaseShare*clamp(s.play/3300,.25,1):0;
+  const shotRate=profile?profile.attemptRate*(holder.matchStyle?.shoot??1)*(1+chase):1;
+  const inBox=o.x>=88.5&&Math.abs(o.y-34)<=20.16;
+  const context=s.matchContext;
+  const origin=context?shotOrigin(s.events.at(-1),side,holder.id,s.half,s.play):null;
+  const deliveryZone=context?.shotDelivery[inBox?'box':'outside'];
+  // receiverIDs excludes the ball holder; sending-offs already remove passing options.
+  const contextRate=context?context.shotRates[side]*manpowerRate(receiverIDs.length+1-opponents.length,context.manpower)
+    *(deliveryZone.reception[origin]??1):1;
+  const shotChance=clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
+  // Defenders contest the ball more cautiously inside the penalty area. Calibrated
+  // against 9,994 fouls and 126 penalty kicks in Wyscout's 380-match Italian sample.
+  const challengeRate=op.squad[near.id].stats.yellow>0 ? .50 : 1;
+  const challenge=s.decisionVersion===3 ? (inBox ? .0025 : .0325) : (inBox ? .00122 : .035);
+  const foulChance=s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1);
+  const shot=random(s);const last=s.owner,delivery=s.passRestart;
+  if(delivery)delete s.passRestart;
+  if(penalty||(!s.restart&&!delivery&&shot<shotChance&&!isKeeper)){
+    // Conditional on taking an open-play shot, shot/shotChance is uniform on [0,1).
+    // A player in controlled ground possession cannot head their own dribble.
+    const header=context?!penalty&&shot/shotChance<(deliveryZone.header[origin]??0)
+      :Math.abs(o.y-34)>12&&random(s)<.28;
+    const keeper=op.squad[op.ids[0]];
+    const keeperAbility=keeper.skill.keeper*(s.rulesVersion===2&&keeper.role!=='GK' ? .65 : 1);
+    // Wyscout's Italy 2017/18 event file has 89 goals among 126 tagged penalty kicks.
+    const baseProb=penalty?clamp(89/126+.42*(holder.skill.finish-.1)-.20*(keeperAbility-.68),.5,.92)
+      :clamp(xG(ball,dir,header,fit)*(.94+holder.skill.finish*2.0)*Math.sqrt(strength)*(1.7-keeperAbility),.009,.69);
+    // Space to set the ball and a central sight of goal reward a better chance.
+    const clearLook=profile&&!penalty?clamp(dist(near,ball)/6,0,1)*clamp(1-Math.abs(o.y-34)/20,0,1):0;
+    const oddsScale=profile&&!penalty?profile.openPlayOdds+profile.clearLookBonus*clearLook:1;
+    const prob=oddsScale===1?baseProb:baseProb*oddsScale/(1+baseProb*(oddsScale-1));
+    holder.stats.shots++;const goal=random(s)<prob, on=goal||random(s)<(profile&&!penalty?profile.savedMissRate:s.referee ? .285 : .31);
+    if(s.traitVersion===1&&!goal&&!penalty){
+      const previous=s.events.at(-1);
+      if(previous?.kind==='pass'&&previous.side===side&&previous.b===last)t.squad[previous.a].stats.keyPasses++;
+    }
+    if(on)holder.stats.onTarget++;
+    target=flip(pos(104.3,34+(random(s)-.5)*(on?6:17)),dir);
+    if(goal){holder.stats.goals++;keeper.stats.conceded++;s.score[side]++;if(s.assist&&s.assist!==last)t.squad[s.assist].stats.assists++;addEvent(s,'goal',side,last,s.assist);if(s.referee)delayRestart(s,36+Math.floor(random(s)*20));else s.stoppages+=36}
+    else if(on){keeper.stats.saves++;addEvent(s,'save',side,last,keeper.id)}else addEvent(s,'miss',side,last);
+    if(context){
+      Object.assign(s.events.at(-1),{shotBody:header?'head':'foot',shotOrigin:penalty?'penalty':origin,expectedGoals:prob});
+      holder.stats.simXG+=prob;
+      if(header){holder.stats.headedShots++;if(goal)holder.stats.headedGoals++}
+      if(!penalty&&origin==='cross')holder.stats.shotsAfterCross++;
+    }
+    s.side=other;s.owner=goal?op.ids.filter(Boolean).at(-1):keeper.id;s.assist=null;
+    const heldSave=s.rulesVersion===2&&on&&!goal;
+    s.restart=heldSave?null:goal?'centre':'keeper';
+    dead=!heldSave;travel=Math.max(.6,dist(ball,target)/23);
+  }else if(s.restart){
+    const isCentre=s.restart==='centre',indirect=s.restart==='indirect';
+    target=isCentre?pos(52.5,34):s.restart==='freeKick'||indirect?ball:loc(s.owner);
+    if(indirect)Object.assign(carrier,ball);
+    if(!indirect||dt===duration){
+      if(s.decisionVersion===3 && (s.restart==='keeper'||indirect))s.passRestart=indirect?'indirect':'goalKick';
+      s.restart=null;addEvent(s,isCentre?'kickoff':'restart',side,s.owner);
+    }
+  }else if(!delivery&&random(s)<foulChance&&!isKeeper&&(!s.referee||dist(near,ball)<=near.speed*dt+1)){
+    const offender=op.squad[near.id];offender.stats.fouls++;addEvent(s,'foul',other,offender.id,last);dead=true;
+    if(s.referee){
+      const challenger=loc(near.id);
+      challenger.x=ball.x;challenger.y=clamp(ball.y+.8,.8,67.2);
+      const severity=random(s),caution=severity>=.0032 && severity<.148;
+      const dismissal=severity<.0032?'straight':caution&&offender.stats.yellow>=1?'secondYellow':null;
+      if(caution)addEvent(s,'yellow',other,offender.id);
+      if(dismissal){addEvent(s,'red',other,offender.id);s.events.at(-1).reason=dismissal}
+      if(caution||dismissal)s.pendingCard={player:offender.id,side:other,caution,dismissal};
+      delayRestart(s,dismissal?54:caution?27:5);
+      if(inBox){
+        const taker=t.ids.slice(1).filter(Boolean).sort((a,b)=>t.squad[b].skill.finish-t.squad[a].skill.finish)[0];
+        s.owner=taker;s.assist=null;s.restart='penalty';
+        addEvent(s,'penaltyAwarded',side,taker,offender.id);delayRestart(s,36);
+      }else s.restart='freeKick';
+    }else{
+      s.stoppages+=8;
+      if(!near.keeper&&random(s)<.135){offender.stats.yellow++;const red=offender.stats.yellow>=2||random(s)<.015;
+      if(red){offender.stats.red=1;offender.exited=s.play;op.ids[op.ids.indexOf(near.id)]=null;points=points.filter(p=>p.id!==near.id)}
+      addEvent(s,red?'red':'yellow',other,near.id);}
+    }
+  }else if(!delivery&&random(s)<.245*(contested?1+.65*(style?.dribbleFrequency??0):1)&&!isKeeper){
+    if(contested)holder.stats.dribbleAttempts++;
+    target=flip(pos(o.x+4+random(s)*9*run,o.y+(random(s)-.5)*10),dir);const risk=clamp(.04+(.20-Math.min(.2,dist(near,target)/60)),.04,.24);
+    if(random(s)<risk){op.squad[near.id].stats.tackles++;s.side=other;s.owner=near.id;s.assist=null;addEvent(s,'tackle',other,near.id,last)}
+    else {addEvent(s,'carry',side,last);if(contested)s.events.at(-1).move='takeOn'}
+    travel=dt;
+  }else{
+    const pressure=s.rulesVersion===2?clamp(1-dist(near,ball)/9,0,1):0;
+    const modern=s.decisionVersion===3;
+    const line=modern && delivery!=='goalKick'?offsideLine(ball,opponents,dir):Infinity;
+    const ballThreat=xT(ball,dir,fit);
+    const options=receiverIDs.map(id=>{
+      const p=loc(id),rel=flip(p,dir),role=t.squad[id].role;
+      const limit=modern&&role==='FW'?91:89;
+      const dest=flip(pos(Math.min(limit+random(s)*3,rel.x+(role==='GK'?0:2+random(s)*10)),rel.y),dir);
+      const risk=threatOnPass(ball,dest,opponents),gain=xT(dest,dir,fit)-ballThreat,advance=flip(dest,dir).x-o.x;
+      const length=dist(ball,dest);
+      const support=s.rulesVersion===2 ? pressure*(1-risk-length/35)+(urgency-1)*advance*.055 : 0;
+      const release=old.get(id)||p,beyond=(dir?105-release.x:release.x)>line;
+      // A cross starts wide and ends inside the central penalty area. Long passing
+      // uses distance; the game does not have tracking data about the height of a pass.
+      const endX=o.x+advance;
+      const cross=s.traitVersion===1&&o.x>=65&&Math.abs(o.y-34)>=18&&endX>=88.5&&Math.abs(rel.y-34)<=14;
+      const recipient=t.squad[id].playingTraits;
+      let preference=.55*(recipient?.passInvolvement??0);
+      if(style){
+        preference+=(style.longDistribution??0)*.85*clamp((length-22)/15,-1,1);
+        if(cross)preference+=(style.crossing??0)*1.1;
+        // A chance creator favours a teammate in a threatening position with a viable lane.
+        preference+=(style.chanceCreation??0)*.85*clamp((endX-72)/18,0,1)*clamp(1-Math.abs(rel.y-34)/28,0,1)*(1-risk);
+      }
+      const weight=Math.exp(clamp(advance*.052+gain*13-length*.026-risk*2.4+support+preference,-5,4));
+      return {id,dest,risk,beyond,cross,length,weight:beyond?weight*.028:weight}});
+    const pick=weighted(s,options,x=>x.weight);target=pick.dest;travel=dist(ball,target)/15;holder.stats.passes++;
+    const long=s.traitVersion===1&&pick.length>=30;
+    if(long)holder.stats.longPasses++;
+    if(pick.cross)holder.stats.crosses++;
+    const success=clamp(holder.skill.pass+.13-pick.risk*.31-(dist(ball,target)/270)*.28,.48,.975);
+    if(random(s)<success){
+      if(pick.beyond){
+        const receiver=t.squad[pick.id],where=old.get(pick.id)||loc(pick.id);
+        const reach=Math.min(1,(5.6+receiver.skill.work*2.4)*movementFactor(receiver,33000,.8,.28)*dt/Math.max(.01,dist(where,target)));
+        target={x:where.x+(target.x-where.x)*reach,y:where.y+(target.y-where.y)*reach};
+        Object.assign(loc(pick.id),target);
+        offsideReceiver=pick.id;
+        receiver.stats.offsides++;addEvent(s,'offside',side,pick.id,last);
+        s.side=other;s.owner=nearest(opponents,target).id;s.assist=null;s.restart='indirect';dead=true;
+      }else{
+        holder.stats.completed++;s.assist=last;s.owner=pick.id;addEvent(s,'pass',side,last,pick.id);
+        if(pick.cross||long)s.events.at(-1).move=pick.cross?'cross':'long';
+      }
+    }
+    else{
+      const cut=modern?interceptPass(ball,target,opponents):null;
+      const interceptor=cut?.player||nearest(opponents,target);
+      if(cut){target=cut.point;travel=cut.travel}
+      s.owner=interceptor.id;s.side=other;s.assist=null;
+      if(!interceptor.keeper&&flip(target,dir).x>87&&Math.abs(target.y-34)<17&&random(s)<(profile?profile.deflectionRate:.007)){
+        op.squad[interceptor.id].stats.ownGoals++;op.squad[op.ids[0]].stats.conceded++;s.score[side]++;
+        addEvent(s,'ownGoal',other,interceptor.id,last);target=flip(pos(104.2,34),dir);s.restart='centre';s.owner=op.ids.filter(Boolean).at(-1);if(s.referee)delayRestart(s,36+Math.floor(random(s)*20));else s.stoppages+=36;dead=true;
+      }else{op.squad[interceptor.id].stats.interceptions++;addEvent(s,'intercept',other,interceptor.id,last)}
+    }
+  }
+  const active=loc(s.owner);
+  if(active&&!s.restart){active.x=target.x;active.y=target.y}
+  if(carrier&&last!==s.owner){carrier.x=ball.x;carrier.y=ball.y}
+  setMotion(s,points,target,start,start+dt,travel,firstOwner);s.next=start+dt;
+  if(offsideReceiver){
+    s.motion.receiverID=offsideReceiver;
+    s.motion.delay=dt-s.motion.travel;
+  }
+  if(indirectSetup){
+    // While the kicker approaches the stationary ball, its position is the place of the offence.
+    s.motion.ballFrom=ball;s.motion.ballTo=ball;s.motion.receiverID=null;
+  }
+  s.deadAfter=s.rulesVersion===2?dead:dead||random(s)<.065;
+  const touch=s.pendingCard?dt:clamp(Math.ceil(s.motion.delay+s.motion.travel),1,dt);
+  s.reveal={at:start+touch,count:beforeEvents,score:beforeScore};
+  for(let i=beforeEvents;i<s.events.length;i++){
+    const e=s.events[i],at=s.inHalf+touch;e.time=s.play+touch;e.minute=Math.min(s.half===1?45:90,(s.half===1?1:46)+Math.floor(at/60));e.added=Math.max(0,Math.floor((at-2700)/60)+1);
+  }
+}
+// Game events are committed at the end of their time segment, independent of render cadence.
+function advance(s,now){
+  const target=Math.max(s.elapsed,Math.floor(now-s.start));
+  while(s.phase!=='final'&&s.phase!=='abandoned'){
+    if(s.next>target)break;
+    if(s.next>s.elapsed){
+      const dt=s.next-s.elapsed;s.elapsed=s.next;
+      if(s.phase==='playing'){
+        s.play+=dt;s.inHalf+=dt;
+        if(s.fitnessVersion===1)recordExertion(s,dt);
+        for(const t of s.teams)for(const id of t.ids)if(id){const p=t.squad[id];p.played+=dt;p.stats.minutes=Math.min(90,Math.ceil(p.played/60))}
+        if(s.referee?.waiting){s.referee.lost+=dt;s.referee.delay-=dt;s.referee.waiting=false}
+        if(s.pendingCard){finishCard(s);if(s.phase==='abandoned')break}
+      }
+    }
+    if(s.phase==='break'){
+      if(s.fitnessVersion===1)for(const team of s.teams)for(const id of team.ids)if(id){
+        const f=team.squad[id].fitness;
+        f.burst*=.02;f.sustained*=.94;
+      }
+      s.phase='playing';s.half=2;s.inHalf=0;s.added=null;s.stoppages=0;s.side=1;s.owner=s.teams[1].ids.filter(Boolean).at(-1);s.assist=null;s.restart=null;
+      if(s.referee)s.referee={lost:0,delay:0,waiting:false};
+      if(s.passRestart)delete s.passRestart;
+      const ball=pos(52.5,34),players=s.teams.flatMap((_,i)=>anchors(s,i,ball,s.elapsed));Object.assign(players.find(p=>p.id===s.owner),ball);
+      s.motion={begin:s.elapsed,end:s.elapsed,from:players,to:players,ballFrom:ball,ballTo:ball,travel:1,delay:0};addEvent(s,'second',1,s.owner);
+    }
+    if(s.referee?.lastKick&&s.restart!=='penalty'){
+      // Law 7.4: the kick is complete. There is no celebration allowance or subsequent kickoff.
+      s.referee.delay=0;s.deadAfter=false;
+    }
+    if(s.deadAfter){stoppage(s);s.deadAfter=false}
+    if(s.referee){
+      if(s.inHalf>=2700&&s.added===null){
+        const minimum=Math.floor(s.referee.lost/60);
+        s.added=minimum*60;addEvent(s,'addedTime',-1);
+        Object.assign(s.events.at(-1),{minimum,added:0});
+      }
+      if(s.referee.delay>0){holdForRestart(s);continue}
+      s.halfEnd=2700+(s.inHalf>=2700?s.referee.lost:0);
+    }else{
+      if(s.inHalf>=2700&&s.added===null)s.added=60*clamp(Math.round((s.stoppages+(s.half===1?45:120))/60),1,9);
+      s.halfEnd=2700+(s.added||0);
+    }
+    if(s.inHalf>=s.halfEnd&&s.restart==='penalty'){
+      s.referee.lastKick=true;s.halfEnd=s.inHalf+4;
+    }else if(s.inHalf>=s.halfEnd){
+      if(s.half===2){s.phase='final';addEvent(s,'full',-1);break}
+      s.phase='break';addEvent(s,'half',-1);stoppage(s);s.next=s.elapsed+900;if(target<s.next)break;
+      continue;
+    }
+    action(s);
+  }
+  return s;
+}
+function table(clubs,rows){
+  const map=new Map(clubs.map(c=>[c.id,{club:c.id,gp:0,w:0,d:0,l:0,gf:0,ga:0,gd:0,pts:0,form:''}]));
+  const played=rows.filter(f=>f.status==='final'&&f.score?.length===2).sort((a,b)=>(a.kickoff||Date.parse(a.day)/1000||0)-(b.kickoff||Date.parse(b.day)/1000||0)||a.id.localeCompare(b.id));
+  for(const f of played)for(const [i,key] of [f.home,f.away].entries()){
+    const t=map.get(key);if(!t)continue;const gf=f.score[i],ga=f.score[1-i],res=gf>ga?'w':gf<ga?'l':'d';
+    t.gp++;t[res]++;t.gf+=gf;t.ga+=ga;t.gd=t.gf-t.ga;t.pts+=res==='w'?3:res==='d'?1:0;t.form=(t.form+res.toUpperCase()).slice(-5);
+  }
+  const groups=new Map();for(const t of map.values()){if(!groups.has(t.pts))groups.set(t.pts,[]);groups.get(t.pts).push(t.club)}
+  function mini(row){let p=0,d=0;const peers=groups.get(row.pts);
+    if(peers.some(h=>peers.some(a=>h!==a&&!played.some(f=>f.home===h&&f.away===a))))return [0,0];
+    for(const f of played){if(!peers.includes(f.home)||!peers.includes(f.away)||![f.home,f.away].includes(row.club))continue;
+      const i=Number(f.away===row.club),v=f.score[i]-f.score[1-i];p+=v>0?3:v===0?1:0;d+=v}
+    return [p,d];
+  }
+  return Array.from(map.values()).map(t=>({...t,mini:mini(t)})).sort((a,b)=>b.pts-a.pts||b.mini[0]-a.mini[0]||b.mini[1]-a.mini[1]||b.gd-a.gd||b.gf-a.gf||a.club.localeCompare(b.club)).map((r,i)=>({...r,rank:i+1}));
+}
+function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.appeared||t.bench.includes(p.id)).map(p=>{
+  const row={id:p.id,en:p.en,zh:p.zh,ja:p.ja,number:p.number,role:p.role,club:t.club,stats:p.stats,started:p.started,appeared:p.appeared,entered:p.entered,exited:p.exited};
+  if(p.fitness&&p.appeared){
+    row.fitnessAtEntry=Math.round(100*(1-p.fitness.startLoad));row.fitnessAtExit=matchFitness(p);
+    row.fitnessHistory=p.fitness.historyKnown;
+  }
+  return row;
+}))}
+g.Engine={configure:m=>{model=m},formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report};
+})(globalThis);
+

@@ -27,7 +27,7 @@ function rosterPlayer(p){
 }
 function brief(s,now,timing=clock(s,now)){
   const view=visible(s,timing.elapsed);
-  return {fixture:s.fixture,rulesVersion:s.rulesVersion,start:s.start,half:s.half,phase:s.phase,...timing,added:s.added,score:view.score,controlled:s.controlled,confirmed:s.kitConfirmed,motion:s.motion,
+  return {fixture:s.fixture,rulesVersion:s.rulesVersion,dataMode:s.dataMode,dataChannel:s.dataChannel,verifiedAt:s.verifiedAt,rosterAsOf:s.rosterAsOf,usedCachedData:s.usedCachedData,start:s.start,half:s.half,phase:s.phase,...timing,added:s.added,score:view.score,controlled:s.controlled,confirmed:s.kitConfirmed,motion:s.motion,
     events:s.events.slice(Math.max(0,view.count-35),view.count).reverse(),teams:s.teams.map((t,i)=>({club:t.club,shape:t.shape,kit:t.kit,ids:t.ids,bench:t.bench,subs:t.subs,windows:t.windows,players:Object.values(t.squad).map(rosterPlayer),pending:!!s.pending[i]}))};
 }
 // Squad order and translated names are frozen when a match starts. A display cursor

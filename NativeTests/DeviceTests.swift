@@ -6,6 +6,148 @@ import UIKit
 @testable import Touchline
 
 final class DeviceTests:XCTestCase {
+    @MainActor func testUseExistingDataStartsAndResumesWithoutAFootballAccount() async throws {
+        let season = try JSONDecoder().decode(Season.self, from: Data(Runtime.resource("season", "json").utf8))
+        let fixture = try XCTUnwrap(season.fixtures.first { $0.id == "26-JUV-UDI" })
+        let reference = Date(timeIntervalSince1970: try XCTUnwrap(fixture.kickoff) - 3_600)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var sources = MatchStartSources()
+        sources.token = { nil }
+        sources.clock = { reference }
+        sources.fixtures = { XCTFail("Using saved data downloaded fixtures"); throw GameError.message("source") }
+        sources.calendar = { XCTFail("Using saved data downloaded the calendar"); throw GameError.message("source") }
+        sources.manifest = { XCTFail("Using saved data downloaded a roster"); throw GameError.message("source") }
+        sources.download = { _ in XCTFail("Using saved data downloaded a data file"); throw GameError.message("source") }
+        sources.labels = { _ in XCTFail("Using saved data downloaded names"); throw GameError.message("source") }
+        sources.biographies = { _ in XCTFail("Using saved data downloaded player details"); return ([:], [:], [:]) }
+        let db = try Database(url: url)
+        try db.set("season-v1", season)
+        let uptime = MatchClock.continuous
+        try db.set("clock", [reference.timeIntervalSince1970, uptime, Date().timeIntervalSince1970 - uptime])
+        let store = LeagueStore(databaseURL: url, matchSources: sources)
+        store.activateForMatchTest()
+        store.clubID = fixture.home
+        await store.start(fixture.id, channel: .cached)
+        let first = try XCTUnwrap(store.live, store.notice)
+        XCTAssertEqual(first.teams.count, 2)
+        XCTAssertEqual(first.controlled, 0)
+        XCTAssertEqual(try db.drafts().map(\.id), [fixture.id])
+        XCTAssertTrue(try db.saved().isEmpty)
+        store.leaveGame()
+        XCTAssertNotNil(try db.drafts().first?.pausedAt)
+        await store.openGame(fixture.id, channel: .cached)
+        let resumed = try XCTUnwrap(store.live, store.notice)
+        XCTAssertGreaterThanOrEqual(resumed.start, first.start)
+        XCTAssertLessThanOrEqual(abs(resumed.clock - first.clock), 2)
+        XCTAssertEqual(resumed.score, first.score)
+        XCTAssertEqual(resumed.teams.map(\.club), first.teams.map(\.club))
+        await store.start(fixture.id, channel: .cached)
+        XCTAssertEqual(try db.drafts().count, 1)
+        XCTAssertTrue(try db.saved().isEmpty)
+    }
+
+    @MainActor func testEachUpdateChannelUsesOnlyItsSelectedFootballSource() async throws {
+        actor Requests {
+            var recorded: Set<String> = []
+            func record(_ name: String) { recorded.insert(name) }
+            func take() -> Set<String> {
+                defer { recorded.removeAll() }
+                return recorded
+            }
+        }
+        let requests = Requests()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var sources = MatchStartSources()
+        sources.token = { nil }
+        sources.clock = { Date() }
+        sources.fixtures = { await requests.record("openfootball"); throw GameError.message("source") }
+        sources.calendar = { await requests.record("calendar"); throw GameError.message("source") }
+        sources.manifest = { await requests.record("roster"); throw GameError.message("roster") }
+        sources.labels = { _ in await requests.record("wikidata"); throw GameError.message("source") }
+        sources.biographies = { _ in await requests.record("wikidata"); return ([:], [:], [:]) }
+        sources.download = { _ in XCTFail("Downloaded a roster without a manifest"); throw GameError.message("source") }
+        sources.licensedFixture = { _,_ in XCTFail("Contacted professional source without a token"); throw GameError.message("access") }
+        let store = LeagueStore(databaseURL: url, matchSources: sources)
+        store.activateForMatchTest()
+        store.clubID = ""
+        let selections: [(DataUpdateChannel, Set<String>)] = [
+            (.cached, []), (.openfootball, ["openfootball"]), (.calendar, ["calendar"]),
+            (.roster, ["roster"]), (.wikidata, ["wikidata"]), (.sportmonks, [])
+        ]
+        for (channel, expected) in selections {
+            await store.refresh(channel: channel)
+            let downloaded = await requests.take()
+            XCTAssertEqual(downloaded, expected, channel.rawValue)
+        }
+        XCTAssertEqual(store.book?.fixtures.count, 380)
+        XCTAssertEqual(store.book?.clubs.count, 20)
+    }
+
+    @MainActor func testUpdatedKickoffClosesThePreviousWindowWithoutSpendingTheAttempt() async throws {
+        let season = try JSONDecoder().decode(Season.self, from: Data(Runtime.resource("season", "json").utf8))
+        let fixture = try XCTUnwrap(season.fixtures.first { $0.id == "26-JUV-UDI" })
+        let home = try XCTUnwrap(season.clubs.first { $0.id == fixture.home })
+        let away = try XCTUnwrap(season.clubs.first { $0.id == fixture.away })
+        let reference = Date(timeIntervalSince1970: try XCTUnwrap(fixture.kickoff) - 1_800)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let db = try Database(url: url)
+        try db.set("season-v1", season)
+        let uptime = MatchClock.continuous
+        try db.set("clock", [reference.timeIntervalSince1970, uptime, Date().timeIntervalSince1970 - uptime])
+        var sources = MatchStartSources()
+        sources.token = { nil }
+        sources.clock = { reference }
+        sources.fixtures = {
+            ["name":"Italian Serie A 2026/27","matches":[["team1":home.en,"team2":away.en,"date":"2026-12-10","time":"18:00"]]]
+        }
+        sources.calendar = { XCTFail("Single-channel update called another fixture source"); throw GameError.message("source") }
+        sources.manifest = { XCTFail("A fixture update downloaded player data"); throw GameError.message("source") }
+        let store = LeagueStore(databaseURL: url, matchSources: sources)
+        store.activateForMatchTest()
+        store.clubID = fixture.home
+        XCTAssertEqual(store.gate(fixture), "open")
+        await store.start(fixture.id, channel: .openfootball)
+        let rescheduled = try XCTUnwrap(store.fixture(fixture.id))
+        XCTAssertEqual(store.gate(rescheduled), "early")
+        XCTAssertNil(store.live)
+        await store.start(fixture.id, channel: .cached)
+        XCTAssertTrue(try db.drafts().isEmpty)
+        XCTAssertTrue(try db.saved().isEmpty)
+    }
+
+    @MainActor func testUnavailableOptionalProviderFallsBackToTheSavedOpenRoster() async throws {
+        var season = try JSONDecoder().decode(Season.self, from: Data(Runtime.resource("season", "json").utf8))
+        let index = try XCTUnwrap(season.fixtures.firstIndex { $0.id == "26-JUV-UDI" })
+        season.fixtures[index].providerID = 101
+        season.fixtures[index].seasonID = 2026
+        season.fixtures[index].homeID = 201
+        season.fixtures[index].awayID = 202
+        let fixture = season.fixtures[index]
+        let reference = Date(timeIntervalSince1970: try XCTUnwrap(fixture.kickoff) - 600)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let db = try Database(url: url)
+        try db.set("season-v1", season)
+        var sources = MatchStartSources()
+        sources.clock = { reference }
+        sources.token = { "fixture-test" }
+        sources.licensedFixture = { _,_ in throw GameError.message("access") }
+        sources.fixtures = { XCTFail("Fallback contacted an unselected source"); throw GameError.message("source") }
+        sources.manifest = { XCTFail("Fallback downloaded new squads"); throw GameError.message("source") }
+        let store = LeagueStore(databaseURL: url, matchSources: sources)
+        store.activateForMatchTest()
+        store.clubID = fixture.home
+        await store.start(fixture.id, channel: .sportmonks)
+        let match = try XCTUnwrap(store.live, store.notice)
+        XCTAssertEqual(match.dataMode, "open")
+        XCTAssertEqual(match.usedCachedData, true)
+        XCTAssertTrue(match.teams.flatMap(\.players).allSatisfy { $0.availability == "unknown" })
+        XCTAssertEqual(try db.drafts().count, 1)
+    }
+
     func testLanguageDefaultsOverridesAndUnsupportedSystemLanguage() {
         XCTAssertEqual(Language.preference(stored:nil),.system)
         XCTAssertEqual(Language.preference(stored:"retired-option"),.system)

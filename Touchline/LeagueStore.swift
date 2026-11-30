@@ -63,6 +63,7 @@ final class LeagueStore: ObservableObject {
     @Published var notice=""
     @Published var sourceState="seed"
     @Published var lastSync: Date?
+    @Published private(set) var lastUpdateChannel: DataUpdateChannel?
     @Published var hasProvider=Credential.read() != nil
     @Published var reportVersion=0 {
         didSet {leaderCache.removeAll();lastReport=nil;lastHistory=nil}
@@ -75,7 +76,13 @@ final class LeagueStore: ObservableObject {
     private var vm: Runtime?
     private var resident=Set<String>()
     private var lastSave: [String:Double]=[:]
-    private var syncAgain=false
+    private let matchSources: MatchStartSources
+    private var startingIDs=Set<String>()
+    private struct OpenRoster: Codable {
+        let hash, date: String
+        let players: [Player]
+    }
+    private var bundledRoster: OpenRoster?
     private var anchors: (utc:Double,uptime:Double)?
     private var visibleID: String?
     static let refreshID="studio.touchline.seriea.match-settlement"
@@ -89,7 +96,17 @@ final class LeagueStore: ObservableObject {
     private var forecastEnds:[String:Double]=[:]
     private var preferredClock: Double { anchors.map{$0.utc+MatchClock.continuous-$0.uptime} ?? Date().timeIntervalSince1970 }
     var now: Double { preferredClock }
-    init(databaseURL:URL?=nil) {self.databaseURL=databaseURL}
+    init(databaseURL:URL?=nil,matchSources:MatchStartSources=MatchStartSources()) {
+        self.databaseURL=databaseURL;self.matchSources=matchSources
+    }
+#if DEBUG
+    func activateForMatchTest() {boot();foreground=true;online=true}
+#endif
+    private func ensureMatchClock() async throws {
+        guard anchors==nil else{return}
+        let date=try await matchSources.clock()
+        try synchronizeClock(date)
+    }
     private func synchronizeClock(_ date:Date)throws {
         let up=MatchClock.continuous
         anchors=(date.timeIntervalSince1970,up)
@@ -149,6 +166,7 @@ final class LeagueStore: ObservableObject {
             official=try disk.get("table") ?? [];saved=try disk.saved();matches=try disk.drafts()
             abandonedIDs=try disk.abandonedIDs()
             lastSync=try disk.get("last-sync");sourceState=try disk.get("source-status") ?? "seed"
+            if let channel:String=try disk.get("last-update-channel"){lastUpdateChannel=DataUpdateChannel(rawValue:channel)}
             let clock: [Double]?=try disk.get("clock")
             if let c=clock,c.count==3,abs((Date().timeIntervalSince1970-MatchClock.continuous)-c[2])<3 {anchors=(c[0],c[1])}
             book=current
@@ -281,41 +299,105 @@ final class LeagueStore: ObservableObject {
         try? BGTaskScheduler.shared.submit(request)
     }
     func setToken(_ token: String) async {
-        do {try Credential.write(token);hasProvider=Credential.read() != nil;await refresh()}catch{notice=error.localizedDescription}
+        do {try Credential.write(token);hasProvider=Credential.read() != nil}catch{notice=error.localizedDescription}
     }
     func updateFixture(_ f: Fixture){if let i=book?.fixtures.firstIndex(where:{$0.id==f.id}){book?.fixtures[i]=f}}
     private func players(_ club: String,_ fresh: [Player]) {book?.players.removeAll{$0.club==club};book?.players.append(contentsOf:fresh)}
-    func refresh() async {
+    private func cachedRoster(before cutoff:Double) throws -> OpenRoster {
+        if let stored:OpenRoster=try db?.get("open-roster-v1"),Self.rosterDate(stored.date,before:cutoff){return stored}
+        if bundledRoster==nil {
+            let seed=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
+            guard seed.season=="2026/27" else{throw GameError.message("season")}
+            bundledRoster=OpenRoster(hash:seed.rosterHash,date:seed.rosterDate,players:seed.players)
+        }
+        guard let bundledRoster,Self.rosterDate(bundledRoster.date,before:cutoff) else{throw GameError.message("roster")}
+        return bundledRoster
+    }
+    private static func rosterDate(_ text:String,before cutoff:Double)->Bool {
+        let parser=ISO8601DateFormatter()
+        var date=parser.date(from:text)
+        if date==nil {parser.formatOptions.insert(.withFractionalSeconds);date=parser.date(from:text)}
+        guard let date else{return false}
+        return date.timeIntervalSince1970<=cutoff
+    }
+    private func fetchOpenRoster(before cutoff:Double) async throws -> OpenRoster {
+        guard let vm,let current=book,current.season=="2026/27" else{throw GameError.message("season")}
+        let (hash,date,url)=try await matchSources.manifest()
+        guard Self.rosterDate(date,before:cutoff) else{throw GameError.message("roster")}
+        let people:[Player]
+        if let known=try? cachedRoster(before:cutoff),known.hash==hash {people=known.players}
+        else {
+            let binary=try await matchSources.download(url)
+            guard SHA256.hash(data:binary).map({String(format:"%02x",$0)}).joined()==hash else{throw GameError.message("roster")}
+            let rows=try await vm.roster(binary)
+            people=try vm.call("Feeds","publicPlayers",[try current.clubs.object(),rows,Payload(),[] as [Payload]])
+            guard Set(people.map(\.club))==Set(current.clubs.map(\.id)) else{throw GameError.message("roster")}
+        }
+        let snapshot=OpenRoster(hash:hash,date:date,players:people)
+        try db?.set("open-roster-v1",snapshot)
+        return snapshot
+    }
+    private func updateLabels(_ ids:[String]) async -> Bool {
+        async let downloaded=try? matchSources.labels(ids)
+        async let biographies=matchSources.biographies(ids)
+        let (labels,evidence)=await (downloaded,biographies)
+        guard let vm,var people=book?.players else{return false}
+        if let labels,let updated:[Player]=try? vm.call("Feeds","localized",[try people.object(),labels]){people=updated}
+        book?.players=Self.mergeBiographies(people,evidence)
+        return labels != nil || !evidence.countries.isEmpty
+    }
+    private func recordUpdate(_ channel:DataUpdateChannel)throws {
+        lastSync=Date();lastUpdateChannel=channel
+        try db?.set("last-sync",lastSync);try db?.set("last-update-channel",channel.rawValue)
+    }
+    func refresh(channel:DataUpdateChannel) async {
         guard let vm,let db,let initial=book else{return}
-        if syncing {syncAgain=true;return}
-        syncing=true;defer{syncing=false;if syncAgain{syncAgain=false;Task{await self.refresh()}}}
+        if channel == .cached {await startOtherGames();return}
+        guard !syncing else{return}
+        syncing=true;defer{syncing=false}
         let clubList=initial.clubs
         var publicOK=true,licensedOK=false
-        do {
-            let raw=try await HTTP.fixtures()
-            if let current=book {book?.fixtures=try vm.call("Feeds","publicFixtures",[try clubList.object(),try current.fixtures.object(),raw,now])}
-        }catch{publicOK=false}
-        do {
-            let (raw,reference)=try await HTTP.calendar()
+        var scoreFeed:Payload?,calendarFeed:Payload?
+        if channel == .openfootball || channel == .openData {do {
+            let raw=try await matchSources.fixtures()
+            guard raw["name"] as? String=="Italian Serie A 2026/27" else{throw GameError.message("season")}
+            scoreFeed=raw
+        }catch{publicOK=false}}
+        if channel == .calendar || channel == .openData {do {
+            let (raw,reference)=try await matchSources.calendar()
             if let reference{try synchronizeClock(reference)}
-            if let current=book {book?.fixtures=try vm.call("Feeds","communityCalendar",[try clubList.object(),try current.fixtures.object(),raw,now])}
-        }catch{publicOK=false}
-        do {
-            let (hash,date,url)=try await HTTP.manifest()
-            if hash != book?.rosterHash {
-                let binary=try await HTTP.fetch(url).data
-                guard SHA256.hash(data:binary).map({String(format:"%02x",$0)}).joined()==hash else {throw GameError.message("roster")}
-                let rows=try await vm.roster(binary)
-                let old=book?.players ?? []
-                let decoded:[Player]=try vm.call("Feeds","publicPlayers",[try clubList.object(),rows,Payload(),try old.object()])
-                guard Set(decoded.map(\.club)).count==20 else{throw GameError.message("roster")}
-                book?.players=decoded;book?.rosterHash=hash;book?.rosterDate=date
+            calendarFeed=raw
+        }catch{publicOK=false}}
+        if let current=book,scoreFeed != nil || calendarFeed != nil {
+            do {book?.fixtures=try vm.call("Feeds","openSchedule",[try clubList.object(),try current.fixtures.object(),
+                scoreFeed as Any? ?? NSNull(),calendarFeed as Any? ?? NSNull(),now])}catch{publicOK=false}
+        }
+        if channel == .roster || channel == .openData {do {
+            let roster=try await fetchOpenRoster(before:now)
+            if roster.hash != book?.rosterHash {
+                let current=book?.players ?? []
+                let old=try current.object(),raw=try roster.players.object()
+                var fresh:[Player]=[]
+                for club in clubList {
+                    let team:[Player]=try vm.call("Feeds","openPlayers",[club.id,raw,old])
+                    let previous=Dictionary(current.filter{$0.club==club.id}.map{($0.id,$0)},uniquingKeysWith:{a,_ in a})
+                    fresh+=team.map{new in
+                        guard var known=previous[new.id] else{return new}
+                        known.source=new.source;known.revision=new.revision;known.number=new.number
+                        return known
+                    }
+                }
+                book?.players=fresh
             }
-        }catch{publicOK=false}
-        let qids=Array(Set((book?.players ?? []).compactMap(\.qid))).sorted()
-        async let downloadedLabels=try? HTTP.labels(qids)
-        async let downloadedBiographies=HTTP.playerBiographies(qids)
-        if let token=Credential.read() {
+            book?.rosterDate=roster.date;book?.rosterHash=roster.hash
+        }catch{publicOK=false}}
+        if channel == .wikidata || channel == .openData {
+            let ids=Array(Set((book?.players ?? []).compactMap(\.qid))).sorted()
+            let updated=await updateLabels(ids);publicOK=publicOK && updated
+        }
+        if channel == .sportmonks {
+            publicOK=false
+            guard let token=matchSources.token() else{sourceState="access";return}
             let src=FootballSource(token:token)
             do {
                 let (season,reference)=try await src.season()
@@ -345,10 +427,13 @@ final class LeagueStore: ObservableObject {
                         let ready=try await (squad,absent)
                         let result:[Player]=try vm.call("Feeds","squad",[id,ready.0,ready.1,try (book?.players ?? []).object(),season,now])
                         guard result.count>=11 else{throw GameError.message("coverage")};players(id,result)
+                        if anchors != nil,result.allSatisfy({$0.statsCovered==true && $0.availability != "unknown"}){
+                            try db.set("registered-v1-"+id,RegisteredRoster(season:season,observed:now,players:result))
+                        }
                         clubGames[id]=await workload
                     }catch{incomplete=true;if ["rate","access"].contains(error.localizedDescription){throw error}}
                 }
-                try persist();await startOtherGames()
+                try persist()
                 // New and corrected official reports are keyed to the provider revision in the schedule.
                 var known:[String:String]=try db.get("report-revisions-v3") ?? [:]
                 var lastCheck:[String:Double]=try db.get("report-checks-v3") ?? [:]
@@ -375,13 +460,9 @@ final class LeagueStore: ObservableObject {
                 try persist()
             }catch{sourceState=error.localizedDescription=="access" ? "access":error.localizedDescription=="rate" ? "rate":"partial"}
         }else{sourceState=publicOK ? "public":"offline"}
-        if let labels=await downloadedLabels,!labels.isEmpty,let current=book?.players {
-            do {book?.players=try vm.call("Feeds","localized",[try current.object(),labels])}catch{notice=error.localizedDescription}
-        }
-        let evidence=await downloadedBiographies
-        if !evidence.countries.isEmpty,let current=book?.players {book?.players=Self.mergeBiographies(current,evidence)}
-        do {if publicOK || licensedOK {lastSync=Date();try db.set("last-sync",lastSync)};try db.set("source-status",sourceState);try persist()}catch{notice=error.localizedDescription}
+        do {if publicOK || licensedOK {try recordUpdate(channel)};try db.set("source-status",sourceState);try persist()}catch{notice=error.localizedDescription}
         catchUp()
+        await startOtherGames()
     }
     static func revisions(_ tree: [Payload])->[Int:String] {
         var out:[Int:String]=[:]
@@ -499,93 +580,195 @@ final class LeagueStore: ObservableObject {
         }
         return history
     }
-    func start(_ id: String,interactive: Bool=true) async {
-        guard let vm, let db, let f=fixture(id),let hc=club(f.home),let ac=club(f.away) else{return}
-        if interactive {guard !opening else{return};opening=true}
-        defer{if interactive{opening=false}}
+    private struct MatchInputs {
+        var teams:[[Player]]
+        var selections=[Draft(),Draft()]
+        var kits:[String?]=[nil,nil]
+        var mode="open"
+        var rosterDate:String?
+    }
+    private struct RegisteredRoster:Codable {
+        let season:Int
+        let observed:Double
+        let players:[Player]
+    }
+    private func requireOpen(_ f:Fixture)throws {
+        let reason=gate(f)
+        guard reason=="open" else{throw GameError.message(reason)}
+    }
+    private func licensedCheck(_ src:FootballSource,_ f:Fixture) async throws -> (Payload,Fixture) {
+        guard let vm,let pid=f.providerID,let sid=f.seasonID else{throw GameError.message("coverage")}
+        let (raw,_)=try await matchSources.licensedFixture(src,pid)
+        guard let current=fixture(f.id),
+              let checked:Fixture=try vm.call("Feeds","fixture",[try (book?.clubs ?? []).object(),try current.object(),raw,now],as:Fixture?.self),
+              checked.providerID==pid,checked.seasonID==sid else{throw GameError.message("coverage")}
+        if ["live","final"].contains(current.status),checked.status=="scheduled"{return (raw,current)}
+        updateFixture(checked);try persist()
+        return (raw,checked)
+    }
+    private func matchSchedule(_ f:Fixture,channel:DataUpdateChannel) async throws -> Bool {
+        guard let vm else{return false}
+        if channel == .sportmonks {
+            guard let token=matchSources.token() else{return false}
+            let src=FootballSource(token:token)
+            var target=f
+            if target.providerID==nil {
+                let (sid,_)=try await src.season()
+                let schedule=try await src.list("schedules/seasons/\(sid)")
+                let list:[Fixture]=try vm.call("Feeds","schedule",[try (book?.clubs ?? []).object(),try [f].object(),schedule,now])
+                guard let identified=list.first,identified.providerID != nil,identified.seasonID==sid else{return false}
+                if ["final","live"].contains(f.status),identified.status=="scheduled"{return false}
+                updateFixture(identified);try persist();target=identified
+            }
+            _=try await licensedCheck(src,target)
+            return true
+        }
+        let wantsScores=channel == .openfootball || channel == .openData
+        let wantsCalendar=channel == .calendar || channel == .openData
+        guard wantsScores || wantsCalendar else{return false}
+        async let scores:Payload? = wantsScores ? (try? await matchSources.fixtures()) : nil
+        async let table:(Payload,Date?)? = wantsCalendar ? (try? await matchSources.calendar()) : nil
+        let (doc,calendar)=await (scores,table)
+        guard let current=fixture(f.id),
+              let checked:Fixture=try vm.call("Feeds","openFixture",[try (book?.clubs ?? []).object(),try current.object(),
+                  doc as Any? ?? NSNull(),calendar?.0 as Any? ?? NSNull(),now],as:Fixture?.self) else{return false}
+        updateFixture(checked);try persist();return true
+    }
+    private func licensedInputs(_ f:Fixture,src:FootballSource) async throws -> MatchInputs {
+        guard let vm,let sid=f.seasonID,let hid=f.homeID,let aid=f.awayID else{throw GameError.message("coverage")}
+        async let h=src.registered(hid,season:sid);async let a=src.registered(aid,season:sid)
+        async let ha=src.absences(hid);async let aa=src.absences(aid)
+        let (rh,ra,hAbs,aAbs)=try await (h,a,ha,aa)
+        let previous=book?.players ?? []
+        let preHome:[Player]=try vm.call("Feeds","squad",[f.home,rh,hAbs,try previous.object(),sid,now])
+        let preAway:[Player]=try vm.call("Feeds","squad",[f.away,ra,aAbs,try previous.object(),sid,now])
+        let known=previous.filter{$0.club != f.home && $0.club != f.away}+preHome+preAway
+        let loadCutoff=now
+        async let homeForm=recent(src,f.home,before:loadCutoff,base:known)
+        async let awayForm=recent(src,f.away,before:loadCutoff,base:known)
+        async let otherHome=try? src.recentClubFixtures(hid,before:loadCutoff)
+        async let otherAway=try? src.recentClubFixtures(aid,before:loadCutoff)
+        let histories=try await (homeForm,awayForm)
+        let clubGames=await (otherHome,otherAway)
+        let datedRoster=known
+        // Fetch the authoritative fixture after the roster network requests, immediately before reserving it.
+        let (raw,checked)=try await licensedCheck(src,f)
+        try requireOpen(checked)
+        guard let sidelined=raw["sidelined"] as? [Payload] else{throw GameError.message("coverage")}
+        let base=try datedRoster.object()
+        let hp0:[Player]=try vm.call("Feeds","squad",[f.home,rh,sidelined+hAbs,base,sid,now])
+        let ap0:[Player]=try vm.call("Feeds","squad",[f.away,ra,sidelined+aAbs,base,sid,now])
+        let home=try profiles(hp0,history:histories.0,clubGames:clubGames.0,teamID:hid,before:loadCutoff)
+        let away=try profiles(ap0,history:histories.1,clubGames:clubGames.1,teamID:aid,before:loadCutoff)
+        let squads=home+away
+        let ids=Set(squads.map(\.id))
+        let comparison=known.filter{$0.club != f.home && $0.club != f.away && !ids.contains($0.id)}+squads
+        let withReferences:[Player]=try vm.call("Engine","applyTraitReferences",[try squads.object(),try comparison.object()])
+        let hp=withReferences.filter{$0.club==f.home},ap=withReferences.filter{$0.club==f.away}
+        guard Set(hp.map(\.id)).isDisjoint(with:Set(ap.map(\.id))) else{throw GameError.message("coverage")}
+        for (list,history) in [(hp,histories.0),(ap,histories.1)] where !history.isEmpty {
+            guard list.contains(where:{($0.stats["minutes"] ?? 0)>0 || ($0.recent?["minutes"] ?? 0)>0}) else{throw GameError.message("coverage")}
+        }
+        guard hp.count>=11,ap.count>=11,(hp+ap).allSatisfy({$0.statsCovered==true && $0.availability != "unknown"}) else{throw GameError.message("coverage")}
+        let actualHome:Draft=try vm.call("Feeds","selection",[raw,hid,try hp.object()])
+        let actualAway:Draft=try vm.call("Feeds","selection",[raw,aid,try ap.object()])
+        let kits:[String?]=try vm.call("Feeds","kits",[raw,try checked.object()])
+        for (id,list) in [(f.home,hp),(f.away,ap)] {
+            try db?.set("registered-v1-"+id,RegisteredRoster(season:sid,observed:now,players:list))
+            players(id,list)
+        }
+        return MatchInputs(teams:[hp,ap],selections:[actualHome,actualAway],kits:kits,mode:"licensed")
+    }
+    private func cachedInputs(_ f:Fixture,roster:OpenRoster,allowLicensed:Bool) throws -> MatchInputs {
+        guard let vm,let kickoff=f.kickoff else{throw GameError.message("unconfirmed")}
+        if allowLicensed,let sid=f.seasonID {
+            let cached:[RegisteredRoster]=try [f.home,f.away].compactMap {try db?.get("registered-v1-"+$0,as:RegisteredRoster.self)}
+            if cached.count==2,cached.allSatisfy({$0.season==sid && $0.observed<=now && $0.observed>=kickoff-86400 && $0.observed<kickoff && Self.rosterDate(roster.date,before:$0.observed)}),
+               let earliest=cached.map(\.observed).min() {
+                return MatchInputs(teams:cached.map(\.players),mode:"licensed",rosterDate:Date(timeIntervalSince1970:earliest).ISO8601Format())
+            }
+        }
+        let base=try roster.players.object(),old=try (book?.players ?? []).object()
+        let squads:[[Player]]=try [f.home,f.away].map {try vm.call("Feeds","openPlayers",[$0,base,old])}
+        return MatchInputs(teams:squads,rosterDate:roster.date)
+    }
+    func start(_ id:String,interactive:Bool=true,channel:DataUpdateChannel = .cached) async {
+        guard let vm,let db,let initial=fixture(id),let hc=club(initial.home),let ac=club(initial.away),book?.season=="2026/27" else{return}
+        if interactive && opening{return}
+        guard startingIDs.insert(id).inserted else{return}
+        if interactive{opening=true}
+        defer{startingIDs.remove(id);if interactive{opening=false}}
         do {
             guard foreground,online==true else{throw GameError.message("offline")}
-            guard gate(f)=="open" else{throw GameError.message(gate(f))}
-            let epoch=connectionEpoch
-            let manager=clubID
-            guard let token=Credential.read() else{throw GameError.message("connection")}
-            guard let pid=f.providerID,let sid=f.seasonID,let hid=f.homeID,let aid=f.awayID else {throw GameError.message("unconfirmed")}
-            let src=FootballSource(token:token)
-            async let h=src.registered(hid,season:sid);async let a=src.registered(aid,season:sid)
-            async let ha=src.absences(hid);async let aa=src.absences(aid)
-            let (rh,ra,hAbs,aAbs)=try await (h,a,ha,aa)
-            let previous=book?.players ?? []
-            let preHome:[Player]=try vm.call("Feeds","squad",[f.home,rh,hAbs,try previous.object(),sid,now])
-            let preAway:[Player]=try vm.call("Feeds","squad",[f.away,ra,aAbs,try previous.object(),sid,now])
-            let known=previous.filter{$0.club != f.home && $0.club != f.away}+preHome+preAway
-            let playerIDs=Array(Set((preHome+preAway).compactMap(\.qid))).sorted()
-            async let extraBiographies=HTTP.playerBiographies(playerIDs)
-            let loadCutoff=now
-            async let homeForm=recent(src,f.home,before:loadCutoff,base:known)
-            async let awayForm=recent(src,f.away,before:loadCutoff,base:known)
-            async let otherHome=try? src.recentClubFixtures(hid,before:loadCutoff)
-            async let otherAway=try? src.recentClubFixtures(aid,before:loadCutoff)
-            let histories=try await (homeForm,awayForm)
-            let clubGames=await (otherHome,otherAway)
-            let datedRoster=Self.mergeBiographies(known,await extraBiographies)
-            // Fetch the authoritative fixture after the roster network requests, immediately before reserving it.
-            let(raw,serverTime)=try await src.fixture(pid)
-            guard let checked:Fixture=try vm.call("Feeds","fixture",[try (book?.clubs ?? []).object(),try f.object(),raw,serverTime?.timeIntervalSince1970 ?? now],as:Fixture?.self),checked.seasonID==sid,checked.providerID==pid else{throw GameError.message("coverage")}
-            updateFixture(checked)
-            guard let stamp=serverTime,let sidelined=raw["sidelined"] as? [Payload] else{throw GameError.message("coverage")}
-            try synchronizeClock(stamp)
-            guard gate(checked)=="open" else{throw GameError.message(gate(checked))}
-            let base=try datedRoster.object()
-            let hp0:[Player]=try vm.call("Feeds","squad",[f.home,rh,sidelined+hAbs,base,sid,now])
-            let ap0:[Player]=try vm.call("Feeds","squad",[f.away,ra,sidelined+aAbs,base,sid,now])
-            let home=try profiles(hp0,history:histories.0,clubGames:clubGames.0,teamID:hid,before:loadCutoff)
-            let away=try profiles(ap0,history:histories.1,clubGames:clubGames.1,teamID:aid,before:loadCutoff)
-            let squads=home+away
-            let ids=Set(squads.map(\.id))
-            let comparison=known.filter{$0.club != f.home && $0.club != f.away && !ids.contains($0.id)}+squads
-            let withReferences:[Player]=try vm.call("Engine","applyTraitReferences",[try squads.object(),try comparison.object()])
-            let hp=withReferences.filter{$0.club==f.home},ap=withReferences.filter{$0.club==f.away}
-            guard Set(hp.map(\.id)).isDisjoint(with:Set(ap.map(\.id))) else{throw GameError.message("coverage")}
-            for (list,history) in [(hp,histories.0),(ap,histories.1)] where !history.isEmpty {
-                guard list.contains(where:{($0.stats["minutes"] ?? 0)>0 || ($0.recent?["minutes"] ?? 0)>0}) else{throw GameError.message("coverage")}
+            let epoch=connectionEpoch,manager=clubID
+            try await ensureMatchClock()
+            var updated=(try? await matchSchedule(initial,channel:channel)) ?? false
+            guard let f=fixture(id) else{throw GameError.message("unconfirmed")}
+            try requireOpen(f)
+            let wantsRoster=channel == .roster || channel == .openData
+            let wantsLabels=channel == .wikidata || channel == .openData
+            let fresh=wantsRoster ? try? await fetchOpenRoster(before:now) : nil
+            if fresh != nil {updated=true}
+            if wantsLabels {
+                let ids=Array(Set((fresh?.players ?? book?.players ?? []).filter{$0.club==f.home || $0.club==f.away}.compactMap(\.qid))).sorted()
+                if await updateLabels(ids){updated=true}
             }
-            players(f.home,hp);players(f.away,ap)
-            let controller=interactive ? (clubID==f.home ? 0:clubID==f.away ? 1:-1):-1
-            if interactive && (controller<0 || manager != clubID) {throw GameError.message("control")}
-            if !interactive && [f.home,f.away].contains(clubID) {return}
-            let actualHome:Draft=try vm.call("Feeds","selection",[raw,hid,try hp.object()])
-            let actualAway:Draft=try vm.call("Feeds","selection",[raw,aid,try ap.object()])
-            let homeDraft:Draft?=try db.get("draft-"+f.home),awayDraft:Draft?=try db.get("draft-"+f.away)
-            let drafts=[controller==0 ? (homeDraft ?? actualHome):actualHome,controller==1 ? (awayDraft ?? actualAway):actualAway]
-            let matchKits:[String?]=try vm.call("Feeds","kits",[raw,try checked.object()])
-            let start=now
-            let teamForm:[[String:Double]]=try vm.call("Feeds","teamForm",[try checked.object(),try (book?.fixtures ?? []).object(),try (book?.clubs ?? []).object(),min(start,stamp.timeIntervalSince1970),book?.season ?? ""])
-            let input:Payload=["f":try checked.object(),"clubs":try [hc,ac].object(),"players":try [hp,ap].object(),"drafts":try drafts.object(),"now":start,"verifiedAt":stamp.timeIntervalSince1970,"seed":Int.random(in:1...Int(UInt32.max)),"controlled":controller,"verified":true,"kits":try matchKits.object(),"teamForm":teamForm]
-            guard gate(checked)=="open" else{throw GameError.message(gate(checked))}
-            let state:String=try vm.call("Device","start",[input])
+            var inputs:MatchInputs?
+            if channel == .sportmonks,updated,let token=matchSources.token(){
+                inputs=try? await licensedInputs(f,src:FootballSource(token:token))
+                updated=inputs != nil
+            }
+            let material:MatchInputs
+            if let inputs {material=inputs}
+            else {
+                let currentRoster=try fresh ?? cachedRoster(before:now)
+                material=try cachedInputs(f,roster:currentRoster,allowLicensed:true)
+            }
             guard foreground,online==true,epoch==connectionEpoch else{throw GameError.message("offline")}
-            guard let kickoff=checked.kickoff,now<kickoff else {throw GameError.message("closed")}
+            guard let checked=fixture(id) else{throw GameError.message("unconfirmed")}
+            try requireOpen(checked)
+            let controller=interactive ? (manager==f.home ? 0:manager==f.away ? 1:-1):-1
+            if interactive && (controller<0 || manager != clubID){throw GameError.message("control")}
+            if !interactive && [f.home,f.away].contains(clubID){return}
+            var drafts=material.selections
+            if controller>=0,let chosen:Draft=try db.get("draft-"+manager){drafts[controller]=chosen}
+            let start=now
+            let form:[[String:Double]]=try vm.call("Feeds","teamForm",[try checked.object(),try (book?.fixtures ?? []).object(),try (book?.clubs ?? []).object(),start,book?.season ?? ""])
+            var input:Payload=["f":try checked.object(),"clubs":try [hc,ac].object(),"players":try material.teams.object(),"drafts":try drafts.object(),
+                "now":start,"verifiedAt":start,"seed":Int.random(in:1...Int(UInt32.max)),"controlled":controller,"verified":true,
+                "kits":try material.kits.object(),"teamForm":form,"dataMode":material.mode,"dataChannel":channel.rawValue,"usedCachedData":!updated]
+            if let date=material.rosterDate{input["rosterAsOf"]=date}
+            let state:String=try vm.call("Device","start",[input])
+            try requireOpen(checked)
+            guard let kickoff=checked.kickoff else{throw GameError.message("unconfirmed")}
             try db.reserve(id,at:start,kickoff:kickoff,state:state)
             let _:String=try vm.call("Device","restore",[state])
-            resident.insert(id);matches=try db.drafts();try persist()
+            resident.insert(id);matches=try db.drafts()
+            if updated {try recordUpdate(channel)}
+            try persist()
             if interactive{viewGame(id)}
         }catch{if interactive{notice=error.localizedDescription}}
     }
-    func openGame(_ id:String) async {
+    func openGame(_ id:String,channel:DataUpdateChannel = .cached) async {
         guard let match=matches.first(where:{$0.id==id}) else{return}
         guard online==true else{notice="offline";return}
-        if match.pausedAt==nil {viewGame(id);return}
-        guard !opening,let vm,let db,let f=fixture(id),let pid=f.providerID else{return}
+        if match.pausedAt==nil{viewGame(id);return}
+        guard !opening,let vm,let db,let f=fixture(id) else{return}
         opening=true;defer{opening=false}
         do {
             guard foreground,online==true else{throw GameError.message("offline")}
-            guard let token=Credential.read() else{throw GameError.message("connection")}
             let epoch=connectionEpoch
-            let (raw,reference)=try await FootballSource(token:token).fixture(pid)
-            guard let reference,let checked:Fixture=try vm.call("Feeds","fixture",[try (book?.clubs ?? []).object(),try f.object(),raw,reference.timeIntervalSince1970],as:Fixture?.self),
-                  checked.providerID==pid,checked.seasonID==f.seasonID else{throw GameError.message("coverage")}
-            try synchronizeClock(reference)
-            updateFixture(checked);try persist()
+            try await ensureMatchClock()
+            var updated=(try? await matchSchedule(f,channel:channel)) ?? false
+            if channel == .roster || channel == .openData {
+                if (try? await fetchOpenRoster(before:now)) != nil{updated=true}
+            }
+            if channel == .wikidata || channel == .openData {
+                let ids=Array(Set((book?.players ?? []).filter{$0.club==f.home || $0.club==f.away}.compactMap(\.qid))).sorted()
+                if await updateLabels(ids){updated=true}
+            }
+            guard let checked=fixture(id) else{throw GameError.message("unconfirmed")}
+            if updated{try recordUpdate(channel);try persist()}
             try expirePaused(confirmed:[id])
             guard let paused=matches.first(where:{$0.id==id})?.pausedAt else{throw GameError.message("closed")}
             guard foreground,online==true,epoch==connectionEpoch else{throw GameError.message("offline")}

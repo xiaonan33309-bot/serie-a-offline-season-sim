@@ -1,6 +1,18 @@
 import Foundation
 import CryptoKit
 
+struct MatchStartSources {
+    var fixtures: () async throws -> Payload = HTTP.fixtures
+    var calendar: () async throws -> (Payload, Date?) = HTTP.calendar
+    var manifest: () async throws -> (String, String, URL) = HTTP.manifest
+    var download: (URL) async throws -> Data = { try await HTTP.fetch($0).data }
+    var clock: () async throws -> Date = HTTP.trustedTime
+    var labels: ([String]) async throws -> Payload = HTTP.labels
+    var biographies: ([String]) async -> HTTP.Biographies = HTTP.playerBiographies
+    var token: () -> String? = { Credential.read() }
+    var licensedFixture: (FootballSource, Int) async throws -> (Payload, Date?) = { try await $0.fixture($1) }
+}
+
 struct Response {
     let data: Data
     let date: Date?
@@ -10,8 +22,9 @@ struct Response {
     }
 }
 struct HTTP {
-    static func fetch(_ url: URL, token: String? = nil) async throws -> Response {
-        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:25)
+    static func fetch(_ url: URL, token: String? = nil, head:Bool=false) async throws -> Response {
+        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:head ? 8:25)
+        if head {request.httpMethod="HEAD";request.setValue("no-cache",forHTTPHeaderField:"Cache-Control")}
         request.setValue("TouchlineFootball/0.1 (iOS; Serie A)",forHTTPHeaderField:"User-Agent")
         if let token {
             guard url.scheme=="https",url.host=="api.sportmonks.com" else {throw GameError.message("source")}
@@ -28,9 +41,27 @@ struct HTTP {
         let fmt=DateFormatter();fmt.locale=Locale(identifier:"en_US_POSIX");fmt.timeZone=TimeZone(secondsFromGMT:0);fmt.dateFormat="EEE, dd MMM yyyy HH:mm:ss zzz"
         let clock=response.value(forHTTPHeaderField:"Date").flatMap(fmt.date(from:))
         let age=Double(response.value(forHTTPHeaderField:"Age") ?? "0") ?? 1e9
-        return Response(data:data,date:age<=3 ? clock:nil)
+        return Response(data:data,date:age>=0 && age<=3 ? clock?.addingTimeInterval(age):nil)
     }
     static let publicRoot=URL(string:"https://florentfougeres.github.io/OpenFootballBase/data/")!
+    // A fresh HEAD on the existing public host transfers no football data. MediaWiki
+    // can also attest UTC by echoing an unpredictable nonce with its current timestamp.
+    static func trustedTime() async throws -> Date {
+        var headersURL=URLComponents(string:"https://raw.githubusercontent.com/openfootball/football.json/master/README.md")!
+        headersURL.queryItems=[URLQueryItem(name:"clock",value:UUID().uuidString)]
+        if let response=try? await fetch(headersURL.url!,head:true),let date=response.date{return date}
+        for host in ["it.wikipedia.org", "en.wikipedia.org"] {
+            let nonce = UUID().uuidString
+            var url = URLComponents(string: "https://" + host + "/w/api.php")!
+            url.queryItems = ["action":"query", "format":"json", "curtimestamp":"1", "requestid":nonce]
+                .map { URLQueryItem(name:$0.key, value:$0.value) }
+            if let reply = try? await fetch(url.url!).json(), reply["requestid"] as? String == nonce,
+               let value = reply["curtimestamp"] as? String, let date = ISO8601DateFormatter().date(from:value) {
+                return date
+            }
+        }
+        throw GameError.message("clock")
+    }
     static func fixtures() async throws -> Payload {
         try await fetch(URL(string:"https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/it.1.json")!).json()
     }
@@ -44,7 +75,9 @@ struct HTTP {
     static func manifest() async throws -> (String,String,URL) {
         let data=try await fetch(publicRoot.appendingPathComponent("manifest.json")).json()
         guard let seasons=data["seasons"] as? Payload,let season=seasons["2026/27"] as? Payload,let files=season["files"] as? Payload,let squad=files["squad"] as? Payload,
-              let hash=squad["sha256"] as? String,let path=squad["path"] as? String,path.hasPrefix("squad/"),!path.contains(".."),let date=data["generated_at"] as? String else{throw GameError.message("roster")}
+              let hash=squad["sha256"] as? String,hash.range(of:#"^[0-9a-f]{64}$"#,options:.regularExpression) != nil,
+              let path=squad["path"] as? String,path.range(of:#"^squad/2026-27\.[0-9a-f]+\.parquet$"#,options:.regularExpression) != nil,
+              let date=data["generated_at"] as? String else{throw GameError.message("roster")}
         return (hash,date,publicRoot.appendingPathComponent(path))
     }
     static func labels(_ ids: [String]) async throws -> Payload {

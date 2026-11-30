@@ -33,6 +33,26 @@ test('24-hour half-open window, fixture status, missing times and replay',()=>{
  assert.throws(()=>Engine.make(game({now:f.kickoff})),/window/);
  assert.throws(()=>Engine.make(game({verified:false})),/coverage/);
 });
+test('a registered open roster can play a full match without a provider account or made-up absences',()=>{
+ const fixture=seed.fixtures.find(item=>item.id==='26-JUV-UDI');
+ const clubs=[fixture.home,fixture.away].map(id=>seed.clubs.find(club=>club.id===id));
+ const players=clubs.map(club=>Feeds.openPlayers(club.id,seed.players,[]));
+ const now=fixture.kickoff-3600;
+ const input={f:fixture,clubs,players,now,verifiedAt:now,verified:true,seed:42007,controlled:0,
+   rosterAsOf:seed.rosterDate,dataMode:'open',dataChannel:'cached',usedCachedData:true};
+ const state=Engine.make(input);
+ assert.equal(state.dataChannel,'cached');
+ assert.equal(state.teams[0].ids.filter(Boolean).length,11);
+ assert.equal(state.teams[1].ids.filter(Boolean).length,11);
+ for(const team of state.teams)assert.ok(Object.values(team.squad).every(p=>p.availability==='unknown'));
+ Engine.advance(state,now+3*3600);
+ assert.equal(state.phase,'final');
+ assert.ok(Engine.report(state).filter(p=>p.stats.minutes>0).length>=22);
+ assert.throws(()=>Engine.make({...input,rosterAsOf:new Date((now+60)*1000).toISOString()}),/roster/);
+ assert.throws(()=>Engine.make({...input,players:[players[1],players[0]]}),/roster/);
+ assert.throws(()=>Engine.make({...input,now:fixture.kickoff}),/window/);
+ assert.throws(()=>Engine.make({...input,f:{...fixture,status:'final'}}),/window/);
+});
 test('background deadline is non-mutating and incremental and single-wake runs reach identical full time',()=>{
  const input=game(),id=input.f.id,raw=Device.start(input);
  Device.restore(raw);Device.tick(id,input.now+257);

@@ -9,9 +9,13 @@ A single-player iPhone football manager for Italy's 2026/27 Serie A season. Choo
 - Select a formation, starters and substitutes from eligible players. The pitch shows their shirt numbers and kit colours. The commentary identifies the players in English, Simplified Chinese or Japanese. Language follows the system by default and can be changed in Settings.
 - Compare official results and standings with your own simulated season. Both sets of match and player records stay on the device. Simulated reports include shots, headed attempts, shots from crosses and expected goals (xG) for each player.
 
-### Playing offline and refreshing real fixtures
+### Choosing the data for matchday
 
-You can open the app, browse the bundled or cached season, prepare a lineup and read saved reports offline. The app refreshes available data directly from its sources when opened. Starting a simulation of a real fixture requires a connection and a personal Sportmonks token with coverage for the competition, lineups, injuries and match statistics. Enter the token in Settings. The app stores it in the iOS Keychain. Running the engine example and automated tests requires no football-data account.
+You can browse the season, prepare a lineup and read saved reports offline. At launch, before starting a fixture or when resuming an interrupted match, choose **Use existing data**, one source, or **All public sources**. Settings offers the same choice. Bringing the app back to the foreground does not start a download. If you use saved data, recent changes may be missing. Check the last sync and the roster snapshot date on the selection screen.
+
+Openfootball provides fixtures and scores, Italian Wikipedia supplies published kickoff times, OpenFootballBase supplies registered squads and shirt numbers, and Wikidata supplies names and biographical records. You can simulate an eligible fixture with public data. Injuries and suspensions are marked unconfirmed in that mode. An optional personal Sportmonks token can provide additional match, absence and player statistics according to the coverage on your account. Saving the token in Settings updates Keychain only. Select Sportmonks when you want to fetch those records. The game charges no fee per simulation.
+
+A new or resumed fixture requires a connection and a trusted clock to enforce the real kickoff window. Choosing existing data skips football-data downloads. Without a usable clock anchor, the app can still request the current time. A resumed simulation keeps its checkpoint, score and lineups.
 
 When iOS suspends the app in the background, the engine can catch up from the saved state on a system wake or on return. A detected network loss or explicit match interruption freezes the checkpoint. Re-enter before real kickoff to resume with the original score, lineup and random state. An interrupted match that expires yields no simulated result. Only full time commits simulated points and player reports.
 
@@ -19,7 +23,7 @@ When iOS suspends the app in the background, the engine can catch up from the sa
 
 1. On a Mac with Xcode 26 or later, open [Touchline.xcodeproj](Touchline.xcodeproj).
 2. Choose the **Touchline** scheme and an iPhone simulator running iOS 17 or later. Press **Run**. For a physical device, select your own development team in Signing & Capabilities.
-3. Choose your club. Start with the schedule or standings. Open Settings to change the language or connect your own football-data account.
+3. Choose your club and a data source, or continue with the bundled season. Open Settings to change your language, refresh selected data or connect an optional Sportmonks account.
 
 `Touchline` is the internal Xcode project and scheme name. SwiftUI handles the screens, SpriteKit renders the pitch, JavaScriptCore runs the match logic and SQLite stores the season and both report histories. There is no application backend to deploy.
 

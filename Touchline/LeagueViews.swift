@@ -165,20 +165,26 @@ struct SettingsView:View{
             }
             Section(l.tr("数据同步","Data sync","データ同期")){
                 Text(l.sourceLabel())
-                if let date=l.lastSync{Text(date,format:.dateTime.year().month().day().hour().minute()).font(.caption).foregroundStyle(.secondary)}
-                Button{Task{await l.refresh()}}label:{HStack{Text(l.tr("立即更新","Refresh now","今すぐ更新"));Spacer();if l.syncing{ProgressView()}}}.disabled(l.syncing)
+                if let channel=l.lastUpdateChannel{
+                    LabeledContent(l.tr("最近更新来源","Last update source","直近の更新元"),value:channel.title(l.language))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                DataUpdateLabel().font(.footnote).foregroundStyle(.secondary)
+                DataChoiceButton(action:.refresh){HStack{Text(l.tr("选择更新来源","Choose a data source","更新するデータを選ぶ"));Spacer();if l.syncing{ProgressView()}}}.disabled(l.syncing)
             }
             Section{
-                Button(l.hasProvider ? l.tr("更换数据账户","Change data account","データアカウントの変更"):l.tr("连接 Sportmonks","Connect Sportmonks","Sportmonksに接続")){edit=true}
+                Button(l.hasProvider ? l.tr("更换 Sportmonks 令牌","Change Sportmonks token","Sportmonksトークンを変更"):l.tr("连接 Sportmonks","Connect Sportmonks","Sportmonksに接続")){edit=true}
                 if l.hasProvider{Button(l.tr("断开连接","Disconnect","接続を解除"),role:.destructive){Task{await l.setToken("")}}}
-            }header:{Text(l.tr("赛前数据","Pre-match data","試合前データ"))}footer:{Text(l.tr("使用有意甲覆盖权限的个人令牌。iPhone 直接访问供应方，令牌保存在本机钥匙串。","Use a personal token with Serie A coverage. The iPhone contacts the provider directly and keeps your token in Keychain.","セリエAに対応した個人トークンを使用します。端末から直接接続し、トークンはキーチェーンに保存します。"))}
+            }header:{Text(l.tr("可选数据源","Optional data source","任意のデータ提供元"))}footer:{
+                Text(l.tr("默认使用公开赛程和名单，游戏不按场收费。已有意甲数据权限的玩家可以连接 Sportmonks，补充伤停和球员统计。个人令牌保存在本机钥匙串。","Public fixtures and squads are included. The game charges no fee per simulation. If you have Sportmonks Serie A coverage, connect it for injury reports and player statistics. Your token stays in Keychain.","公開日程と選手名簿でプレイでき、試合ごとの料金はかかりません。セリエAを利用できるSportmonksアカウントがあれば、けがや選手成績を取得できます。トークンは端末のキーチェーンに保存されます。"))
+            }
             Link(l.tr("隐私政策","Privacy Policy","プライバシーポリシー"),
                  destination:URL(string:"https://github.com/xiaonan33309-bot/serie-a-offline-season-sim/blob/main/PRIVACY.md")!)
             NavigationLink(l.tr("数据与开源许可","Data & open-source notices","データ・ライセンス")){ScrollView{Text((try? Runtime.resource("Notices","txt")) ?? "").font(.footnote).textSelection(.enabled).padding()}.navigationTitle(l.tr("来源","Credits","出典"))}
         }.navigationTitle(l.tr("设置","Settings","設定"))
         .sheet(isPresented:$edit,onDismiss:{token=""}){NavigationStack{Form{
             SecureField(l.tr("个人访问令牌","Personal API token","個人APIトークン"),text:$token).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button(l.tr("保存并同步","Save & sync","保存して同期")){let value=token;token="";edit=false;Task{await l.setToken(value)}}.disabled(token.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            Button(l.tr("保存令牌","Save token","トークンを保存")){let value=token;token="";edit=false;Task{await l.setToken(value)}}.disabled(token.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
         }.navigationTitle("Sportmonks").toolbar{ToolbarItem(placement:.cancellationAction){Button(l.tr("取消","Cancel","キャンセル")){edit=false}}}}.presentationDetents([.medium])}
     }
 }
@@ -211,6 +217,9 @@ struct PlayerView:View{
                     LabeledContent(l.tr("伤停核验于","Availability checked","出場可否の確認日時")){
                         Text(Date(timeIntervalSince1970:checked),format:.dateTime.month().day().hour().minute())
                     }.font(.caption).foregroundStyle(.secondary)
+                } else if !["available","out","suspended","doubtful"].contains(p.availability) {
+                    Text(l.tr("公开名单没有确认该球员的伤病或停赛情况。","The public squad list does not confirm this player’s injury or suspension status.","公開名簿では、この選手のけが・出場停止の状況は確認できません。"))
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             playingTraits(profile,role:p.role,minutes:p.stats["minutes"])

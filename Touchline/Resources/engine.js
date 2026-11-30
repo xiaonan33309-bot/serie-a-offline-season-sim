@@ -435,12 +435,21 @@ function manpowerRate(difference,params){
 function make(input){
   const {f,clubs,players,drafts,now,seed,kits}=input;
   if(windowReason(f,now,false)!=='open')throw Error('window');
-  if(!input.verified||!players.every(list=>list.length>=11&&list.every(p=>p.availability!=='unknown'&&p.statsCovered===true)))throw Error('coverage');
+  if(!input.verified||!Array.isArray(players)||players.length!==2||!players.every(list=>list.length>=11))throw Error('coverage');
+  if(input.dataMode==='open'){
+    const published=Date.parse(input.rosterAsOf)/1000;
+    if(!Number.isFinite(published)||!Number.isFinite(input.verifiedAt)||published>input.verifiedAt||
+       input.verifiedAt>now||input.verifiedAt>=f.kickoff||clubs[0].id!==f.home||clubs[1].id!==f.away||
+       players.some((list,i)=>list.some(p=>p.club!==clubs[i].id||!p.en||!p.id||!p.source?.includes('2026-2027')||
+         !/^\d+$/.test(p.revision||'')||p.availability!=='unknown'||p.statsCovered!==false))||
+       new Set(players.flat().map(p=>p.id)).size!==players.flat().length)throw Error('roster');
+  }else if(!players.every(list=>list.every(p=>p.availability!=='unknown'&&p.statsCovered===true)))throw Error('coverage');
   const colors=kitPair(...clubs,kits);
   const teams=clubs.map((c,i)=>makeSide(c,players[i],drafts?.[i]?.shape||'4-3-3',drafts?.[i]?.ids,colors[i],drafts?.[i]?.bench));
   for(const team of teams)for(const p of Object.values(team.squad))p.stats.offsides=0;
   const s={version:1,rulesVersion:2,referee:{lost:0,delay:0,waiting:false},model:model.version,coefficients:{xg:model.xg,xt:model.xt,teamModel:model.teamModel},fixture:f.id,realKickoff:f.kickoff,start:now,verifiedAt:input.verifiedAt??now,seed:(seed>>>0)||1,rng:(seed>>>0)||1,
     decisionVersion:3,controlled:input.controlled??-1,kitConfirmed:!!(kits?.[0]&&kits?.[1]),teams,score:[0,0],side:0,owner:teams[0].ids[9],assist:null,half:1,phase:'playing',play:0,inHalf:0,elapsed:0,next:0,stoppages:0,added:null,events:[],pending:[null,null],lastAction:'kickoff'};
+  if(input.dataMode)Object.assign(s,{dataMode:input.dataMode,dataChannel:input.dataChannel,rosterAsOf:input.rosterAsOf,usedCachedData:input.usedCachedData});
   const plan=venuePlan(teams,model);
   if(plan)s.venuePlan=plan;
   if(model.matchContext?.version===1){

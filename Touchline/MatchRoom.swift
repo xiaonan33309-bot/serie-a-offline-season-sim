@@ -14,6 +14,7 @@ struct MatchRoom:View{
                 Label(l.tr("本半场至少补时 \(added/60) 分钟","At least \(added/60) minutes added this half","このハーフの追加時間は最低\(added/60)分"),systemImage:"timer").font(.subheadline.bold()).foregroundStyle(Ink.leaf)
             }
             HStack{Text(g.confirmed ? l.tr("当场球衣 · 门将预计配色","Match kits · estimated GK kits","試合ユニフォーム・GKは予測色"):l.tr("预计配色","Estimated kits","予測カラー"));Spacer();Text(g.half==1 ? "\(g.teams[0].club) →":"← \(g.teams[0].club)")}.font(.caption).foregroundStyle(.white.opacity(0.78))
+            MatchDataProvenance(game:g).font(.caption).tint(Ink.leaf).foregroundStyle(.white)
             if l.canControl(g) {
                 HStack(spacing:12){
                     Button{panel = .tactics}label:{Label(l.tr("战术板","Tactics","戦術ボード"),systemImage:"rectangle.3.group").frame(maxWidth:.infinity,minHeight:32)}
@@ -130,13 +131,44 @@ extension MatchEvent {
         }
     }
 }
+private struct MatchDataProvenance:View {
+    @EnvironmentObject var l:LeagueStore
+    let game:LiveGame
+    var body:some View {
+        if let mode=game.dataMode {
+            DisclosureGroup {
+                VStack(alignment:.leading,spacing:5) {
+                    if let label=game.dataChannel.flatMap(DataUpdateChannel.init(rawValue:)) {
+                        Text(l.tr("所选来源","Selected source","選択した取得先")+" · "+label.title(l.language))
+                    }
+                    if game.usedCachedData==true {
+                        Text(l.tr("使用本机保存的资料，比赛前的最新变化可能尚未反映。","Using saved data. Recent changes may be missingame.","端末の保存データを使用しています。直前の変更が反映されていない場合があります。"))
+                    }
+                    if let time=game.verifiedAt {
+                        Text(l.tr("开赛窗口核验时间","Start window checked","開始可能時間の確認")+" · "+l.language.kickoffLabel(time))
+                    }
+                    if let raw=game.rosterAsOf,let date=rosterSnapshotDate(raw) {
+                        Text(l.tr("名单版本日期","Roster snapshot","名簿の更新日時")+" · "+l.language.kickoffLabel(date.timeIntervalSince1970))
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            } label: {
+                Text(mode=="open"
+                     ? l.tr("公开名单 · 伤停未确认","Public squads · injuries unconfirmed","公開名簿・けがと出場停止は未確認")
+                     : l.tr("赛前资料 · Sportmonks","Pre-match data · Sportmonks","試合前データ・Sportmonks"))
+            }
+        }
+    }
+}
 struct ArchiveCommentary:View{
     @EnvironmentObject var l:LeagueStore
     let id:String
     @State private var state:LiveGame?
     @State private var events:[MatchEvent]=[]
     var body:some View{
-        List{if let state{ForEach(events){e in HStack(alignment:.firstTextBaseline){Text(e.stamp).font(.caption.monospacedDigit()).frame(width:45);Text(comment(e,state,l)).font(.subheadline)}}}}
+        List{if let state{
+            if state.dataMode != nil {MatchDataProvenance(game:state)}
+            ForEach(events){e in HStack(alignment:.firstTextBaseline){Text(e.stamp).font(.caption.monospacedDigit()).frame(width:45);Text(comment(e,state,l)).font(.subheadline)}}
+        }}
             .navigationTitle(l.tr("全场文字记录","Full commentary","全実況")).onAppear{do{let archive=try l.archived(id);state=archive.0;events=archive.1}catch{l.notice=error.localizedDescription}}
     }
 }

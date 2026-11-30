@@ -183,6 +183,10 @@ struct LineupFitnessInput: Encodable, Equatable {
         recentAppearanceFixtures=player.recentAppearanceFixtures
     }
 }
+enum DataUpdateChannel: String, CaseIterable {
+    case cached, openfootball, calendar, roster, wikidata, sportmonks, openData
+}
+
 struct Player: Codable, Identifiable, Named {
     let id, club, en, role: String
     var zh, ja, original, qid, source, revision, reason: String?
@@ -211,6 +215,7 @@ struct Fixture: Codable, Identifiable {
     var score: [Int]?
     var providerID, seasonID, homeID, awayID: Int?
     var formVerifiedAt: Double?
+    var kickoffSource: String?
 }
 struct Season: Codable {
     let season: String
@@ -309,6 +314,11 @@ struct MatchEvent: Codable, Identifiable {
     var stamp: String { added > 0 ? "\(minute)+\(added)′" : "\(minute)′" }
 }
 struct LiveGame: Codable {
+    var dataMode: String?
+    var dataChannel: String?
+    var verifiedAt: Double?
+    var rosterAsOf: String?
+    var usedCachedData: Bool?
     var rulesVersion: Int?
     let fixture: String
     var phase: String

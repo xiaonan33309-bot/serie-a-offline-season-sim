@@ -56,27 +56,90 @@ function romeTime(year,month,day,hour,minute){
   const summer=month>2&&month<9||month===2&&(day>lastSunday(2)||day===lastSunday(2)&&hour>=3)||month===9&&(day<lastSunday(9)||day===lastSunday(9)&&hour<2);
   return Date.UTC(year,month,day,hour-(summer?2:1),minute)/1000;
 }
-function publicFixtures(clubs,base,doc,now){
-  const updates=new Map();
-  for(const m of doc.matches||[]){
-    const home=clubID(clubs,m.team1),away=clubID(clubs,m.team2);
-    const score=Array.isArray(m.score)?m.score:m.score?.ft;
-    if(!home||!away)continue;
-    const patch={},date=String(m.date||'').match(/^(\d{4})-(\d{2})-(\d{2})$/),time=String(m.time||'').match(/^(\d{2}):(\d{2})$/);
-    if(date&&time)patch.kickoff=romeTime(+date[1],+date[2]-1,+date[3],+time[1],+time[2]);
-    if(Array.isArray(score)&&score.length===2&&score.every(Number.isInteger)&&Date.parse(m.date+'T00:00:00Z')<=now*1000){patch.status='final';patch.score=score}
-    updates.set(home+'-'+away,patch);
-  }
-  return base.map(f=>{
-    const update=updates.get(f.home+'-'+f.away);
-    if(!update)return f;
-    if(f.providerID){
-      // Keep an official correction and its fixture ID. A formerly connected account
-      // must still be able to learn that a previously scheduled fixture has ended.
-      if(f.status==='final'||update.status!=='final')return f;
-    }
-    return {...f,...update};
+function openPlayers(club,roster,previous){
+  const known=new Map(previous.filter(p=>p.club===club).map(p=>[p.id,p]));
+  return roster.filter(p=>p.club===club).map(p=>{
+    const prior=known.get(p.id)||{};
+    if(!p.en||!p.id||!p.source?.includes('2026-2027')||!/^\d+$/.test(p.revision||''))throw Error('roster');
+    // Only the open season registration and stable biographical fields are evidence.
+    // Cached subscription statistics and absences have no observation time in older saves.
+    return {id:p.id,club,en:prior.en||p.en,original:p.original,zh:prior.zh||p.zh,ja:prior.ja||p.ja,
+      qid:p.qid,role:p.role,number:p.number,source:p.source,revision:p.revision,
+      availability:'unknown',stats:{},statsCovered:false,countries:prior.countries||p.countries,
+      birthDate:prior.wikidataBirthDate||p.wikidataBirthDate,positionEvidence:prior.positionEvidence||p.positionEvidence};
   });
+}
+function validMatchDate(value){
+  return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&value>='2026-07-01'&&value<'2027-07-01'&&
+    Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+}
+function scoreObservation(m){
+  const day=m.date;
+  if(!validMatchDate(day))return null;
+  const score=Array.isArray(m.score)?m.score:m.score?.ft;
+  const time=typeof m.time==='string'?m.time.match(/^([01]?\d|2[0-3]):([0-5]\d)$/):null;
+  const [y,month,d]=day.split('-').map(Number);
+  const kickoff=time?romeTime(y,month-1,d,+time[1],+time[2]):null;
+  const finished=Array.isArray(score)&&score.length===2&&score.every(v=>Number.isInteger(v)&&v>=0);
+  const state=String(m.status||'').toLowerCase();
+  const status=finished?'final':m.postponed||/postpon|suspend|cancel|abandon|rinvi/.test(state)?'postponed':
+    /live|in.?play|half.?time/.test(state)?'live':/tba|tbd|unconfirm|pending/.test(state)||m.time&&!time?'unconfirmed':
+    time?'scheduled':'roundDate';
+  return {day,kickoff,status,score:finished?score:null,kickoffSource:'openfootball'};
+}
+function openObservations(clubs,doc){
+  const rows=new Map();
+  for(const m of doc?.matches||[]){
+    const home=clubID(clubs,m.team1),away=clubID(clubs,m.team2),entry=scoreObservation(m);
+    if(!home||!away||!entry)continue;
+    const id=home+'-'+away;
+    if(!rows.has(id))rows.set(id,[]);
+    rows.get(id).push(entry);
+  }
+  return rows;
+}
+function combineObserved(f,updates){
+  if(!updates.length)return null;
+  if(f.status==='final'&&f.providerID)return f;
+  const final=updates.find(o=>o.status==='final');
+  if(final)return {...f,...final,kickoff:final.kickoff??(f.day===final.day?f.kickoff:null),formVerifiedAt:null};
+  if(['final','live'].includes(f.status))return f;
+  const stopped=updates.find(o=>['postponed','live','unconfirmed'].includes(o.status));
+  if(stopped)return {...f,...stopped,kickoff:null,score:null};
+  const times=updates.filter(o=>o.status==='scheduled'&&o.kickoff!=null);
+  if(times.length){
+    if(times.some(o=>o.kickoff!==times[0].kickoff))return {...f,status:'unconfirmed',kickoff:null,score:null};
+    return {...f,...times[0],score:null};
+  }
+  // A missing individual kickoff in the round schedule can withdraw this source's
+  // own earlier time. A generic round date cannot withdraw another source's time.
+  if(updates.some(o=>o.kickoffSource===f.kickoffSource))return {...f,status:'unconfirmed',kickoff:null,score:null};
+  return null;
+}
+function observedFixtures(clubs,base,doc,wiki,now){
+  const scores=openObservations(clubs,doc);
+  let calendar=[];
+  if(wiki){
+    // An untouched row must not attest data already stored on the device.
+    const blank=base.map(f=>({...f,status:'unconfirmed',providerID:null,kickoff:null,score:null}));
+    try{calendar=communityCalendar(clubs,blank,wiki,now)}catch{}
+  }
+  return base.map((f,i)=>{
+    const obs=scores.get(f.home+'-'+f.away)||[],w=calendar[i];
+    if(w?.calendarDay)obs.push({day:w.calendarDay,kickoff:w.kickoff,status:w.status,score:w.score,kickoffSource:'calendar'});
+    return combineObserved(f,obs);
+  });
+}
+function openFixture(clubs,f,doc,wiki,now){
+  return observedFixtures(clubs,[f],doc?.name==='Italian Serie A 2026/27'?doc:null,wiki,now)[0];
+}
+function openSchedule(clubs,base,doc,wiki,now){
+  const observed=observedFixtures(clubs,base,doc?.name==='Italian Serie A 2026/27'?doc:null,wiki,now);
+  return base.map((f,i)=>observed[i]||f);
+}
+function publicFixtures(clubs,base,doc,now){
+  const observed=observedFixtures(clubs,base,doc,null,now);
+  return base.map((f,i)=>observed[i]||f);
 }
 const finalStates=new Set(['FT','AET','FT_PEN','AWARDED','WO','WALKOVER']);
 function communityCalendar(clubs,base,wiki,now){
@@ -103,18 +166,20 @@ function communityCalendar(clubs,base,wiki,now){
     if(!date)continue;
     const [day,month]=date,year=month>=6?2026:2027;
     const dayUTC=Date.UTC(year,month,day)/1000;
+    const calendarDay=new Date(dayUTC*1000).toISOString().slice(0,10);
+    if(new Date(dayUTC*1000).getUTCDate()!==day)continue;
     if(f.providerID&&f.status==='final')continue;
     if(score&&dayUTC<=now+3600){
       // A published result on a corrected date invalidates an older provider's kickoff.
       const oldDay=f.kickoff?new Date((f.kickoff+7200)*1000).toISOString().slice(0,10):null;
       const dayKey=new Date(dayUTC*1000).toISOString().slice(0,10);
-      mapped.set(key,{...f,kickoff:oldDay===dayKey?f.kickoff:null,status:'final',score:[+score[1],+score[2]]});continue;
+      mapped.set(key,{...f,calendarDay,kickoff:oldDay===dayKey?f.kickoff:null,status:'final',score:[+score[1],+score[2]]});continue;
     }
     if(f.providerID && (f.status==='live'||f.status==='postponed'))continue;
     if(time&&f.status!=='final'&&+time[1]<24&&+time[2]<60){
       const kickoff=romeTime(year,month,day,+time[1],+time[2]);
-      mapped.set(key,{...f,kickoff,status:'scheduled'});
-    }else if(!score&&f.status!=='final'&&!f.providerID)mapped.set(key,{...f,kickoff:null,status:'unconfirmed'});
+      mapped.set(key,{...f,day:calendarDay,calendarDay,kickoff,status:'scheduled'});
+    }else if(!score&&f.status!=='final'&&!f.providerID)mapped.set(key,{...f,day:calendarDay,calendarDay,kickoff:null,status:/rinv|sosp|annull/i.test(parts[1])?'postponed':'unconfirmed'});
   }
   if(seen<Math.min(10,base.length))throw Error('source');
   return Array.from(mapped.values());
@@ -135,7 +200,7 @@ function fixture(clubs,base,raw,observedAt){
   const unchanged=played&&base.status==='final'&&base.providerID===raw.id&&base.seasonID===raw.season_id&&base.kickoff===kickoff&&
     score.every((n,i)=>n==null||n===base.score?.[i])&&Number.isFinite(base.formVerifiedAt);
   const formVerifiedAt=unchanged?Math.min(base.formVerifiedAt,attested?observedAt:Infinity):attested?observedAt:null;
-  return {...base,providerID:raw.id,seasonID:raw.season_id,homeID:home.id,awayID:away.id,status,kickoff:!raw.placeholder&&status!=='unconfirmed'&&Number.isFinite(kickoff)&&kickoff>0?kickoff:null,score:score.every(Number.isInteger)?score:status==='final'?base.score:null,formVerifiedAt};
+  return {...base,kickoffSource:'sportmonks',providerID:raw.id,seasonID:raw.season_id,homeID:home.id,awayID:away.id,status,kickoff:!raw.placeholder&&status!=='unconfirmed'&&Number.isFinite(kickoff)&&kickoff>0?kickoff:null,score:score.every(Number.isInteger)?score:status==='final'?base.score:null,formVerifiedAt};
 }
 function schedule(clubs,fixtures,parts,observedAt){
   const byID=new Map(fixtures.map(f=>[f.home+'-'+f.away,f]));
@@ -398,6 +463,6 @@ function teamForm(f,fixtures,clubs,asOf,season){
     return {attack:adjust(gf,expectedFor),defence:adjust(ga,expectedAgainst),games};
   });
 }
-g.Feeds={norm,clubID,localized,publicPlayers,publicFixtures,communityCalendar,fixture,schedule,squad,report,form,matchProfiles,selection,officialTable,kits,stats,configureTeamForm,teamForm};
+g.Feeds={norm,clubID,localized,publicPlayers,publicFixtures,openPlayers,openFixture,openSchedule,communityCalendar,fixture,schedule,squad,report,form,matchProfiles,selection,officialTable,kits,stats,configureTeamForm,teamForm};
 })(globalThis);
 

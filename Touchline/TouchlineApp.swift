@@ -17,7 +17,7 @@ struct TouchlineApp: App {
                     league.refreshLocalIdentity()
                 }
                 .onChange(of:phase,initial:true) { _,value in
-                    if value == .active {league.becameActive();Task{await league.refresh()}}
+                    if value == .active {league.becameActive()}
                     if value == .background {league.enteredBackground()}
                 }
         }
@@ -32,6 +32,11 @@ struct RootView: View {
     @State private var tab=0
     @Environment(\.scenePhase) var phase
     @State private var selectedGame: String?
+    @State private var offeredLaunchUpdate=false
+    @State private var showingSources=false
+    private var canOfferLaunchUpdate:Bool {
+        phase == .active && l.book != nil && !l.clubID.isEmpty && l.notice.isEmpty && l.live == nil
+    }
     var body: some View {
         Group {
             if l.book == nil {
@@ -47,6 +52,13 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(.light)
+        .onChange(of:canOfferLaunchUpdate,initial:true){_,ready in
+            guard ready,!offeredLaunchUpdate else{return}
+            offeredLaunchUpdate=true
+            let returning=l.returnableMatches.contains{draft in l.fixture(draft.id).map{[$0.home,$0.away].contains(l.clubID)}==true}
+            if !returning {showingSources=true}
+        }
+        .modifier(DataChoiceSheet(isPresented:$showingSources,action:.refresh))
         .onChange(of:l.live?.fixture){_,id in selectedGame=id}
         .sheet(isPresented:Binding(get:{selectedGame != nil},set:{if !$0{selectedGame=nil;l.leaveGame()}})){
             NavigationStack{MatchRoom()}.environmentObject(l)
@@ -66,7 +78,8 @@ extension LeagueStore {
     func message(_ key:String)->String{
         switch key {
         case "abandoned":return tr("一方场上不足七人，裁判已中止比赛。本场模拟作废，双方不计积分。","One side has fewer than seven players. The referee has abandoned the match. No simulated result or points are recorded.","一方の出場選手が7人未満となり、主審が試合を打ち切りました。この試合は無効で、勝点も付きません。")
-        case "connection","access":return tr("请在设置连接有意甲权限的数据账户，以核验开球时间及两队伤停。","Connect a Serie A data account in Settings to verify kickoff and availability.","設定でセリエAに対応するデータアカウントを接続してください。")
+        case "connection":return tr("无法连接赛程来源，请联网后重试。","The fixture source could not be reached. Reconnect and try again.","日程の提供元に接続できませんでした。通信環境を確認して再試行してください。")
+        case "access":return tr("Sportmonks 授权不可用，仍可使用公开赛程和名单。","Sportmonks access is unavailable. Public fixtures and squads are still supported.","Sportmonksを利用できません。公開日程と選手名簿は引き続き利用できます。")
         case "early":return tr("真实开球前 24 小时开放","Opens 24 hours before kickoff","実際のキックオフ24時間前から開始できます")
         case "offline":return tr("请联网后再进入比赛。","Reconnect before entering the match.","オンラインにしてから試合に入ってください。")
         case "interrupted":return tr("连接已中断。真实开球前可从比赛日续赛，超过开球时间的未完赛事作废。","Connection lost. Resume from Matchday before real kickoff. Unfinished interrupted matches expire at kickoff.","接続が切れました。実際のキックオフ前にマッチデーから再開できます。再開せずに締切を過ぎた試合は無効です。")
@@ -75,7 +88,8 @@ extension LeagueStore {
         case "used":return tr("这场比赛已在本机模拟","This fixture already has a simulation","この試合は開始済みです")
         case "unconfirmed":return tr("开球时间待定","Kickoff to be confirmed","キックオフ時刻未定")
         case "lineup":return tr("名单有变化，请重新确认首发。","The squad changed. Review your XI.","選手情報が更新されました。先発を再確認してください。")
-        case "coverage":return tr("暂未取得完整赛前数据，可稍后重试。","Complete pre-match data is unavailable. Try again later.","試合前のデータが揃っていません。後で再試行してください。")
+        case "roster":return tr("未能核验本赛季两队的登记名单，请稍后重试。","The registered squads for this season could not be verified. Try again shortly.","今季の両クラブの登録名簿を確認できませんでした。しばらくしてから再試行してください。")
+        case "coverage":return tr("当前名单不足以组成有效首发，请检查球衣号码与门将人选。","The current squad cannot field a valid XI. Check shirt numbers and goalkeeper availability.","現在の名簿では先発を組めません。背番号と起用可能なゴールキーパーを確認してください。")
         case "windows","subs","subChoice":return tr("请检查换人名额、窗口和上场球员。","Check the remaining substitutions, windows and players.","交代人数・回数と選手を確認してください。")
         case "rate":return tr("数据源暂时限流，已保留上次更新。","The provider is rate-limiting requests. Your last update is saved.","データ提供元がアクセスを制限中です。前回のデータを表示します。")
         case "database-write","database-open","database-read","database-query","database-bind":return tr("无法读写本机数据库。","Local database access failed.","端末のデータベースにアクセスできません。")
@@ -86,7 +100,135 @@ extension LeagueStore {
         switch p {case "available":return tr("可出场","Available","出場可");case "out":return tr("伤缺","Unavailable","離脱");case "suspended":return tr("停赛","Suspended","出場停止");case "doubtful":return tr("出场成疑","Doubtful","出場微妙");default:return tr("待核验","Unverified","未確認")}
     }
     func sourceLabel()->String{
-        switch sourceState{case "verified":return tr("专业数据已同步","Provider data synced","公式データ同期済み");case "public":return tr("公开赛程及名单","Public schedule and squads","公開日程・登録選手");case "partial":return tr("部分资料待更新","Some data pending","一部データは更新待ち");case "access","rate":return message(sourceState);case "offline":return tr("正在使用本机缓存","Using local cache","端末のキャッシュを表示");default:return tr("内置赛季资料","Bundled season data","収録済みシーズンデータ")}
+        switch sourceState{case "verified":return tr("Sportmonks 数据已同步","Sportmonks data synced","Sportmonksのデータを同期済み");case "public":return tr("公开来源已同步","Public data synced","公開データを同期済み");case "partial":return tr("部分资料待更新","Some data pending","一部データは更新待ち");case "access","rate":return message(sourceState);case "offline":return tr("正在使用本机缓存","Using local cache","端末のキャッシュを表示");default:return tr("内置赛季资料","Bundled season data","収録済みシーズンデータ")}
+    }
+}
+func rosterSnapshotDate(_ value:String)->Date? {
+    (try? Date.ISO8601FormatStyle().parse(value))
+        ?? (try? Date.ISO8601FormatStyle(includingFractionalSeconds:true).parse(value))
+}
+struct DataUpdateLabel:View {
+    @EnvironmentObject var l:LeagueStore
+    var body:some View {
+        if let date=l.lastSync {
+            LabeledContent(l.tr("最近同步","Last sync","最終同期")) {
+                Text(date,format:.dateTime.year().month().day().hour().minute())
+            }
+        }
+        if let raw=l.book?.rosterDate,let date=rosterSnapshotDate(raw) {
+            LabeledContent(l.tr("名单版本日期","Roster snapshot","名簿の更新日時")) {
+                Text(date,format:.dateTime.year().month().day().hour().minute())
+            }
+        }
+    }
+}
+enum FootballDataAction {
+    case refresh, start(String), resume(String)
+
+    func title(_ language:Language)->String {
+        switch self {
+        case .refresh:return language.text("更新数据","Update data","データの更新")
+        case .start:return language.text("选择开赛数据","Choose data for kickoff","開始時のデータを選ぶ")
+        case .resume:return language.text("选择续赛数据","Choose data to resume","再開時のデータを選ぶ")
+        }
+    }
+    @MainActor func apply(_ channel:DataUpdateChannel,to league:LeagueStore) async {
+        switch self {
+        case .refresh: await league.refresh(channel:channel)
+        case .start(let id): await league.start(id,channel:channel)
+        case .resume(let id): await league.openGame(id,channel:channel)
+        }
+    }
+}
+extension DataUpdateChannel {
+    func title(_ language:Language)->String {
+        switch self {
+        case .cached:return language.text("使用现有资料","Use existing data","保存済みデータを使う")
+        case .openData:return language.text("全部公开来源","All public sources","すべての公開データ")
+        case .openfootball:return "openfootball"
+        case .calendar:return language.text("意大利语维基百科","Italian Wikipedia","イタリア語版Wikipedia")
+        case .roster:return "OpenFootballBase"
+        case .wikidata:return "Wikidata"
+        case .sportmonks:return "Sportmonks"
+        }
+    }
+    func detail(_ language:Language)->String {
+        switch self {
+        case .cached:return language.text("使用本机赛程和名单，资料可能已过时。","Use the fixtures and squads on this iPhone. They may be out of date.","このiPhoneの日程と名簿を使います。最新の情報と異なる場合があります。")
+        case .openData:return language.text("从下方四个公开来源更新赛程、比分、名单及球员档案。","Refresh fixtures, scores, squads and player profiles from all four public sources below.","以下の4つの公開データから日程、スコア、名簿、選手情報を更新します。")
+        case .openfootball:return language.text("意甲赛程和比分","Serie A fixtures and scores","セリエAの日程とスコア")
+        case .calendar:return language.text("已公布的意大利当地开球时间","Published kickoff times in Italy","公表済みのイタリア現地キックオフ時刻")
+        case .roster:return language.text("本赛季各队登记名单及球衣号码","Registered squads and shirt numbers for this season","今季のクラブ登録名簿と背番号")
+        case .wikidata:return language.text("多语言姓名、出生日期、国籍及位置资料","Names, birth dates, nationalities and positions","多言語の選手名、生年月日、国籍、ポジション")
+        case .sportmonks:return language.text("根据个人权限补充伤停、赛季统计和比赛明细","Injuries, suspensions, player statistics and fixture details covered by your account","契約範囲内のけが・出場停止、選手成績、試合詳細")
+        }
+    }
+}
+
+struct DataChoiceSheet:ViewModifier {
+    @EnvironmentObject var league:LeagueStore
+    @Binding var isPresented:Bool
+    let action:FootballDataAction
+    @State private var choice:DataUpdateChannel?
+
+    func body(content:Content)->some View {
+        content.sheet(isPresented:$isPresented,onDismiss:{
+            guard let channel=choice else{return}
+            choice=nil
+            Task{await action.apply(channel,to:league)}
+        }){
+            NavigationStack{
+                List{
+                    Section{
+                        sourceRow(.cached)
+                        DataUpdateLabel().font(.footnote).foregroundStyle(.secondary)
+                        if case .resume = action {
+                            Text(league.tr("从中断时的比分和阵容继续。","Resume with the score and lineups from your checkpoint.","中断時のスコアと選手配置から再開します。"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    Section(league.tr("更新资料","Update data","データを更新")){
+                        ForEach([DataUpdateChannel.openData,.openfootball,.calendar,.roster,.wikidata,.sportmonks],id:\.rawValue){channel in
+                            sourceRow(channel)
+                        }
+                    }
+                }
+                .navigationTitle(action.title(league.language))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar{ToolbarItem(placement:.cancellationAction){
+                    Button(league.tr("取消","Cancel","キャンセル")){isPresented=false}
+                }}
+            }
+            .environmentObject(league)
+            .environment(\.locale,league.language.locale)
+        }
+    }
+    private func sourceRow(_ channel:DataUpdateChannel)->some View {
+        let needsToken=channel == .sportmonks && !league.hasProvider
+        return Button{
+            choice=channel
+            isPresented=false
+        }label:{
+            VStack(alignment:.leading,spacing:4){
+                Text(channel.title(league.language)).font(.body.weight(.medium))
+                Text(needsToken
+                     ? league.tr("可在设置中添加个人令牌，或选择上方任一公开来源。","Add a personal token in Settings, or choose a public source above.","設定で個人トークンを追加するか、上の公開データを選んでください。")
+                     : channel.detail(league.language))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+        }.disabled(needsToken)
+    }
+}
+struct DataChoiceButton<Label:View>:View {
+    let action:FootballDataAction
+    let label:()->Label
+    @State private var showing=false
+    init(action:FootballDataAction,@ViewBuilder label:@escaping ()->Label) {
+        self.action=action
+        self.label=label
+    }
+    var body:some View {
+        Button{showing=true}label:{label()}.modifier(DataChoiceSheet(isPresented:$showing,action:action))
     }
 }
 struct Crest: View {
@@ -130,7 +272,13 @@ struct Matchday:View {
             if !l.matches.isEmpty {
                 TimelineView(.periodic(from:.now,by:1)){_ in
                     ForEach(l.returnableMatches.filter { game in l.fixture(game.id).map{[$0.home,$0.away].contains(l.clubID)}==true }) {game in
-                        Button{Task{await l.openGame(game.id)}}label:{Label(game.pausedAt != nil ? l.tr("从中断处续赛","Resume from checkpoint","中断した場面から再開"):l.tr("返回进行中的比赛","Return to match","試合に戻る"),systemImage:"play.circle.fill").frame(maxWidth:.infinity)}.buttonStyle(.borderedProminent).disabled(l.opening)
+                        if game.pausedAt != nil {
+                            DataChoiceButton(action:.resume(game.id)){Label(l.tr("从中断处续赛","Resume from checkpoint","中断した場面から再開"),systemImage:"play.circle.fill").frame(maxWidth:.infinity)}
+                                .buttonStyle(.borderedProminent).disabled(l.opening)
+                        } else {
+                            Button{Task{await l.openGame(game.id,channel:.cached)}}label:{Label(l.tr("返回进行中的比赛","Return to match","試合に戻る"),systemImage:"play.circle.fill").frame(maxWidth:.infinity)}
+                                .buttonStyle(.borderedProminent).disabled(l.opening)
+                        }
                     }
                 }
             }
@@ -197,13 +345,26 @@ struct FixtureView:View{
                             if !l.matches.contains(where:{$0.id==id}),[f.home,f.away].contains(l.clubID),let c=l.club(l.clubID){NavigationLink(l.tr("排阵与选人","Select your XI","先発を選ぶ")){LineupView(club:c,fixtureID:f.id)}}
                             TimelineView(.periodic(from:.now,by:1)){_ in
                                 if let game=l.returnableMatches.first(where:{$0.id==id}){
-                                    Button(game.pausedAt != nil ? l.tr("从中断处续赛","Resume match","中断から再開"):l.tr("进入比赛","Enter match","試合へ")){Task{await l.openGame(id)}}.disabled(l.opening)
+                                    if game.pausedAt != nil {
+                                        DataChoiceButton(action:.resume(id)){Text(l.tr("从中断处续赛","Resume match","中断から再開"))}.disabled(l.opening)
+                                    } else {
+                                        Button(l.tr("进入比赛","Enter match","試合へ")){Task{await l.openGame(id,channel:.cached)}}.disabled(l.opening)
+                                    }
                                 }else if [f.home,f.away].contains(l.clubID){
                                     let gate=l.gate(f)
-                                    if gate=="open" {Button{Task{await l.start(id)}}label:{HStack{Text(l.tr("核验并开始比赛","Verify & kick off","確認してキックオフ"));Spacer();if l.opening{ProgressView()}}}.disabled(l.opening)}
+                                    if gate=="open" {
+                                        DataChoiceButton(action:.start(id)){HStack{Text(l.tr("开始模拟","Start simulation","シミュレーション開始"));Spacer();if l.opening{ProgressView()}}}.disabled(l.opening)
+                                    }
                                     else{Text(l.message(gate)).foregroundStyle(.secondary);if gate=="early",let k=f.kickoff{Text(Date(timeIntervalSince1970:k-86400),format:.dateTime.month().day().hour().minute()).font(.caption)}}
                                 }
                             }
+                        }
+                    }
+                    if f.status=="scheduled",[f.home,f.away].contains(l.clubID),
+                       !l.saved.contains(where:{$0.id==id}),!l.matches.contains(where:{$0.id==id}) {
+                        Section(l.tr("赛前资料","Pre-match data","試合前データ")) {
+                            Text(l.tr("可使用本机资料或选择更新来源。公开赛程和名单未核验伤病及停赛。","Use this iPhone’s data or choose a source to refresh. Public fixtures and squads do not verify injuries or suspensions.","端末にあるデータで開始するか、更新する提供元を選べます。公開日程と名簿ではけが・出場停止は未確認です。"))
+                            DataUpdateLabel().font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                 }

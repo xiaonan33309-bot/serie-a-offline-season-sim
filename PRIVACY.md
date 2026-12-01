@@ -10,6 +10,8 @@ Your selected club, settings, lineups, saved matches, real and simulated statist
 
 ## Football-data requests
 
+When Matchday opens, the iPhone requests Serie A headlines for the selected language from Google News and caches up to five links per language. The request contains the league and language edition. Google receives the network IP address. Selecting a headline opens the publisher’s article through Google News. You can turn off news in Settings. [Google Privacy Policy](https://policies.google.com/privacy)
+
 When you choose to update, your iPhone contacts the selected football-data source directly. You can choose one source or all public sources together. These include OpenFootballBase on GitHub Pages, openfootball on GitHub, Italian Wikipedia and Wikidata. Requests identify the competition, fixtures, clubs or public player records being requested. Choosing existing data skips football-data downloads. If an eligible match needs to start or resume and the device has no trusted clock reference, it may check the server time using a lightweight request to GitHub, with Wikipedia as a fallback. This also applies when the app starts fixtures between other clubs for your simulated table. That request does not identify a fixture or player. The service receives network information such as your IP address. Each service applies its own privacy policy. [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) · [Wikimedia Privacy Policy](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy)
 
 GitHub Pages logs network IP addresses for security. These requests do not include your local game profile. [GitHub Pages data collection](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection)
@@ -24,6 +26,8 @@ For support or a privacy question, use the [project support page](https://github
 
 ## 简体中文
 
+打开比赛日首页时，iPhone 会按当前语言向 Google 新闻请求意甲新闻，在本机为每种语言最多缓存五条链接。请求包含联赛和语言版本，Google 会收到连接用的 IP 地址。点选标题可通过 Google 新闻打开来源文章。可在设置中关闭新闻。[Google 隐私政策](https://policies.google.com/privacy)
+
 本游戏免登录。俱乐部、阵容、比赛存档、统计和本机用户编号保存在 iPhone 上，本机编号不会发送给开发者或足球数据商。游戏无广告、无第三方行为分析，也不进行跨 App 追踪。
 
 更新时可选一个来源或全部公开来源。iPhone 直接连接所选的 OpenFootballBase、openfootball、意大利语维基百科或 Wikidata。选用现有资料时会跳过足球数据下载。有比赛需要开赛或续赛时，如果缺少可信的时间基准，设备可能通过轻量请求向 GitHub 核对 UTC 时间，必要时改向维基百科核时。其他俱乐部为本机模拟榜开赛时也适用。这项请求不含比赛或球员标识。接收方会收到连接所需的 IP 地址。GitHub Pages 为安全目的保留访问 IP。[GitHub Pages 说明](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection)
@@ -33,6 +37,8 @@ Sportmonks 为可选来源。保存个人令牌时，iPhone 将它存入钥匙�
 从设备删除 App 和数据会移除本地数据库。钥匙串由 iOS 单独管理，同一设备重新安装时可能保留其中的信息。开发者没有服务器端存档可以恢复或删除。你可以通过[项目支持页](https://github.com/xiaonan33309-bot/serie-a-offline-season-sim/issues)反馈问题。反馈内容公开，请勿附上令牌、本机编号或私人信息。
 
 ## 日本語
+
+マッチデーを開くと、iPhone は設定言語に合わせて Google ニュースからセリエAの見出しを取得し、言語ごとに最大5件のリンクを端末に保存します。リクエストにはリーグと言語版が含まれ、Google には接続元の IP アドレスが伝わります。見出しを選ぶと Google ニュース経由で配信元の記事が開きます。ニュースは設定でオフにできます。[Google プライバシーポリシー](https://policies.google.com/privacy)
 
 このゲームにはログインがありません。クラブ、選手起用、試合記録、成績、端末内のプロフィール番号は iPhone に保存されます。プロフィール番号を開発者やデータ提供元へ送信することはありません。広告、行動分析、他のアプリをまたぐトラッキングはありません。
 

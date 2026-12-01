@@ -6,6 +6,52 @@ import UIKit
 @testable import Touchline
 
 final class DeviceTests:XCTestCase {
+    @MainActor func testSeasonUpgradeRestoresBothLeaderboardsAndProjectsEachResultOnce() throws {
+        var old=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
+        let fixtureIndex=try XCTUnwrap(old.fixtures.firstIndex{$0.id=="26-LEC-ATA"})
+        let fixture=old.fixtures[fixtureIndex]
+        old.leaderboards=nil
+        old.fixtures[fixtureIndex].score=nil;old.fixtures[fixtureIndex].status="scheduled"
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
+        defer{try? FileManager.default.removeItem(at:url)}
+        let db=try Database(url:url);try db.set("season-v1",old)
+        let store=LeagueStore(databaseURL:url);store.boot()
+        XCTAssertEqual(store.fixture(fixture.id)?.score,fixture.score)
+        let real=store.standings(false)
+        XCTAssertEqual(store.standings(true).map(\.pts),real.map(\.pts))
+        XCTAssertTrue(try db.saved().isEmpty)
+        XCTAssertEqual(store.leaders(false,stat:"goals").first?.id,"Q24084301")
+        XCTAssertFalse(store.leaders(false,stat:"assists").isEmpty)
+        XCTAssertEqual(store.leaders(true,stat:"goals").map(\.count),store.leaders(false,stat:"goals").map(\.count))
+        let before=try XCTUnwrap(real.first{$0.club==fixture.home})
+        store.saved=[SavedMatch(id:fixture.id,start:1,score:[3,0])]
+        let projected=try XCTUnwrap(store.standings(true).first{$0.club==fixture.home})
+        XCTAssertEqual(projected.gp,before.gp)
+        XCTAssertEqual(projected.gf,(before.gf ?? 0)+3-(fixture.score?.first ?? 0))
+        XCTAssertEqual(store.standings(false).first{$0.club==fixture.home}?.gf,before.gf)
+        XCTAssertNil(store.leaderboardSnapshot(true,stat:"goals"))
+        XCTAssertNotNil(store.leaderboardSnapshot(false,stat:"goals"))
+    }
+    func testMatchdayFeedSelectsEditionAndKeepsOnlyDistinctPublisherArticles() throws {
+        let editions: [(Language, String)] = [(.zh, "CN:zh-Hans"), (.zhHant, "TW:zh-Hant"), (.ja, "JP:ja"), (.en, "GB:en")]
+        for (language, edition) in editions {
+            let components = URLComponents(url: LeagueNewsFeed.url(for: language), resolvingAgainstBaseURL: false)
+            XCTAssertEqual(components?.queryItems?.first { $0.name == "ceid" }?.value, edition)
+        }
+        func item(_ name: String, _ day: Int, _ link: String, _ source: String = "www.bbc.com") -> String {
+            "<item><title><![CDATA[\(name) - BBC]]></title><pubDate>\(day == 1 ? "Tue, 01 Dec" : "Mon, 30 Nov") 2026 12:00:00 GMT</pubDate><source url=\"https://\(source)\">BBC</source><link>\(link)</link></item>"
+        }
+        let link = "https://news.google.com/rss/articles/"
+        let xml = "<rss><channel>" + [
+            item("First round", 30, link + "one"), item("Final round", 1, link + "two"),
+            item("Final round", 1, link + "duplicate"), item("Unsafe", 1, "javascript:alert(1)"),
+            item("Other", 1, link + "untrusted", "bbc.com.example.org")
+        ].joined() + "</channel></rss>"
+        let headlines = try HeadlineParser().read(Data(xml.utf8))
+        XCTAssertEqual(headlines.map(\.title), ["Final round", "First round"])
+        XCTAssertEqual(headlines.first?.publisher, "BBC")
+    }
+
     @MainActor func testUseExistingDataStartsAndResumesWithoutAFootballAccount() async throws {
         let season = try JSONDecoder().decode(Season.self, from: Data(Runtime.resource("season", "json").utf8))
         let fixture = try XCTUnwrap(season.fixtures.first { $0.id == "26-JUV-UDI" })
@@ -64,6 +110,7 @@ final class DeviceTests:XCTestCase {
         sources.clock = { Date() }
         sources.fixtures = { await requests.record("openfootball"); throw GameError.message("source") }
         sources.calendar = { await requests.record("calendar"); throw GameError.message("source") }
+        sources.assistLeaders = { await requests.record("calendar"); throw GameError.message("source") }
         sources.manifest = { await requests.record("roster"); throw GameError.message("roster") }
         sources.labels = { _ in await requests.record("wikidata"); throw GameError.message("source") }
         sources.biographies = { _ in await requests.record("wikidata"); return ([:], [:], [:]) }
@@ -152,10 +199,16 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(Language.preference(stored:nil),.system)
         XCTAssertEqual(Language.preference(stored:"retired-option"),.system)
         XCTAssertEqual(Language.preference(stored:"ja"),.ja)
-        for (tag,expected) in [("zh-Hans-CN",Language.zh),("zh_Hant_TW",.zh),("JA-jp",.ja),("en-SG",.en),("it-IT",.en)] {
+        XCTAssertEqual(Language.preference(stored:"zh"),.zh)
+        XCTAssertEqual(Language.preference(stored:"zh-Hant"),.zhHant)
+        for (tag,expected) in [("zh-Hans-CN",Language.zh),("zh_Hant_TW",.zhHant),("zh-Hans-HK",.zh),("zh-Hant-CN",.zhHant),
+                               ("zh-TW",.zhHant),("zh-HK",.zhHant),("zh-MO",.zhHant),("zh-SG",.zh),("JA-jp",.ja),("en-SG",.en),("it-IT",.en)] {
             XCTAssertEqual(Language.system.resolve(preferred:[tag]),expected)
             XCTAssertEqual(Language.ja.resolve(preferred:[tag]),.ja)
         }
+        XCTAssertEqual(Language.system.resolve(preferred:["it-IT","zh-HK","en"]),.zhHant)
+        XCTAssertEqual(Language.system.formattingLocale(preferred:["zh-Hant-JP"],current:Locale(identifier:"zh-Hans-JP")).language.script?.identifier,"Hant")
+        XCTAssertEqual(Language.zhHant.text("球员资料","Player details","選手情報"),"球員資料")
         let italian=Locale(identifier:"it_IT")
         XCTAssertEqual(Language.system.formattingLocale(preferred:["it-IT"],current:italian).language.languageCode?.identifier,"en")
         XCTAssertEqual(Language.system.formattingLocale(preferred:["ja-JP"],current:italian).language.languageCode?.identifier,"ja")
@@ -168,11 +221,21 @@ final class DeviceTests:XCTestCase {
         let player=try decoder.decode(ActivePlayer.self,from:Data(multilingual.utf8))
         XCTAssertEqual(player.commentaryName(.en),"#9 Luca")
         XCTAssertEqual(player.commentaryName(.zh),"9 号 卢卡")
+        XCTAssertEqual(player.commentaryName(.zhHant),"9 號 盧卡")
         XCTAssertEqual(player.commentaryName(.ja),"9番 ルカ")
         let missing=#"{"id":"q","en":"Noah","zh":"   ","role":"FW","availability":"available","appeared":true}"#
         let fallback=try decoder.decode(ActivePlayer.self,from:Data(missing.utf8))
         XCTAssertEqual(fallback.commentaryName(.zh),"Noah")
         XCTAssertEqual(fallback.commentaryName(.ja),"Noah")
+        let regional=#"{"id":"q","en":"Lautaro","zh":"劳塔罗","zhHant":"拿達路","role":"FW","availability":"available","appeared":true}"#
+        let translated=try decoder.decode(ActivePlayer.self,from:Data(regional.utf8))
+        XCTAssertEqual(translated.name(.zh),"劳塔罗")
+        XCTAssertEqual(translated.name(.zhHant),"拿達路")
+        XCTAssertTrue(translated.matchesName("拿達"))
+        XCTAssertTrue(translated.matchesName("勞塔羅"))
+        XCTAssertTrue(player.matchesName("盧卡"))
+        let oldMixed=#"{"id":"q","en":"Luca","zh":"盧卡","role":"FW","availability":"available","appeared":true}"#
+        XCTAssertEqual(try decoder.decode(ActivePlayer.self,from:Data(oldMixed.utf8)).name(.zh),"卢卡")
     }
 
     @MainActor func testSystemChangesInvalidateOnlyAutomaticLanguage() {
@@ -307,6 +370,18 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(partial.label(.ja),"体力 99 · 3試合中1試合を記録")
         XCTAssertEqual(LineupReadiness(score:99,observedGames:3,expectedGames:3).label(.zh),"体能 99")
     }
+    func testBundledBiographyMatchesTheReportedGoalkeeperByID() throws {
+        let biographies=try XCTUnwrap(PlayerBiographies.bundled)
+        let goalkeeper=try XCTUnwrap(biographies.byPlayer["Q4201935"])
+        XCTAssertEqual(goalkeeper.heightCm,193)
+        XCTAssertEqual(goalkeeper.foot,"right")
+        XCTAssertEqual(URL(string:try XCTUnwrap(goalkeeper.footSource))?.host,"www.acmilan.com")
+        XCTAssertEqual(goalkeeper.birthplace.flatMap{biographies.labels[$0]?.name},"San Felice a Cancello")
+        XCTAssertEqual(goalkeeper.citizenships,["Q38"])
+        XCTAssertEqual(biographies.labels["Q38"]?.display(.ja),"イタリア")
+        XCTAssertNotEqual(biographies.byPlayer["Q110137666"]?.birthplace,goalkeeper.birthplace)
+    }
+
     func testPlayerEvidenceAndUnknownLegacyValuesSurviveDatabaseReopen() throws {
         let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
         defer {try? FileManager.default.removeItem(at:url)}

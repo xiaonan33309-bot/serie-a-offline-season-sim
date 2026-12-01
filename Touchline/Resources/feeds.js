@@ -27,9 +27,13 @@ function birthDate(value){
   const stamp=Date.parse(value+'T00:00:00Z');
   return Number.isFinite(stamp)&&new Date(stamp).toISOString().slice(0,10)===value?value:null;
 }
+function chineseLabel(labels,tags){
+  return tags.map(tag=>labels[tag]?.value).find(name=>name&&/[\u3400-\u9fff]/.test(name));
+}
 function localized(players,entities){
-  return players.map(p=>{const labels=entities[p.qid]?.labels||{},zh=labels['zh-hans']?.value||labels.zh?.value,ja=labels.ja?.value;
-    return {...p,en:labels.en?.value||p.en,zh:zh&&/[\u3400-\u9fff]/.test(zh)?zh:p.zh,ja:ja&&/[\u3040-\u30ff\u3400-\u9fff]/.test(ja)?ja:p.ja};
+  return players.map(p=>{const labels=entities[p.qid]?.labels||{},ja=labels.ja?.value;
+    return {...p,en:labels.en?.value||p.en,zh:chineseLabel(labels,['zh-hans','zh-cn','zh'])||p.zh,
+      zhHant:chineseLabel(labels,['zh-hant','zh-tw','zh-hk'])||p.zhHant,ja:ja&&/[\u3040-\u30ff\u3400-\u9fff]/.test(ja)?ja:p.ja};
   });
 }
 function publicPlayers(clubs,rows,entities,previous){
@@ -38,10 +42,11 @@ function publicPlayers(clubs,rows,entities,previous){
     const club=clubID(clubs,r.club);if(!club||!r.name||['left_mid','loan_out','departed'].includes(r.stint))continue;
     const id=r.qid||club+'-'+norm(r.name), labels=entities[r.qid]?.labels||{}, prior=old.get(id)||{};
     const get=k=>labels[k]?.value;
-    const zh=[get('zh-hans'),get('zh'),prior.zh].find(v=>v&&/[\u3400-\u9fff]/.test(v));
+    const zh=chineseLabel(labels,['zh-hans','zh-cn','zh'])||prior.zh;
+    const zhHant=chineseLabel(labels,['zh-hant','zh-tw','zh-hk'])||prior.zhHant;
     const ja=[get('ja'),prior.ja].find(v=>v&&/[\u3040-\u30ff\u3400-\u9fff]/.test(v));
     const sameClub=prior.club===club;
-    const p={...prior,id,club,en:get('en')||prior.en||r.name,zh:zh||null,ja:ja||null,original:r.name,qid:r.qid,number:r.number,role:r.role||(sameClub?prior.role:null)||'UNK',source:r.source,revision:r.revision,
+    const p={...prior,id,club,en:get('en')||prior.en||r.name,zh:zh||null,zhHant,ja:ja||null,original:r.name,qid:r.qid,number:r.number,role:r.role||(sameClub?prior.role:null)||'UNK',source:r.source,revision:r.revision,
       availability:sameClub?(prior.availability||'unknown'):'unknown',reason:sameClub?prior.reason:null,availabilityUpdatedAt:sameClub?prior.availabilityUpdatedAt:null,
       stats:sameClub?(prior.stats||{}):{},recent:sameClub?prior.recent:null,statsCovered:sameClub&&prior.statsCovered===true};
     if(!sameClub){
@@ -63,7 +68,7 @@ function openPlayers(club,roster,previous){
     if(!p.en||!p.id||!p.source?.includes('2026-2027')||!/^\d+$/.test(p.revision||''))throw Error('roster');
     // Only the open season registration and stable biographical fields are evidence.
     // Cached subscription statistics and absences have no observation time in older saves.
-    return {id:p.id,club,en:prior.en||p.en,original:p.original,zh:prior.zh||p.zh,ja:prior.ja||p.ja,
+    return {id:p.id,club,en:prior.en||p.en,original:p.original,zh:prior.zh||p.zh,zhHant:prior.zhHant||p.zhHant,ja:prior.ja||p.ja,
       qid:p.qid,role:p.role,number:p.number,source:p.source,revision:p.revision,
       availability:'unknown',stats:{},statsCovered:false,countries:prior.countries||p.countries,
       birthDate:prior.wikidataBirthDate||p.wikidataBirthDate,positionEvidence:prior.positionEvidence||p.positionEvidence};
@@ -102,7 +107,12 @@ function combineObserved(f,updates){
   if(!updates.length)return null;
   if(f.status==='final'&&f.providerID)return f;
   const final=updates.find(o=>o.status==='final');
-  if(final)return {...f,...final,kickoff:final.kickoff??(f.day===final.day?f.kickoff:null),formVerifiedAt:null};
+  if(final){
+    const [year,month,day]=final.day.split('-').map(Number);
+    const sameMatchday=f.kickoff!=null && f.kickoff>=romeTime(year,month-1,day,0,0) &&
+      f.kickoff<romeTime(year,month-1,day+1,0,0);
+    return {...f,...final,kickoff:final.kickoff??(sameMatchday?f.kickoff:null),formVerifiedAt:null};
+  }
   if(['final','live'].includes(f.status))return f;
   const stopped=updates.find(o=>['postponed','live','unconfirmed'].includes(o.status));
   if(stopped)return {...f,...stopped,kickoff:null,score:null};
@@ -140,6 +150,62 @@ function openSchedule(clubs,base,doc,wiki,now){
 function publicFixtures(clubs,base,doc,now){
   const observed=observedFixtures(clubs,base,doc,null,now);
   return base.map((f,i)=>observed[i]||f);
+}
+// Parse the published leaders, including tied rows. Never turn an incomplete
+// response, unrelated season or empty table into a replacement for cached data.
+function publicLeaders(stat,clubs,players,document){
+  const page=document?.query?.pages?.[0],revision=page?.revisions?.[0];
+  const text=revision?.slots?.main?.content?.replace(/<!--[\s\S]*?-->/g,'');
+  if(!text||!Number.isSafeInteger(revision.revid))throw Error('source');
+  const rows=[],seen=new Set();
+  function add(name,clubName,count){
+    const club=clubID(clubs,clubName.trim()),key=norm(name);
+    if(!club||!key||!Number.isInteger(count)||count<1||count>100)throw Error('source');
+    const squad=players.filter(p=>p.club===club);
+    const aliases={'tasosdouvikas':'anastasiosdouvikas'};
+    const exact=squad.filter(p=>[p.en,p.original].some(s=>norm(s)===(aliases[key]||key)));
+    const alternatives=exact.length?exact:squad.filter(p=>[p.en,p.original].some(s=>{
+      const candidate=norm(s);
+      return candidate && Math.min(candidate.length,key.length)>=6 && (candidate.includes(key)||key.includes(candidate));
+    }));
+    const p=alternatives.length===1?alternatives[0]:null;
+    const id=p?.id||'wiki-'+club+'-'+key;
+    if(seen.has(id))throw Error('source');
+    seen.add(id);rows.push({id,en:p?.en||name,zh:p?.zh||null,ja:p?.ja||null,count});
+  }
+  let year,month,day;
+  if(stat==='goals'&&page.title==='Serie A 2026-2027'){
+    const section=text.split(/====\s*Classifica marcatori\s*====/)[1]?.split(/^==/m)[0]||'';
+    const date=section.match(/Aggiornata? al\s+(\d{1,2})[º°]?\s+(\w+)\s+(20\d\d)/i);
+    if(!date)throw Error('source');
+    year=+date[3];month='gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre'.split(' ').indexOf(date[2].toLowerCase())+1;day=+date[1];
+    for(const row of section.matchAll(/\{\{Classifica marcatori\|([^{}]+)\}\}/gi)){
+      const fields=row[1],player=fields.match(/(?:^|\|)nome=\[\[([^\]]+)\]\]/),club=fields.match(/(?:^|\|)squadra=([^|]+)/),n=fields.match(/(?:^|\|)reti=(\d+)(?:\||$)/);
+      if(!player||!club||!n)throw Error('source');
+      add(player[1].split('|').at(-1).replace(/\s*\([^)]*\)$/,'').trim(),club[1],+n[1]);
+    }
+  }else if(stat==='assists'&&page.title==='2026–2027-es olasz labdarúgó-bajnokság (első osztály)'){
+    const stats=text.split(/==\s*Statisztikák\s*==/)[1]||'';
+    const date=stats.match(/Utoljára frissítve:\s*(20\d\d)\.\s*([^\s]+)\s+(\d{1,2})\./i);
+    if(!date)throw Error('source');
+    year=+date[1];month='január február március április május június július augusztus szeptember október november december'.split(' ').indexOf(date[2].toLowerCase())+1;day=+date[3];
+    const table=stats.split(/===\s*Gólpasszok\s*===/)[1]?.split('|}')[0]||'';
+    let count=0,ties=0;
+    for(const row of table.split(/^\|-.*$/m)){
+      const lines=row.trim().split(/\r?\n/),index=lines.findIndex(l=>l.startsWith('|')&&l.includes('[['));
+      if(index===-1)continue;
+      const player=lines[index].match(/\[\[([^\]]+)\]\]/);
+      const team=lines[index+1]?.split('|').at(-1)?.trim();
+      const value=lines[index+2]?.trim().match(/^\|(?:rowspan="(\d+)"\s*\|)?\s*(\d+)\s*$/i);
+      if(value){if(ties>0)throw Error('source');count=+value[2];ties=+(value[1]||1)}
+      if(!player||!team||ties--<1)throw Error('source');
+      add(player[1].split('|').at(-1).replace(/\s*\([^)]*\)$/,'').trim(),team,count);
+    }
+    if(ties!==0)throw Error('source');
+  }else{throw Error('source')}
+  const through=String(year)+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+  if(!validMatchDate(through)||!rows.length)throw Error('source');
+  return {through,revision:revision.revid,rows};
 }
 const finalStates=new Set(['FT','AET','FT_PEN','AWARDED','WO','WALKOVER']);
 function communityCalendar(clubs,base,wiki,now){
@@ -308,7 +374,7 @@ function report(f,raw,players){
     if(cards?.red && values.red==null)values.red=cards.red;
     const time=e=>e&&Number.isInteger(e.minute)?60*(e.minute+(e.extra_minute||0)):null;
     const appeared=started||!!entered||values.minutes>0?true:values.minutes===0?false:null;
-    return {id:known?.id||'sm-'+l.player_id,club,number:l.jersey_number??known?.number??null,en:known?.en||l.player_name||String(l.player_id),zh:known?.zh||null,ja:known?.ja||null,role:roles[l.position_id]||known?.role||'',stats:values,started,appeared,entered:started?0:time(entered),exited:time(left||(appeared&&cards?.dismissal))};
+    return {id:known?.id||'sm-'+l.player_id,club,number:l.jersey_number??known?.number??null,en:known?.en||l.player_name||String(l.player_id),zh:known?.zh||null,zhHant:known?.zhHant,ja:known?.ja||null,role:roles[l.position_id]||known?.role||'',stats:values,started,appeared,entered:started?0:time(entered),exited:time(left||(appeared&&cards?.dismissal))};
   });
 }
 function form(players,history){
@@ -463,6 +529,6 @@ function teamForm(f,fixtures,clubs,asOf,season){
     return {attack:adjust(gf,expectedFor),defence:adjust(ga,expectedAgainst),games};
   });
 }
-g.Feeds={norm,clubID,localized,publicPlayers,publicFixtures,openPlayers,openFixture,openSchedule,communityCalendar,fixture,schedule,squad,report,form,matchProfiles,selection,officialTable,kits,stats,configureTeamForm,teamForm};
+g.Feeds={norm,clubID,localized,publicPlayers,publicFixtures,openPlayers,openFixture,openSchedule,publicLeaders,communityCalendar,fixture,schedule,squad,report,form,matchProfiles,selection,officialTable,kits,stats,configureTeamForm,teamForm};
 })(globalThis);
 

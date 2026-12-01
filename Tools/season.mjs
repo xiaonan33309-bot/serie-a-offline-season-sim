@@ -34,7 +34,7 @@ if(createHash('sha256').update(new Uint8Array(bin)).digest('hex')!==release.sha2
 const base=await readItalianSquads(bin);
 const qids=[...new Set(base.map(x=>x.qid).filter(Boolean))], labels={};
 for(let i=0;i<qids.length;i+=45){
-  const url=new URL('https://www.wikidata.org/w/api.php');url.search=new URLSearchParams({action:'wbgetentities',format:'json',props:'labels',languages:'en|zh-hans|zh|ja',ids:qids.slice(i,i+45).join('|')});
+  const url=new URL('https://www.wikidata.org/w/api.php');url.search=new URLSearchParams({action:'wbgetentities',format:'json',props:'labels',languages:'zh-hans|zh-cn|zh-hant|zh-tw|zh-hk|zh|en|ja',ids:qids.slice(i,i+45).join('|')});
   const cache=new URL('.cache/labels-'+createHash('sha256').update(url.search).digest('hex').slice(0,14)+'.json',root);
   let chunk;try{chunk=JSON.parse(await fs.readFile(cache,'utf8'))}catch{
     try{chunk=(await get(url)).entities;await fs.writeFile(cache,JSON.stringify(chunk));await new Promise(done=>setTimeout(done,900))}catch{chunk={}}
@@ -53,7 +53,12 @@ let fixtures=csv.trim().split(/\r?\n/).slice(1).map(line=>{const [rd,day,,,home,
 const open=await get('https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/it.1.json');
 fixtures=Feeds.publicFixtures(clubs,fixtures,open,Date.now()/1000);
 const wiki=new URL('https://it.wikipedia.org/w/api.php');wiki.search=new URLSearchParams({action:'query',titles:'Serie A 2026-2027',prop:'revisions',rvprop:'content|ids',rvslots:'main',formatversion:'2',format:'json'});
-fixtures=Feeds.communityCalendar(clubs,fixtures,await get(wiki),Date.now()/1000);
-await fs.writeFile(new URL('Touchline/Resources/season.json',root),JSON.stringify({season:'2026/27',rosterHash:release.sha256,rosterDate:manifest.generated_at,clubs,fixtures,players}));
+const italian=await get(wiki);
+fixtures=Feeds.openSchedule(clubs,fixtures,null,italian,Date.now()/1000);
+const assistsURL=new URL(wiki);assistsURL.hostname='hu.wikipedia.org';
+assistsURL.searchParams.set('titles','2026–2027-es olasz labdarúgó-bajnokság (első osztály)');
+const leaderboards={goals:Feeds.publicLeaders('goals',clubs,players,italian),
+  assists:Feeds.publicLeaders('assists',clubs,players,await get(assistsURL))};
+await fs.writeFile(new URL('Touchline/Resources/season.json',root),JSON.stringify({season:'2026/27',rosterHash:release.sha256,rosterDate:manifest.generated_at,clubs,fixtures,players,leaderboards}));
 console.log(clubs.length,fixtures.length,players.length,'players, zh',players.filter(p=>p.zh).length,'ja',players.filter(p=>p.ja).length);
 

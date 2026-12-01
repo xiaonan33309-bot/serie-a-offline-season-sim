@@ -47,7 +47,8 @@ struct RootView: View {
                     NavigationStack{Matchday()}.tabItem{Label(l.tr("比赛日","Matchday","マッチデー"),systemImage:"sportscourt")}.tag(0)
                     NavigationStack{ScheduleView()}.tabItem{Label(l.tr("赛程","Fixtures","日程"),systemImage:"calendar")}.tag(1)
                     NavigationStack{TablesView()}.tabItem{Label(l.tr("榜单","Tables","順位表"),systemImage:"list.number")}.tag(2)
-                    NavigationStack{SettingsView()}.tabItem{Label(l.tr("设置","Settings","設定"),systemImage:"gearshape")}.tag(3)
+                    NavigationStack{PlayerDirectory()}.tabItem{Label(l.tr("球员","Players","選手"),systemImage:"person.3")}.tag(3)
+                    NavigationStack{SettingsView()}.tabItem{Label(l.tr("设置","Settings","設定"),systemImage:"gearshape")}.tag(4)
                 }
             }
         }
@@ -146,7 +147,7 @@ extension DataUpdateChannel {
         case .cached:return language.text("使用现有资料","Use existing data","保存済みデータを使う")
         case .openData:return language.text("全部公开来源","All public sources","すべての公開データ")
         case .openfootball:return "openfootball"
-        case .calendar:return language.text("意大利语维基百科","Italian Wikipedia","イタリア語版Wikipedia")
+        case .calendar:return language.text("维基百科","Wikipedia","Wikipedia")
         case .roster:return "OpenFootballBase"
         case .wikidata:return "Wikidata"
         case .sportmonks:return "Sportmonks"
@@ -157,7 +158,7 @@ extension DataUpdateChannel {
         case .cached:return language.text("使用本机赛程和名单，资料可能已过时。","Use the fixtures and squads on this iPhone. They may be out of date.","このiPhoneの日程と名簿を使います。最新の情報と異なる場合があります。")
         case .openData:return language.text("从下方四个公开来源更新赛程、比分、名单及球员档案。","Refresh fixtures, scores, squads and player profiles from all four public sources below.","以下の4つの公開データから日程、スコア、名簿、選手情報を更新します。")
         case .openfootball:return language.text("意甲赛程和比分","Serie A fixtures and scores","セリエAの日程とスコア")
-        case .calendar:return language.text("已公布的意大利当地开球时间","Published kickoff times in Italy","公表済みのイタリア現地キックオフ時刻")
+        case .calendar:return language.text("意大利语赛历和射手榜、匈牙利语助攻榜","Italian fixture calendar and scorers, Hungarian assist leaders","イタリア語版の日程・得点ランキング、ハンガリー語版のアシストランキング")
         case .roster:return language.text("本赛季各队登记名单及球衣号码","Registered squads and shirt numbers for this season","今季のクラブ登録名簿と背番号")
         case .wikidata:return language.text("多语言姓名、出生日期、国籍及位置资料","Names, birth dates, nationalities and positions","多言語の選手名、生年月日、国籍、ポジション")
         case .sportmonks:return language.text("根据个人权限补充伤停、赛季统计和比赛明细","Injuries, suspensions, player statistics and fixture details covered by your account","契約範囲内のけが・出場停止、選手成績、試合詳細")
@@ -256,7 +257,7 @@ struct ClubPicker:View{
                     Text("SERIE A    /    2026–27").font(.caption.monospaced().weight(.semibold)).foregroundStyle(Ink.quiet)
                 }.padding(.vertical,12).listRowBackground(Ink.paper)
             }
-            ForEach((l.book?.clubs ?? []).filter{filter.isEmpty||[$0.en,$0.zh ?? "",$0.ja ?? "",$0.id].contains(where:{$0.localizedCaseInsensitiveContains(filter)})}){c in
+            ForEach((l.book?.clubs ?? []).filter{$0.matchesName(filter)||$0.id.localizedCaseInsensitiveContains(filter)}){c in
                 Button{l.choose(c.id);dismiss()}label:{HStack(spacing:14){Crest(club:c,size:38);Text(c.name(l.language)).foregroundStyle(Ink.black);Spacer();if l.clubID==c.id{Image(systemName:"checkmark")}}}.padding(.vertical,2)
             }
         }.searchable(text:$filter,prompt:l.tr("搜索球队","Search clubs","クラブを検索")).navigationTitle(l.clubID.isEmpty ? "" : l.tr("执教球队","Your club","担当クラブ")).scrollContentBackground(.hidden).background(Ink.paper)
@@ -293,6 +294,7 @@ struct Matchday:View {
                 }.padding(22).foregroundStyle(.white).background(Ink.forest,in:RoundedRectangle(cornerRadius:22))
             }
             if let team=l.club(l.clubID){NavigationLink{LineupView(club:team)}label:{HStack{Image(systemName:"rectangle.3.group");Text(l.tr("阵型与首发","Formation & XI","フォーメーション・先発"));Spacer();Image(systemName:"chevron.right")}.padding().background(.white,in:RoundedRectangle(cornerRadius:15))}}
+            MatchdayNewsView()
             let past=(l.book?.fixtures ?? []).filter{[$0.home,$0.away].contains(l.clubID)&&$0.status=="final"}.sorted{$0.round>$1.round}
             if !past.isEmpty{Text(l.tr("近期赛果","Recent results","最近の試合結果")).font(.headline);ForEach(Array(past.prefix(3))){f in NavigationLink{FixtureView(id:f.id)}label:{FixtureRow(f:f)}}}
         }.padding(20)}.background(Ink.paper).navigationTitle(l.tr("比赛日","Matchday","マッチデー")).navigationBarTitleDisplayMode(.inline)
@@ -373,6 +375,33 @@ struct FixtureView:View{
         }.navigationTitle(l.tr("比赛详情","Fixture","試合詳細"))
     }
 }
+struct PlayerDirectory: View {
+    @EnvironmentObject var l: LeagueStore
+    @State private var selectedClub: String?
+
+    var body: some View {
+        if let club = l.club(selectedClub ?? l.clubID) {
+            RosterView(club: club)
+                .id(club.id)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Picker(l.tr("球队","Club","クラブ"), selection: Binding(
+                                get: { club.id }, set: { selectedClub = $0 }
+                            )) {
+                                ForEach((l.book?.clubs ?? []).sorted { $0.name(l.language) < $1.name(l.language) }) { item in
+                                    Text(item.name(l.language)).tag(item.id)
+                                }
+                            }
+                        } label: {
+                            Label(l.tr("切换球队","Switch club","クラブ変更"), systemImage: "arrow.triangle.2.circlepath")
+                        }
+                    }
+                }
+        }
+    }
+}
+
 private func selectionTrait(_ player:Player,_ language:Language)->String? {
     player.profile?.standout(language) ?? player.providerPosition?.name(language)
         ?? player.positionEvidence?.first(where:{!$0.isGeneral})?.name(language)
@@ -382,7 +411,7 @@ struct RosterView:View{
     let club:Club
     @State private var search=""
     var body:some View{
-        List((l.book?.players ?? []).filter{p in p.club==club.id && (search.isEmpty || [p.en,p.zh ?? "",p.ja ?? "",p.original ?? ""].contains{$0.localizedCaseInsensitiveContains(search)})}.sorted{($0.number ?? 999)<($1.number ?? 999)}){p in
+        List((l.book?.players ?? []).filter{p in p.club==club.id && (p.matchesName(search) || p.original?.localizedCaseInsensitiveContains(search)==true)}.sorted{($0.number ?? 999)<($1.number ?? 999)}){p in
             NavigationLink{PlayerView(p:p)}label:{
                 HStack{
                     Text(p.number.map(String.init) ?? "—").font(.headline.monospacedDigit()).frame(width:32)

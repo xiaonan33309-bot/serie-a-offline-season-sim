@@ -20,7 +20,7 @@ function rosterPlayer(p){
   const standout=p.playingTraits&&Object.entries(p.playingTraits)
     .find(([,strength])=>Number.isFinite(strength)&&Math.abs(strength)>=.12);
   const positions=p.providerPosition?[p.providerPosition]:p.positionEvidence;
-  return {id:p.id,en:p.en,zh:p.zh,ja:p.ja,number:p.number,role:p.role,availability:p.availability,
+  return {id:p.id,en:p.en,zh:p.zh,zhHant:p.zhHant,ja:p.ja,number:p.number,role:p.role,availability:p.availability,
     appeared:p.appeared,yellow:p.stats.yellow||0,red:p.stats.red||0,injury:p.injury,played:p.played,fitness:Engine.matchFitness(p),fitnessHistory:p.fitness?.historyKnown,
     playingTendency:standout?{kind:standout[0],direction:standout[1]>0?'high':'low'}:undefined,
     positions:positions?.length?positions:undefined};

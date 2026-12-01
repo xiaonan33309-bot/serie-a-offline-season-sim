@@ -451,7 +451,7 @@ function make(input){
   const teams=clubs.map((c,i)=>makeSide(c,players[i],drafts?.[i]?.shape||'4-3-3',drafts?.[i]?.ids,colors[i],drafts?.[i]?.bench));
   for(const team of teams)for(const p of Object.values(team.squad))p.stats.offsides=0;
   const s={version:1,rulesVersion:2,referee:{lost:0,delay:0,waiting:false},model:model.version,coefficients:{xg:model.xg,xt:model.xt,teamModel:model.teamModel},fixture:f.id,realKickoff:f.kickoff,start:now,verifiedAt:input.verifiedAt??now,seed:(seed>>>0)||1,rng:(seed>>>0)||1,
-    decisionVersion:3,controlled:input.controlled??-1,kitConfirmed:!!(kits?.[0]&&kits?.[1]),teams,score:[0,0],side:0,owner:teams[0].ids[9],assist:null,half:1,phase:'playing',play:0,inHalf:0,elapsed:0,next:0,stoppages:0,added:null,events:[],pending:[null,null],lastAction:'kickoff'};
+    decisionVersion:3,reportNameVersion:2,controlled:input.controlled??-1,kitConfirmed:!!(kits?.[0]&&kits?.[1]),teams,score:[0,0],side:0,owner:teams[0].ids[9],assist:null,half:1,phase:'playing',play:0,inHalf:0,elapsed:0,next:0,stoppages:0,added:null,events:[],pending:[null,null],lastAction:'kickoff'};
   if(input.dataMode)Object.assign(s,{dataMode:input.dataMode,dataChannel:input.dataChannel,rosterAsOf:input.rosterAsOf,availabilityAsOf:input.availabilityAsOf,usedCachedData:input.usedCachedData});
   if(input.incidentVersion===1 || input.dataMode){
     // Independent draws keep the calibrated football action sequence unchanged until an incident occurs.
@@ -988,6 +988,7 @@ function table(clubs,rows){
 }
 function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.appeared||t.bench.includes(p.id)).map(p=>{
   const row={id:p.id,en:p.en,zh:p.zh,ja:p.ja,number:p.number,role:p.role,club:t.club,stats:p.stats,started:p.started,appeared:p.appeared,entered:p.entered,exited:p.exited};
+  if(s.reportNameVersion===2&&p.zhHant)row.zhHant=p.zhHant;
   if(p.fitness&&p.appeared){
     row.fitnessAtEntry=Math.round(100*(1-p.fitness.startLoad));row.fitnessAtExit=matchFitness(p);
     row.fitnessHistory=p.fitness.historyKnown;

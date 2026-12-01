@@ -4,6 +4,7 @@ import CryptoKit
 struct MatchStartSources {
     var fixtures: () async throws -> Payload = HTTP.fixtures
     var calendar: () async throws -> (Payload, Date?) = HTTP.calendar
+    var assistLeaders: () async throws -> Payload = HTTP.assistLeaders
     var manifest: () async throws -> (String, String, URL) = HTTP.manifest
     var download: (URL) async throws -> Data = { try await HTTP.fetch($0).data }
     var clock: () async throws -> Date = HTTP.trustedTime
@@ -66,8 +67,15 @@ struct HTTP {
         try await fetch(URL(string:"https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/it.1.json")!).json()
     }
     static func calendar() async throws -> (Payload,Date?) {
-        var c=URLComponents(string:"https://it.wikipedia.org/w/api.php")!
-        let params=["action":"query","titles":"Serie A 2026-2027","prop":"revisions","rvprop":"content|ids","rvslots":"main","formatversion":"2","format":"json"]
+        try await wikipediaSeason(language:"it",title:"Serie A 2026-2027")
+    }
+    static func assistLeaders() async throws -> Payload {
+        let page=try await wikipediaSeason(language:"hu",title:"2026–2027-es olasz labdarúgó-bajnokság (első osztály)")
+        return page.0
+    }
+    private static func wikipediaSeason(language:String,title:String) async throws -> (Payload,Date?) {
+        var c=URLComponents(string:"https://"+language+".wikipedia.org/w/api.php")!
+        let params=["action":"query","titles":title,"prop":"revisions","rvprop":"content|ids","rvslots":"main","formatversion":"2","format":"json"]
         c.queryItems=params.map{URLQueryItem(name:$0.key,value:$0.value)}
         let response=try await fetch(c.url!)
         return (try response.json(),response.date)
@@ -85,7 +93,7 @@ struct HTTP {
         for start in stride(from:0,to:ids.count,by:45) {
             var url=URLComponents(string:"https://www.wikidata.org/w/api.php")!
             let group=Array(ids[start..<min(start+45,ids.count)])
-            url.queryItems=["action":"wbgetentities","format":"json","props":"labels","languages":"zh-hans|zh|en|ja","ids":group.joined(separator:"|")].map{URLQueryItem(name:$0,value:$1)}
+            url.queryItems=["action":"wbgetentities","format":"json","props":"labels","languages":"zh-hans|zh-cn|zh-hant|zh-tw|zh-hk|zh|en|ja","ids":group.joined(separator:"|")].map{URLQueryItem(name:$0,value:$1)}
             let value=try await fetch(url.url!).json()
             if let entities=value["entities"] as? Payload {out.merge(entities){_,v in v}}
         }

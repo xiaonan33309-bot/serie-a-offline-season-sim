@@ -25,6 +25,21 @@ test('bundled league and local names are complete',()=>{
  assert.ok(seed.players.every(p=>p.en&&/[\u3400-\u9fff]/.test(p.zh)&&/[\u3040-\u30ff\u3400-\u9fff]/.test(p.ja)));
  assert.equal(new Date(seed.fixtures.find(m=>m.id===f.id).kickoff*1000).toISOString(),'2026-11-30T19:45:00.000Z');
 });
+test('Chinese script-specific player labels survive partial source updates, match snapshots and reports',()=>{
+ const input=game(),original=input.players[0][0],name='盧卡',labels={[original.qid||original.id]:{labels:{
+   'zh-hans':{value:'卢卡'},'zh-hant':{value:name},'zh-tw':{value:'其他譯名'}}}};
+ const [p]=Feeds.localized([{...original,qid:original.qid||original.id}],labels);
+ assert.equal(p.zh,'卢卡');assert.equal(p.zhHant,name);
+ const [retained]=Feeds.localized([p],{});
+ const open=Feeds.openPlayers(p.club,seed.players,[retained]).find(x=>x.id===p.id);
+ assert.equal(open.zhHant,name);
+ input.players[0][0]=retained;
+ const raw=Device.start(input);
+ Device.restore(raw);
+ assert.equal(Device.tick(f.id,input.now).teams[0].players.find(row=>row.id===p.id).zhHant,name);
+ assert.equal(Engine.report(JSON.parse(raw)).find(row=>row.id===p.id).zhHant,name);
+ Device.release(f.id);
+});
 test('24-hour half-open window, fixture status, missing times and replay',()=>{
  for(const [offset,result] of [[-86400.1,'early'],[-86400,'open'],[-600,'open'],[-.001,'open'],[0,'closed'],[1,'closed']])assert.equal(Engine.windowReason(f,f.kickoff+offset,false),result);
  for(const status of ['final','live','postponed','unconfirmed'])assert.notEqual(Engine.windowReason({...f,status},f.kickoff-1,false),'open');

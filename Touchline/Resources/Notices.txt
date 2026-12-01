@@ -12,7 +12,9 @@ Supplementary match dates and scores: Italian Wikipedia contributors, Serie A 20
 
 Squads: Florent Fougeres and OpenFootballBase contributors, with Wikipedia contributors as attributed in the source (article title) and revision fields of season.json. Open the credited revision at https://it.wikipedia.org/w/index.php?oldid=REVISION with REVISION replaced by the numeric revision for that player. Italian 2026/27 selection and editorial name readings, distributed under CC BY-SA 4.0. https://github.com/FlorentFougeres/OpenFootballBase • https://creativecommons.org/licenses/by-sa/4.0/
 
-Player labels, citizenship (P27), country for sport (P1532), football positions (P413) and day-precision dates of birth (P569): Wikidata contributors (CC0). Supplemental Chinese and Japanese phonetic match names and position terms are editorial readings. https://www.wikidata.org/
+Player labels, citizenship (P27), country for sport (P1532), football positions (P413), day-precision dates of birth (P569), birthplaces (P19), heights (P2048) and footedness (P8006) use Wikidata contributions (CC0). Supplemental Chinese and Japanese phonetic match names and position terms are editorial readings. https://www.wikidata.org/
+
+Pietro Terracciano's preferred foot is also documented in AC Milan's official player profile. https://www.acmilan.com/it/squadre/prima-squadra-maschile/giocatori/pietro-terracciano
 
 Action data: Pappalardo et al., A public data set of spatio-temporal match events in soccer. Wyscout / Figshare, CC BY 4.0. Italian 2017/18 events transformed into shot coefficients, 12 × 8 expected-threat values, per-position action rates, shooting rates by on-field player count, and shooting and heading frequencies by preceding delivery. https://figshare.com/collections/Soccer_match_event_dataset/4415000 • https://creativecommons.org/licenses/by/4.0/
 
@@ -21,6 +23,8 @@ Team strengths: local implementation of time-weighted Dixon–Coles score modeli
 Venue, shooting and scoreline calibration: Football-Data.co.uk, Italian Serie A results, shots and shots on target over the 2021/22 through 2024/25 regular seasons. Historical match odds used in offline evaluation only. https://football-data.co.uk/italym.php
 
 Optional source: Sportmonks Football API v3, subject to the account coverage and provider terms. https://docs.sportmonks.com/v3/
+
+Season scoring leaders: Italian Wikipedia contributors, Serie A 2026-2027, https://it.wikipedia.org/w/index.php?oldid=153619848 . Season assist leaders: Hungarian Wikipedia contributors, 2026–2027-es olasz labdarúgó-bajnokság (első osztály), https://hu.wikipedia.org/w/index.php?oldid=29535365 . Selected table entries were matched to registered players and localized. These adaptations are distributed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). The in-app source link identifies the revision after an update.
 
 Axiom · SpriteKit development skill
 https://raw.githubusercontent.com/CharlesWiltgen/Axiom/44b8b1f5de8f2ac0626a79d4ce7642239c7650bb/LICENSE

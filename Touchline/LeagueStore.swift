@@ -26,18 +26,23 @@ final class MatchDisplay: ObservableObject {
     }
 #endif
 }
-struct ScoringLeader:Named,Identifiable {
+struct ScoringLeader:Named,Identifiable,Codable {
     let id,en:String
     let zh,ja:String?
-    let count:Int
+    var count:Int
+}
+struct PublicLeaderboard:Codable {
+    let through:String
+    let revision:Int
+    let rows:[ScoringLeader]
 }
 
 @MainActor
 final class LeagueStore: ObservableObject {
-    @Published var book: Season? { didSet { tableCache.removeAll() } }
+    @Published var book: Season? { didSet { tableCache.removeAll();leaderCache.removeAll() } }
     @Published var clubID = UserDefaults.standard.string(forKey:"club") ?? ""
     @Published var language = Language.preference(stored:UserDefaults.standard.string(forKey:"language"))
-    @Published var saved: [SavedMatch]=[] { didSet { tableCache[true]=nil } }
+    @Published var saved: [SavedMatch]=[] { didSet { tableCache[true]=nil;leaderCache.removeAll() } }
     private var tableCache:[Bool:[Standing]]=[:]
     private var abandonedIDs=Set<String>()
     private(set) var matches: [MatchDraft]=[] {
@@ -69,6 +74,7 @@ final class LeagueStore: ObservableObject {
         didSet {leaderCache.removeAll();lastReport=nil;lastHistory=nil}
     }
     private var leaderCache:[String:[ScoringLeader]]=[:]
+    private var bundledLeaders:[String:PublicLeaderboard]=[:]
     private var lastReport:(sim:Bool,id:String,rows:[ReportPlayer])?
     private var lastHistory:(sim:Bool,id:String,rows:[String:ReportPlayer])?
     private var db: Database?
@@ -137,11 +143,30 @@ final class LeagueStore: ObservableObject {
         do {
             let disk=try Database(url:databaseURL);db=disk;vm=try Runtime()
             var current:Season
+            let decoder=JSONDecoder()
+            let bundled=try decoder.decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
+            bundledLeaders=bundled.leaderboards ?? [:]
+            var enriched=false
             if let stored:Season=try disk.get("season-v1") {
                 current=stored
+                if stored.season==bundled.season {
+                    for (stat,board) in bundledLeaders where (current.leaderboards?[stat]?.revision ?? 0)<board.revision {
+                        if current.leaderboards==nil{current.leaderboards=[:]}
+                        current.leaderboards?[stat]=board;enriched=true
+                    }
+                    if stored.leaderboards==nil {
+                        let finals=Dictionary(uniqueKeysWithValues:bundled.fixtures.filter{$0.status=="final" && $0.score?.count==2}.map{($0.id,$0)})
+                        for i in current.fixtures.indices where current.fixtures[i].status != "final" {
+                            guard let final=finals[current.fixtures[i].id] else{continue}
+                            current.fixtures[i].status="final";current.fixtures[i].score=final.score
+                            current.fixtures[i].day=final.day
+                            current.fixtures[i].kickoff=final.kickoff ?? current.fixtures[i].kickoff
+                            enriched=true
+                        }
+                    }
+                }
             } else {
-                let decoder=JSONDecoder()
-                var seed=try decoder.decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
+                var seed=bundled
                 let dates=try decoder.decode([String:String].self,from:Data(Runtime.resource("player-birthdates","json").utf8))
                 for i in seed.players.indices {
                     guard let qid=seed.players[i].qid,let day=dates[qid] else {continue}
@@ -150,7 +175,6 @@ final class LeagueStore: ObservableObject {
                 }
                 current=seed
             }
-            var enriched=false
             if let positions=PositionCatalog.bundled {
                 for i in current.players.indices where current.players[i].positionEvidence==nil {
                     guard let id=current.players[i].qid,let listed=positions.byPlayer[id] else{continue}
@@ -363,11 +387,24 @@ final class LeagueStore: ObservableObject {
             guard raw["name"] as? String=="Italian Serie A 2026/27" else{throw GameError.message("season")}
             scoreFeed=raw
         }catch{publicOK=false}}
-        if channel == .calendar || channel == .openData {do {
-            let (raw,reference)=try await matchSources.calendar()
-            if let reference{try synchronizeClock(reference)}
-            calendarFeed=raw
-        }catch{publicOK=false}}
+        if channel == .calendar || channel == .openData {
+            async let assistPage=try? matchSources.assistLeaders()
+            do {
+                let (raw,reference)=try await matchSources.calendar()
+                if let reference{try synchronizeClock(reference)}
+                calendarFeed=raw
+            }catch{publicOK=false}
+            for (stat,page) in [("goals",calendarFeed),("assists",await assistPage)] {
+                do{
+                    guard let page,let people=book?.players else{throw GameError.message("source")}
+                    let board:PublicLeaderboard=try vm.call("Feeds","publicLeaders",[stat,try clubList.object(),try people.object(),page])
+                    if board.revision>(book?.leaderboards?[stat]?.revision ?? 0) {
+                        if book?.leaderboards==nil{book?.leaderboards=[:]}
+                        book?.leaderboards?[stat]=board
+                    }
+                }catch{publicOK=false}
+            }
+        }
         if let current=book,scoreFeed != nil || calendarFeed != nil {
             do {book?.fixtures=try vm.call("Feeds","openSchedule",[try clubList.object(),try current.fixtures.object(),
                 scoreFeed as Any? ?? NSNull(),calendarFeed as Any? ?? NSNull(),now])}catch{publicOK=false}
@@ -953,7 +990,13 @@ final class LeagueStore: ObservableObject {
         guard let vm,let book else{return []};if !sim && usesOfficialTable{return official}
         if let cached=tableCache[sim]{return cached}
         var games=book.fixtures
-        if sim {let finished=Dictionary(uniqueKeysWithValues:saved.map{($0.id,$0)});games=games.compactMap{f in guard let game=finished[f.id] else{return nil};var row=f;row.status="final";row.score=game.score;return row}}
+        if sim {
+            let finished=Dictionary(uniqueKeysWithValues:saved.map{($0.id,$0.score)})
+            games=games.map{f in
+                guard let score=finished[f.id] else{return f}
+                var row=f;row.status="final";row.score=score;return row
+            }
+        }
         guard let rows:[Standing]=try? vm.call("Device","projection",[try book.clubs.object(),try games.object()]) else{return []}
         tableCache[sim]=rows;return rows
     }
@@ -962,12 +1005,37 @@ final class LeagueStore: ObservableObject {
         let played=fixtures.filter{$0.status=="final" && $0.score?.count==2}.count
         return official.compactMap(\.gp).count==20 && official.compactMap(\.gp).reduce(0,+)>=played*2
     }
+    func leaderboardSnapshot(_ sim:Bool,stat:String)->PublicLeaderboard? {
+        guard let book else{return nil}
+        guard sim,!saved.isEmpty else{return book.leaderboards?[stat]}
+        let replaced=Set(saved.map(\.id))
+        // Published league totals do not identify the scorers in an individual match.
+        // Never add a simulated match on top of a snapshot which already counted it.
+        let firstOverlap=book.fixtures.filter{replaced.contains($0.id) && $0.status=="final"}.map(\.day).min()
+        return [book.leaderboards?[stat],bundledLeaders[stat]].compactMap{$0}
+            .filter{board in firstOverlap.map{board.through<$0} ?? true}
+            .max{$0.through<$1.through}
+    }
     func leaders(_ sim:Bool,stat:String)->[ScoringLeader] {
         let origin=sim ? "sim":"real",lang=language.resolved
         let key=origin+"/"+stat+"/"+lang.rawValue
         if let cached=leaderCache[key]{return cached}
-        guard let rows=try? db?.leaders(origin,stat:stat) else{return []}
-        let result=rows.sorted{a,b in
+        guard let db,let book else{return []}
+        let snapshot=leaderboardSnapshot(sim,stat:stat)
+        let replaced=sim ? Set(saved.map(\.id)):Set<String>()
+        let actual=book.fixtures.filter{$0.status=="final" && !replaced.contains($0.id)}
+        let cutoff=snapshot?.through ?? ""
+        var totals=Dictionary(uniqueKeysWithValues:(snapshot?.rows ?? []).map{($0.id,$0)})
+        do {
+            // A published table is truncated at the last listed rank. Match reports
+            // can add unlisted players; overlapping counts from the two sources are not summed.
+            let prior=try db.leaders("real",stat:stat,fixtures:actual.filter{$0.day<=cutoff}.map(\.id))
+            for row in prior where totals[row.id]==nil{totals[row.id]=row}
+            var later=try db.leaders("real",stat:stat,fixtures:actual.filter{$0.day>cutoff}.map(\.id))
+            if sim {later += try db.leaders("sim",stat:stat,fixtures:Array(replaced))}
+            for var row in later {row.count += totals[row.id]?.count ?? 0;totals[row.id]=row}
+        }catch{return []}
+        let result=totals.values.sorted{a,b in
             if a.count != b.count {return a.count>b.count}
             let first=a.name(lang),second=b.name(lang)
             return first==second ? a.id<b.id:first<second

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import test from 'node:test';
 import '../Touchline/Resources/engine.js';
 import '../Touchline/Resources/device.js';
@@ -153,9 +154,19 @@ test('a defender who reaches the passing lane first intercepts ahead of the defe
 
 test('a frozen v2 match changes formation at 15 minutes and finishes with the original engine event and report digest',()=>{
   Engine.configure({...read('model'),fitnessVersion:undefined,traitPriors:undefined,matchContext:undefined});
-  const s=game();delete s.decisionVersion;
+  const s=game();delete s.decisionVersion;delete s.reportNameVersion;
   Engine.configure(read('model'));
-  for(const team of s.teams)for(const player of Object.values(team.squad))delete player.stats.offsides;
+  // The byte digest includes names. Replay the original matchday roster's spellings
+  // even after the bundled season refreshes a player's translations.
+  const historical=JSON.parse(gunzipSync(fs.readFileSync(new URL('./fixtures/venue-v3-minute-20.json.gz',import.meta.url))));
+  for(const team of s.teams){
+    const roster=historical.teams.find(old=>old.club===team.club).squad;
+    for(const player of Object.values(team.squad)){
+      const old=roster[player.id];
+      Object.assign(player,{en:old.en,zh:old.zh,ja:old.ja});
+      delete player.stats.offsides;
+    }
+  }
   Engine.advance(s,s.start+900);Engine.tactics(s,0,'shape','3-5-2');Engine.advance(s,s.start+8200);
   assert.equal(s.phase,'final');
   const report=Engine.report(s);

@@ -158,7 +158,8 @@ test('SQL athlete totals isolate origin, group a transferred player and retain m
     function line(origin,id,club,goals,assists){add.run(origin,id,club,'p',JSON.stringify({en:'Player',zh:'球员',ja:'選手',stats:{goals,assists}}))}
     line('real','a','MIL',2,0);line('real','b','ROM',1,3);line('sim','a','MIL',7,4);
     const query=db.prepare(sql);query.setReturnArrays(true);
-    assert.deepEqual(query.all('real','$.stats.goals'),[['p','Player','球员','選手',3]]);
-    assert.deepEqual(query.all('sim','$.stats.assists'),[['p','Player','球员','選手',4]]);
+    assert.deepEqual(query.all('real','$.stats.goals','["a","b"]'),[['p','Player','球员','選手',3]]);
+    assert.deepEqual(query.all('real','$.stats.goals','["b"]'),[['p','Player','球员','選手',1]]);
+    assert.deepEqual(query.all('sim','$.stats.assists','["a"]'),[['p','Player','球员','選手',4]]);
   }finally{db.close()}
 });

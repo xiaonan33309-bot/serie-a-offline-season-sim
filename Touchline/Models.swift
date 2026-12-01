@@ -7,26 +7,43 @@ enum GameError: LocalizedError {
     case message(String)
     var errorDescription: String? { if case .message(let message) = self { return message }; return nil }
 }
-enum Language: String, CaseIterable { case system, zh, en, ja
+enum Language: String, CaseIterable {
+    case system, zh = "zh-Hans", zhHant = "zh-Hant", en, ja
+
     static func preference(stored:String?) -> Language {
-        stored.flatMap(Language.init(rawValue:)) ?? .system
+        if stored == "zh" { return .zh } // Build 2's explicit Chinese preference.
+        return stored.flatMap(Language.init(rawValue:)) ?? .system
+    }
+    private static func supported(_ identifier:String) -> Language? {
+        let tags=identifier.replacingOccurrences(of:"_",with:"-").lowercased().split(separator:"-")
+        switch tags.first {
+        case "zh":
+            if tags.contains("hans") { return .zh }
+            if tags.contains("hant") { return .zhHant }
+            return tags.contains(where:{["tw","hk","mo"].contains($0)}) ? .zhHant : .zh
+        case "ja": return .ja
+        case "en": return .en
+        default: return nil
+        }
     }
     func resolve(preferred:[String]) -> Language {
         guard self == .system else { return self }
-        let primary=preferred.first?.replacingOccurrences(of:"_",with:"-").split(separator:"-").first?.lowercased()
-        switch primary { case "zh":return .zh; case "ja":return .ja; default:return .en }
+        return preferred.lazy.compactMap(Self.supported).first ?? .en
     }
     var resolved: Language { self == .system ? resolve(preferred:Locale.preferredLanguages) : self }
     func text(_ zh: String, _ en: String, _ ja: String) -> String {
-        switch resolved { case .zh: return zh; case .ja: return ja; default: return en }
+        switch resolved {
+        case .zh: return zh
+        case .zhHant: return ChineseScript.traditional.convert(zh)
+        case .ja: return ja
+        default: return en
+        }
     }
     func formattingLocale(preferred:[String],current:Locale) -> Locale {
         guard self == .system else { return Locale(identifier:rawValue) }
         let language=resolve(preferred:preferred)
-        if current.language.languageCode?.identifier == language.rawValue { return current }
-        if let tag=preferred.first,Locale(identifier:tag).language.languageCode?.identifier == language.rawValue {
-            return Locale(identifier:tag)
-        }
+        if Self.supported(current.identifier) == language { return current }
+        if let tag=preferred.first(where:{Self.supported($0)==language}) { return Locale(identifier:tag) }
         return Locale(identifier:language.rawValue)
     }
     var locale: Locale {
@@ -37,16 +54,67 @@ enum Language: String, CaseIterable { case system, zh, en, ja
         Date(timeIntervalSince1970:timestamp).formatted(Date.FormatStyle(date:.abbreviated,time:.shortened).locale(locale))
     }
 }
+// Apple's ICU transliterators also cover legacy records and newly downloaded generic zh labels.
+// Cache repeated list rows and commentary phrases, with a bound for numbers and interpolated names.
+private enum ChineseScript {
+    case simplified, traditional
+    private static let hans=NSCache<NSString,NSString>()
+    private static let hant=NSCache<NSString,NSString>()
+    private static let configure:Void = { hans.countLimit=2048; hant.countLimit=2048 }()
+
+    func convert(_ input:String)->String {
+        guard !input.isEmpty else { return input }
+        _ = Self.configure
+        let cache=self == .traditional ? Self.hant : Self.hans
+        if let hit=cache.object(forKey:input as NSString) { return hit as String }
+        let transform=StringTransform(rawValue:self == .traditional ? "Simplified-Traditional":"Traditional-Simplified")
+        let value=input.applyingTransform(transform,reverse:false) ?? input
+        cache.setObject(value as NSString,forKey:input as NSString)
+        return value
+    }
+}
 protocol Named {
+    var id: String { get }
     var en: String { get }
     var zh: String? { get }
+    var zhHant: String? { get }
     var ja: String? { get }
 }
 extension Named {
+    var zhHant: String? { nil }
     func name(_ l: Language) -> String {
-        let selected=l.text(zh ?? en,en,ja ?? en)
-        return selected.allSatisfy(\.isWhitespace) ? en : selected
+        func usable(_ value:String?)->String? {
+            value.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
+        }
+        switch l.resolved {
+        case .zh: return (usable(zh) ?? usable(zhHant)).map(ChineseScript.simplified.convert) ?? en
+        case .zhHant:
+            if let regional=usable(zhHant) { return regional }
+            // Existing installations can open an old report or match draft without refreshing the roster.
+            if id.hasPrefix("Q"),let regional=BundledTraditionalNames.byID[id] { return regional }
+            return usable(zh).map(ChineseScript.traditional.convert) ?? en
+        case .ja: return usable(ja) ?? en
+        default: return en
+        }
     }
+    func matchesName(_ query:String)->Bool {
+        if query.isEmpty { return true }
+        if [en,zh,zhHant,ja].compactMap({$0}).contains(where:{$0.localizedCaseInsensitiveContains(query)}) { return true }
+        guard query.unicodeScalars.contains(where:{(0x3400...0x9FFF).contains($0.value)}) else { return false }
+        return name(.zh).localizedCaseInsensitiveContains(ChineseScript.simplified.convert(query))
+            || name(.zhHant).localizedCaseInsensitiveContains(ChineseScript.traditional.convert(query))
+    }
+}
+private enum BundledTraditionalNames {
+    private struct Row:Decodable { let id:String; let zhHant:String? }
+    private struct Roster:Decodable { let players:[Row] }
+    static let byID:[String:String] = {
+        guard let raw=try? Runtime.resource("season","json"),
+              let roster=try? JSONDecoder().decode(Roster.self,from:Data(raw.utf8)) else { return [:] }
+        var labels=[String:String]()
+        for row in roster.players { if let name=row.zhHant { labels[row.id]=name } }
+        return labels
+    }()
 }
 struct Club: Codable, Identifiable, Named {
     let id, en, official, homeKit, awayKit: String
@@ -72,6 +140,21 @@ struct PlayerCountry: Codable {
 struct CountryEvidence: Codable {
     var citizenships: [PlayerCountry] = []
     var sportCountries: [PlayerCountry] = []
+}
+struct PlayerBiographies: Decodable {
+    struct Entry: Decodable {
+        let heightCm: Int?
+        let foot, footSource, birthplace: String?
+        let citizenships, sportCountries: [String]?
+    }
+    let byPlayer: [String:Entry]
+    let labels: [String:PlayerCountry]
+
+    static let bundled: PlayerBiographies? = {
+        guard let url=Bundle.main.url(forResource:"player-biographies",withExtension:"json"),
+              let data=try? Data(contentsOf:url) else {return nil}
+        return try? JSONDecoder().decode(PlayerBiographies.self,from:data)
+    }()
 }
 struct PlayerPosition: Codable, Named, Identifiable {
     let id, en: String
@@ -190,6 +273,7 @@ enum DataUpdateChannel: String, CaseIterable {
 struct Player: Codable, Identifiable, Named {
     let id, club, en, role: String
     var zh, ja, original, qid, source, revision, reason: String?
+    var zhHant: String?
     var availability: String
     var number, providerID: Int?
     var stats: [String: Double]
@@ -208,7 +292,8 @@ struct Player: Codable, Identifiable, Named {
     var recentAppearanceScope: String?
 }
 struct Fixture: Codable, Identifiable {
-    let id, home, away, day: String
+    let id, home, away: String
+    var day: String
     let round: Int
     var status: String
     var kickoff: Double?
@@ -223,6 +308,7 @@ struct Season: Codable {
     var clubs: [Club]
     var fixtures: [Fixture]
     var players: [Player]
+    var leaderboards: [String:PublicLeaderboard]?
 }
 struct Standing: Codable, Identifiable {
     let club: String
@@ -239,6 +325,7 @@ struct Draft: Codable {
 struct ReportPlayer: Codable, Identifiable, Named {
     let id, en, club, role: String
     let zh, ja: String?
+    var zhHant: String?
     let number: Int?
     let stats: [String: Double]
     var started,appeared: Bool?
@@ -279,6 +366,7 @@ struct Movement: Codable {
 struct ActivePlayer: Codable, Identifiable, Named {
     let id,en,role,availability: String
     let zh,ja: String?
+    var zhHant: String?
     let number: Int?
     var appeared: Bool
     var yellow,played: Int?

@@ -302,13 +302,43 @@ struct Fixture: Codable, Identifiable {
     var formVerifiedAt: Double?
     var kickoffSource: String?
 }
+struct PublicBookingEvent: Codable {
+    let club, name, type: String
+    let playerID: String?
+    let minute, added: Int
+}
+
+struct PublicBookingReport: Codable {
+    let score: [Int]
+    let article, updated: String
+    let revision: Int
+    let events: [PublicBookingEvent]
+}
+
 struct Season: Codable {
+    var publicBookings: [String:PublicBookingReport]?
     let season: String
     var rosterHash, rosterDate: String
     var clubs: [Club]
     var fixtures: [Fixture]
     var players: [Player]
     var leaderboards: [String:PublicLeaderboard]?
+    var publicReports: [String:PublicMatchReport]?
+}
+struct PublicMatchReport: Codable {
+    let score: [Int]
+    let events: [PublicGoal]
+    let revision: Int
+    let article: String
+    let officialURL: URL?
+    var sourceURL: URL? { URL(string:"https://it.wikipedia.org/w/index.php?oldid=\(revision)") }
+}
+struct PublicGoal: Codable, Identifiable {
+    let club,player,kind: String
+    let playerID: String?
+    let minute: Int
+    let added: Int?
+    var id: String { "\(club)|\(player)|\(minute)|\(added ?? 0)|\(kind)" }
 }
 struct Standing: Codable, Identifiable {
     let club: String

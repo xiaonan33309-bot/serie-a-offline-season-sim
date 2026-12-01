@@ -6,17 +6,68 @@ import UIKit
 @testable import Touchline
 
 final class DeviceTests:XCTestCase {
+    @MainActor func testRealReportEventRowsKeepSourceNamesAndAddedTime() throws {
+        let raw=Data(try Runtime.resource("season","json").utf8)
+        let season=try JSONDecoder().decode(Season.self,from:raw)
+        let player=try XCTUnwrap(season.players.first{$0.club=="MIL" && $0.zh != nil})
+        let scorer=RealReportEventRow(player:player,sourceName:"Source spelling",language:.zh,minute:45,added:2,detail:"")
+        XCTAssertEqual(scorer.displayName,player.name(.zh))
+        XCTAssertEqual(scorer.stamp,"45+2′")
+        let unlinked=RealReportEventRow(player:nil,sourceName:"D’Ambrosio",language:.ja,minute:63,added:0,detail:"")
+        XCTAssertEqual(unlinked.displayName,"D’Ambrosio")
+        XCTAssertEqual(unlinked.stamp,"63′")
+    }
+
+    @MainActor func testPlayerHistoryMergesOpenEventsAndProviderAppearanceWithoutChangingSimulatedHistory() throws {
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
+        defer{try? FileManager.default.removeItem(at:url)}
+        let db=try Database(url:url)
+        let store=LeagueStore(databaseURL:url)
+        store.boot()
+        let fixture=try XCTUnwrap(store.fixture("26-CAG-MIL"))
+        let goal=try XCTUnwrap(store.publicReport(fixture)?.events.first)
+        let scorer=try XCTUnwrap(store.book?.players.first{$0.id==goal.playerID})
+        let fromOpen=store.playerMatchHistory(scorer,simulated:false).filter{$0.id==fixture.id}
+        XCTAssertEqual(fromOpen.count,1)
+        XCTAssertNil(fromOpen.first?.appearance)
+        XCTAssertTrue(fromOpen.first?.events.contains{$0.minute==goal.minute} == true)
+        let booking=try XCTUnwrap(store.publicBookings(fixture)?.events.first{$0.playerID != nil})
+        let booked=try XCTUnwrap(store.book?.players.first{$0.id==booking.playerID})
+        let recorded=store.playerMatchHistory(booked,simulated:false).first{$0.id==fixture.id}
+        XCTAssertTrue(recorded?.events.contains{$0.minute==booking.minute} == true)
+
+        let providerLine=ReportPlayer(id:scorer.id,en:scorer.en,club:scorer.club,role:scorer.role,
+            zh:scorer.zh,ja:scorer.ja,number:scorer.number,stats:["minutes":74])
+        try db.realReport(fixture.id,[providerLine])
+        store.reportVersion+=1
+        let merged=store.playerMatchHistory(scorer,simulated:false).filter{$0.id==fixture.id}
+        XCTAssertEqual(merged.count,1)
+        XCTAssertEqual(merged.first?.appearance?.stats["minutes"],74)
+        XCTAssertEqual(merged.first?.events.count,fromOpen.first?.events.count)
+        XCTAssertFalse(store.playerMatchHistory(scorer,simulated:true).contains{$0.id==fixture.id})
+    }
+
     @MainActor func testSeasonUpgradeRestoresBothLeaderboardsAndProjectsEachResultOnce() throws {
         var old=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
         let fixtureIndex=try XCTUnwrap(old.fixtures.firstIndex{$0.id=="26-LEC-ATA"})
         let fixture=old.fixtures[fixtureIndex]
         old.leaderboards=nil
+        old.publicReports=nil
         old.fixtures[fixtureIndex].score=nil;old.fixtures[fixtureIndex].status="scheduled"
         let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
         defer{try? FileManager.default.removeItem(at:url)}
         let db=try Database(url:url);try db.set("season-v1",old)
         let store=LeagueStore(databaseURL:url);store.boot()
         XCTAssertEqual(store.fixture(fixture.id)?.score,fixture.score)
+        let imported=try XCTUnwrap(store.publicReport("26-CAG-MIL"))
+        XCTAssertEqual(imported.events.first?.minute,8)
+        XCTAssertEqual(imported.events.first?.playerID,"Q18962")
+        XCTAssertEqual(imported.sourceURL?.host,"it.wikipedia.org")
+        let migrated:Season?=try db.get("season-v1")
+        XCTAssertEqual(migrated?.publicReports?["26-CAG-MIL"]?.revision,imported.revision)
+        var corrected=try XCTUnwrap(store.fixture("26-CAG-MIL"))
+        corrected.score=[1,1]
+        XCTAssertNil(store.publicReport(corrected))
         let real=store.standings(false)
         XCTAssertEqual(store.standings(true).map(\.pts),real.map(\.pts))
         XCTAssertTrue(try db.saved().isEmpty)
@@ -111,6 +162,8 @@ final class DeviceTests:XCTestCase {
         sources.fixtures = { await requests.record("openfootball"); throw GameError.message("source") }
         sources.calendar = { await requests.record("calendar"); throw GameError.message("source") }
         sources.assistLeaders = { await requests.record("calendar"); throw GameError.message("source") }
+        sources.bookings = { _ in await requests.record("calendar"); throw GameError.message("source") }
+        sources.clubMatchReports = { _ in await requests.record("calendar"); throw GameError.message("source") }
         sources.manifest = { await requests.record("roster"); throw GameError.message("roster") }
         sources.labels = { _ in await requests.record("wikidata"); throw GameError.message("source") }
         sources.biographies = { _ in await requests.record("wikidata"); return ([:], [:], [:]) }
@@ -323,6 +376,7 @@ final class DeviceTests:XCTestCase {
         let keys=["headedShots","headedGoals","shotsAfterCross","simXG"]
         XCTAssertTrue(keys.allSatisfy(reportStatKeys(stats,simulated:true).contains))
         XCTAssertTrue(Set(keys).isDisjoint(with:reportStatKeys(stats,simulated:false)))
+        XCTAssertEqual(reportStatKeys(["goals":1,"saves":0],simulated:false),["goals","saves"])
         XCTAssertTrue(Set(keys).isDisjoint(with:reportStatKeys(["shots":1],simulated:true)))
         XCTAssertEqual(reportStatValue(stats["simXG"],key:"simXG",language:.en),"0.47")
         XCTAssertEqual(reportStatValue(0,key:"simXG",language:.ja),"0.00")
@@ -629,8 +683,44 @@ extension DeviceTests {
         }
     }
 
+    @MainActor func testMatchdayAndPublicMatchReportAtPhoneWidths() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let database = try Database(url: url)
+        let uptime = MatchClock.continuous
+        // Keep matchday on December 1 even when CI runs later in the season.
+        let decemberFirst = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-01T07:30:00Z"))
+        try database.set("clock", [decemberFirst.timeIntervalSince1970, uptime, Date().timeIntervalSince1970 - uptime])
+        let store = LeagueStore(databaseURL: url)
+        store.boot()
+        store.clubID = "MIL"
+        store.language = .zh
+        let fixture = try XCTUnwrap(store.book?.fixtures.first { $0.home == "CAG" && $0.away == "MIL" })
+        XCTAssertEqual(fixture.score, [0, 1])
+        XCTAssertEqual(store.nextFixture?.away, "PAR")
+        let goal = try XCTUnwrap(store.publicReport(fixture.id)?.events.first)
+        XCTAssertEqual(goal.playerID, "Q18962")
+        XCTAssertEqual(goal.minute, 8)
+        let cards = try XCTUnwrap(store.publicBookings(fixture)?.events)
+        XCTAssertEqual(cards.map(\.minute), [12, 58, 90])
+        XCTAssertEqual(cards.last?.added, 1)
+        let previousNews = UserDefaults.standard.object(forKey: "showMatchdayNews")
+        UserDefaults.standard.set(false, forKey: "showMatchdayNews")
+        defer {
+            if let previousNews { UserDefaults.standard.set(previousNews, forKey: "showMatchdayNews") }
+            else { UserDefaults.standard.removeObject(forKey: "showMatchdayNews") }
+        }
+        try await captureStoreScreen("Matchday-430", view: Matchday(), store: store, display: store.display,
+                                     viewport: CGSize(width: 430, height: 932))
+        try await captureStoreScreen("Matchday-375", view: Matchday().dynamicTypeSize(.xxxLarge), store: store, display: store.display,
+                                     viewport: CGSize(width: 375, height: 812))
+        try await captureStoreScreen("RealReport-CAG-MIL", view: ReportView(sim: false, id: fixture.id), store: store, display: store.display,
+                                     viewport: CGSize(width: 430, height: 932))
+    }
+
     @MainActor private func captureStoreScreen<Screen: View>(
-        _ name: String, view: Screen, store: LeagueStore, display: MatchDisplay, requiresPitch: Bool = false
+        _ name: String, view: Screen, store: LeagueStore, display: MatchDisplay, requiresPitch: Bool = false,
+        viewport: CGSize? = nil
     ) async throws {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = try XCTUnwrap(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
@@ -642,7 +732,20 @@ extension DeviceTests {
             .environmentObject(store).environmentObject(display)
             .environment(\.locale, store.language.locale)
             .preferredColorScheme(.light).tint(Ink.green)
-        window.rootViewController = UIHostingController(rootView: content)
+        let host = UIHostingController(rootView: content)
+        let drawingView: UIView
+        if let viewport {
+            let container = UIViewController()
+            window.rootViewController = container
+            container.addChild(host)
+            container.view.addSubview(host.view)
+            host.view.frame = CGRect(origin: .zero, size: viewport)
+            host.didMove(toParent: container)
+            drawingView = host.view
+        } else {
+            window.rootViewController = host
+            drawingView = window
+        }
         window.makeKeyAndVisible()
         defer { window.isHidden = true; original?.makeKeyAndVisible() }
         window.layoutIfNeeded()
@@ -661,8 +764,8 @@ extension DeviceTests {
         } else {
             liveTexture = nil
         }
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { context in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        let image = UIGraphicsImageRenderer(bounds: drawingView.bounds, format: format).image { context in
+            drawingView.drawHierarchy(in: drawingView.bounds, afterScreenUpdates: true)
             // UIKit snapshots can omit Metal layers. Composite the same on-screen SpriteKit scene at its actual bounds.
             if let pitch, let liveTexture {
                 let bounds = pitch.convert(pitch.bounds, to: window)

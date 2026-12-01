@@ -78,7 +78,15 @@ jobs:
         run: |
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Touchline-tests.xcresult" \
             --output-path "$RUNNER_TEMP/test-attachments"
-          python3 Tools/export-store-captures.py "$RUNNER_TEMP/test-attachments" "$RUNNER_TEMP/store-captures"
+          python3 Tools/export-store-captures.py "$RUNNER_TEMP/test-attachments" "$RUNNER_TEMP/store-captures" "$RUNNER_TEMP/matchday-checks"
+      - name: Upload matchday layout and real report checks
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Touchline-matchday-checks
+          path: ${{ runner.temp }}/matchday-checks/*.png
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
       - name: Upload native product screenshots
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

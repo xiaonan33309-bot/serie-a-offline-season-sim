@@ -5,6 +5,8 @@ struct MatchStartSources {
     var fixtures: () async throws -> Payload = HTTP.fixtures
     var calendar: () async throws -> (Payload, Date?) = HTTP.calendar
     var assistLeaders: () async throws -> Payload = HTTP.assistLeaders
+    var bookings: ([String]) async throws -> Payload = HTTP.bookings
+    var clubMatchReports: ([String]) async throws -> Payload = HTTP.clubMatchReports
     var manifest: () async throws -> (String, String, URL) = HTTP.manifest
     var download: (URL) async throws -> Data = { try await HTTP.fetch($0).data }
     var clock: () async throws -> Date = HTTP.trustedTime
@@ -73,9 +75,18 @@ struct HTTP {
         let page=try await wikipediaSeason(language:"hu",title:"2026–2027-es olasz labdarúgó-bajnokság (első osztály)")
         return page.0
     }
+    static func bookings(_ titles: [String]) async throws -> Payload {
+        let page = try await wikipediaSeason(language:"en",title:titles.joined(separator:"|"))
+        return page.0
+    }
+    static func clubMatchReports(_ titles:[String]) async throws -> Payload {
+        let names=Set(titles.filter { $0.hasSuffix(" 2026-2027") && !$0.contains("|") })
+        guard !names.isEmpty,names.count<=20 else { throw GameError.message("source") }
+        return try await wikipediaSeason(language:"it",title:names.sorted().joined(separator:"|")).0
+    }
     private static func wikipediaSeason(language:String,title:String) async throws -> (Payload,Date?) {
         var c=URLComponents(string:"https://"+language+".wikipedia.org/w/api.php")!
-        let params=["action":"query","titles":title,"prop":"revisions","rvprop":"content|ids","rvslots":"main","formatversion":"2","format":"json"]
+        let params=["action":"query","titles":title,"prop":"revisions","rvprop":"content|ids|timestamp","rvslots":"main","formatversion":"2","format":"json"]
         c.queryItems=params.map{URLQueryItem(name:$0.key,value:$0.value)}
         let response=try await fetch(c.url!)
         return (try response.json(),response.date)

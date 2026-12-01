@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { readItalianSquads } from './rosters.mjs';
+import { updatePublicReports } from './update-public-reports.mjs';
 import '../Touchline/Resources/feeds.js';
 const root = new URL('../', import.meta.url);
 const rows = [
@@ -59,6 +60,8 @@ const assistsURL=new URL(wiki);assistsURL.hostname='hu.wikipedia.org';
 assistsURL.searchParams.set('titles','2026–2027-es olasz labdarúgó-bajnokság (első osztály)');
 const leaderboards={goals:Feeds.publicLeaders('goals',clubs,players,italian),
   assists:Feeds.publicLeaders('assists',clubs,players,await get(assistsURL))};
-await fs.writeFile(new URL('Touchline/Resources/season.json',root),JSON.stringify({season:'2026/27',rosterHash:release.sha256,rosterDate:manifest.generated_at,clubs,fixtures,players,leaderboards}));
+const season={season:'2026/27',rosterHash:release.sha256,rosterDate:manifest.generated_at,clubs,fixtures,players,leaderboards};
+await updatePublicReports(season);
+await fs.writeFile(new URL('Touchline/Resources/season.json',root),JSON.stringify(season));
 console.log(clubs.length,fixtures.length,players.length,'players, zh',players.filter(p=>p.zh).length,'ja',players.filter(p=>p.ja).length);
 

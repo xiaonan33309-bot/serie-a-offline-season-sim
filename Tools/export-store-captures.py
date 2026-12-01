@@ -1,4 +1,4 @@
-"""Export the three named App Store screens in all three supported languages."""
+"""Export App Store images and optional fixed-viewport matchday verification captures."""
 
 import json
 import re
@@ -42,7 +42,7 @@ def copy_screen(source, exported, name, output):
     print(f"{name}: {width} × {height}")
 
 
-def main(source, destination):
+def main(source, destination, verification=None):
     record = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
     exported = list(attachments(record))
     for tag in ("en-US", "zh-Hans", "ja"):
@@ -50,7 +50,11 @@ def main(source, destination):
         folder.mkdir(parents=True, exist_ok=True)
         for screen in ("StorePitch", "StoreLineup", "StoreReport"):
             copy_screen(source, exported, f"{screen}-{tag}", folder / f"{screen}.png")
+    if verification:
+        verification.mkdir(parents=True, exist_ok=True)
+        for name in ("Matchday-430", "Matchday-375", "RealReport-CAG-MIL"):
+            copy_screen(source, exported, name, verification / f"{name}.png")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    main(*(Path(argument) for argument in sys.argv[1:]))

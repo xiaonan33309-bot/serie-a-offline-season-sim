@@ -10,6 +10,8 @@ Fixtures and results: openfootball/football.json (public domain, CC0). https://g
 
 Supplementary match dates and scores: Italian Wikipedia contributors, Serie A 2026-2027, CC BY-SA 4.0. Calendar rows converted into local device times. https://it.wikipedia.org/wiki/Serie_A_2026-2027?action=history
 
+Real match events: Italian and English Wikipedia contributors to the 2026–27 club season articles. Goals and bookings are extracted from league matchboxes, matched to the fixture and registered player where possible, and displayed with localized labels. Each report preserves its article title and revision. Open the source links in the app to see the credited version and its edit history. The adaptations are distributed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Official match reports are external links.
+
 Squads: Florent Fougeres and OpenFootballBase contributors, with Wikipedia contributors as attributed in the source (article title) and revision fields of season.json. Open the credited revision at https://it.wikipedia.org/w/index.php?oldid=REVISION with REVISION replaced by the numeric revision for that player. Italian 2026/27 selection and editorial name readings, distributed under CC BY-SA 4.0. https://github.com/FlorentFougeres/OpenFootballBase • https://creativecommons.org/licenses/by-sa/4.0/
 
 Player labels, citizenship (P27), country for sport (P1532), football positions (P413), day-precision dates of birth (P569), birthplaces (P19), heights (P2048) and footedness (P8006) use Wikidata contributions (CC0). Supplemental Chinese and Japanese phonetic match names and position terms are editorial readings. https://www.wikidata.org/

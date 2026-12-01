@@ -150,6 +150,15 @@ final class LeagueStore: ObservableObject {
             if let stored:Season=try disk.get("season-v1") {
                 current=stored
                 if stored.season==bundled.season {
+                    for (id, report) in bundled.publicBookings ?? [:] where (current.publicBookings?[id]?.revision ?? 0) < report.revision {
+                        if current.publicBookings == nil { current.publicBookings = [:] }
+                        current.publicBookings?[id] = report
+                        enriched = true
+                    }
+                    for (id,report) in bundled.publicReports ?? [:] where (current.publicReports?[id]?.revision ?? 0)<report.revision {
+                        if current.publicReports==nil { current.publicReports=[:] }
+                        current.publicReports?[id]=report;enriched=true
+                    }
                     for (stat,board) in bundledLeaders where (current.leaderboards?[stat]?.revision ?? 0)<board.revision {
                         if current.leaderboards==nil{current.leaderboards=[:]}
                         current.leaderboards?[stat]=board;enriched=true
@@ -408,6 +417,35 @@ final class LeagueStore: ObservableObject {
         if let current=book,scoreFeed != nil || calendarFeed != nil {
             do {book?.fixtures=try vm.call("Feeds","openSchedule",[try clubList.object(),try current.fixtures.object(),
                 scoreFeed as Any? ?? NSNull(),calendarFeed as Any? ?? NSNull(),now])}catch{publicOK=false}
+        }
+        if channel == .calendar || channel == .openData {
+            let englishTitles: [String] = (try? vm.call("Feeds","bookingPages",[])) ?? []
+            async let bookingPage = try? matchSources.bookings(englishTitles)
+            do {
+                guard let season=book else { throw GameError.message("season") }
+                let titles=Array(Set(season.players.compactMap(\.source)))
+                let pages=try await matchSources.clubMatchReports(titles)
+                let reports:[String:PublicMatchReport]=try vm.call("Feeds","publicMatchReports",
+                    [try clubList.object(),try season.fixtures.object(),try season.players.object(),pages])
+                guard !reports.isEmpty else { throw GameError.message("source") }
+                var merged=book?.publicReports ?? [:]
+                for (id,report) in reports where (merged[id]?.revision ?? 0) < report.revision {
+                    merged[id]=report
+                }
+                book?.publicReports=merged
+            } catch { publicOK=false }
+            do {
+                guard let season = book, let page = await bookingPage else { throw GameError.message("source") }
+                let reports: [String:PublicBookingReport] = try vm.call("Feeds","publicBookings",
+                    [try clubList.object(),try season.players.object(),try season.fixtures.object(),page])
+                guard !reports.isEmpty else { throw GameError.message("source") }
+                var merged = season.publicBookings ?? [:]
+                for (id, report) in reports {
+                    if merged[id]?.article == report.article, (merged[id]?.revision ?? 0) >= report.revision { continue }
+                    merged[id] = report
+                }
+                book?.publicBookings = merged
+            } catch { publicOK=false }
         }
         if channel == .roster || channel == .openData {do {
             let roster=try await fetchOpenRoster(before:now)
@@ -985,6 +1023,19 @@ final class LeagueStore: ObservableObject {
     }
     func canControl(_ game:LiveGame)->Bool {
         (game.phase=="playing" || game.phase=="break") && game.teams.indices.contains(game.controlled) && game.teams[game.controlled].club==clubID
+    }
+    func publicReport(_ id:String)->PublicMatchReport? {
+        fixture(id).flatMap { publicReport($0) }
+    }
+    func publicReport(_ f:Fixture)->PublicMatchReport? {
+        guard f.status=="final",let report=book?.publicReports?[f.id],
+              f.score==report.score else{return nil}
+        return report
+    }
+    func publicBookings(_ fixture: Fixture) -> PublicBookingReport? {
+        guard fixture.status == "final", let report = book?.publicBookings?[fixture.id],
+              report.score == fixture.score, !report.events.isEmpty else { return nil }
+        return report
     }
     func standings(_ sim:Bool)->[Standing]{
         guard let vm,let book else{return []};if !sim && usesOfficialTable{return official}

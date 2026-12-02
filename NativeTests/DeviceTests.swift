@@ -1320,6 +1320,7 @@ extension DeviceTests {
     ) async throws {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = try XCTUnwrap(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
+        if captureMatchdayMotion { XCTAssertEqual(scene.activationState, .foregroundActive) }
         let original = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
@@ -1340,6 +1341,16 @@ extension DeviceTests {
             .environment(\.leagueNewsStore, feed)
             .defaultAppStorage(defaults)
             .preferredColorScheme(.light).tint(Ink.green)
+            // A UIKit-hosted test window does not inherit the WindowGroup's SwiftUI scene value.
+            // Mirror its actual scene for the continuous recording.
+            .transformEnvironment(\.scenePhase) { phase in
+                guard captureMatchdayMotion else { return }
+                switch scene.activationState {
+                case .foregroundActive: phase = .active
+                case .background: phase = .background
+                default: phase = .inactive
+                }
+            }
         let host = UIHostingController(rootView: content)
         let drawingView: UIView
         if let viewport {
@@ -1399,14 +1410,19 @@ extension DeviceTests {
         attachment.name = name + ".png"
         attachment.lifetime = .keepAlways
         add(attachment)
-        if captureMatchdayMotion { try await captureHomeMotion(in: drawingView) }
+        if captureMatchdayMotion { try await captureHomeMotion(in: drawingView, window: window) }
     }
 
     // Record the live SwiftUI hierarchy at 5 fps. Composite each frame immediately
     // so the simulator retains only one temporary frame plus the final contact sheet.
-    @MainActor private func captureHomeMotion(in view: UIView) async throws {
+    @MainActor private func captureHomeMotion(in view: UIView, window: UIWindow) async throws {
+        XCTAssertTrue(window.isKeyWindow)
+        XCTAssertEqual(window.windowScene?.activationState, .foregroundActive)
+        print("Home recording: key=\(window.isKeyWindow) active=\(window.windowScene?.activationState == .foregroundActive) reduceMotion=\(UIAccessibility.isReduceMotionEnabled) voiceOver=\(UIAccessibility.isVoiceOverRunning)")
         let columns = 4, rows = 6
         let size = view.bounds.size
+        let viewport = view.convert(view.bounds, to: window)
+        let windowInViewport = window.bounds.offsetBy(dx: -viewport.minX, dy: -viewport.minY)
         let width = Int(size.width) * columns, height = Int(size.height) * rows
         let canvas = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
                                              bitsPerComponent: 8, bytesPerRow: width * 4,
@@ -1421,8 +1437,10 @@ extension DeviceTests {
         for index in 0..<(columns * rows) {
             try await clock.sleep(until: start.advanced(by: .milliseconds(index * 200)))
             try autoreleasepool {
+                // Render from the real key window, cropping to the hosting view rather
+                // than asking the SwiftUI child for a cached snapshot of its subtree.
                 let frame = renderer.image { _ in
-                    _ = view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+                    _ = window.drawHierarchy(in: windowInViewport, afterScreenUpdates: true)
                 }
                 let x = CGFloat(index % columns) * size.width
                 let y = CGFloat(rows - 1 - index / columns) * size.height

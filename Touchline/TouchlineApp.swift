@@ -344,7 +344,16 @@ struct ClubPicker:View{
 }
 struct Matchday:View {
     @EnvironmentObject var l:LeagueStore
+    @Environment(\.scenePhase) private var phase
+    @State private var matchTime:Double?
     @Binding var launchUpdateAnswered:Bool
+
+    private struct ScheduleWatch:Equatable {
+        let club:String
+        let boundaries:[Double]
+        let lastSync:Date?
+        let active:Bool
+    }
     init(launchUpdateAnswered:Binding<Bool> = .constant(true)){
         _launchUpdateAnswered=launchUpdateAnswered
     }
@@ -352,30 +361,42 @@ struct Matchday:View {
         ScrollView {
             if let team=l.club(l.clubID) {
                 let fixtures=(l.book?.fixtures ?? []).filter{$0.home==team.id || $0.away==team.id}
-                TimelineView(.explicit(fixtureActionDates(fixtures,now:l.now))){_ in
-                    let upcoming=l.upcomingFixtures(for:team.id,at:l.now)
-                    let active=l.returnableMatches.compactMap{l.fixture($0.id)}.filter{$0.home==team.id || $0.away==team.id}
-                    let featured=active.first ?? upcoming.first
-                    let pinned=Set(active.map(\.id)).union([featured?.id].compactMap{$0})
-                    let following=Array(upcoming.lazy.filter{!pinned.contains($0.id)}.prefix(3))
-                    let hasResults=fixtures.contains{$0.status=="final" && $0.score?.count==2}
-                    VStack(alignment:.leading,spacing:12) {
-                        if let featured {
-                            featuredCard(featured,team:team)
-                            ForEach(active.dropFirst()){ f in
-                                NavigationLink{FixtureView(id:f.id)}label:{
-                                    Label((l.club(f.home)?.name(l.language) ?? f.home)+" – "+(l.club(f.away)?.name(l.language) ?? f.away),systemImage:"play.circle")
-                                }
+                let boundaries=fixtureBoundaries(fixtures)
+                let watch=ScheduleWatch(club:team.id,boundaries:boundaries,lastSync:l.lastSync,active:phase == .active)
+                let upcoming=l.upcomingFixtures(for:team.id,at:matchTime ?? l.now)
+                let active=l.returnableMatches.compactMap{l.fixture($0.id)}.filter{$0.home==team.id || $0.away==team.id}
+                let featured=active.first ?? upcoming.first
+                let pinned=Set(active.map(\.id)).union([featured?.id].compactMap{$0})
+                let following=Array(upcoming.lazy.filter{!pinned.contains($0.id)}.prefix(3))
+                let hasResults=fixtures.contains{$0.status=="final" && $0.score?.count==2}
+                VStack(alignment:.leading,spacing:12) {
+                    if let featured {
+                        featuredCard(featured,team:team)
+                        ForEach(active.dropFirst()){ f in
+                            NavigationLink{FixtureView(id:f.id)}label:{
+                                Label((l.club(f.home)?.name(l.language) ?? f.home)+" – "+(l.club(f.away)?.name(l.language) ?? f.away),systemImage:"play.circle")
                             }
-                        } else {
-                            MatchdayLineupBoard(club:team, fixture:nil, editable:true)
-                                .background(Ink.forest, in: RoundedRectangle(cornerRadius:16))
                         }
-                        if hasResults { MatchdayClubForm(club:team) } else { squadPreview(team) }
-                        MatchdayNewsView(preview:true)
-                        if !following.isEmpty { upcomingList(following,team:team) }
-                        LaunchDataPrompt(answered:$launchUpdateAnswered)
-                    }.padding(.horizontal,14).padding(.vertical,6)
+                    } else {
+                        MatchdayLineupBoard(club:team, fixture:nil, editable:true)
+                            .background(Ink.forest, in: RoundedRectangle(cornerRadius:16))
+                    }
+                    if hasResults { MatchdayClubForm(club:team) } else { squadPreview(team) }
+                    MatchdayNewsView(preview:true)
+                    if !following.isEmpty { upcomingList(following,team:team) }
+                    LaunchDataPrompt(answered:$launchUpdateAnswered)
+                }.padding(.horizontal,14).padding(.vertical,6)
+                .task(id:watch) {
+                    guard watch.active else { return }
+                    // Only the match's eligibility and kickoff need a scheduled refresh.
+                    // Keep the pitch and the countdown on their own display schedules.
+                    matchTime=l.now
+                    for boundary in watch.boundaries {
+                        let remaining=boundary-l.now
+                        guard remaining>0 else { continue }
+                        do { try await Task.sleep(for:.seconds(remaining)) } catch { return }
+                        matchTime=l.now
+                    }
                 }
             }
         }.background(Ink.paper)
@@ -594,11 +615,15 @@ private struct MatchdayLineupBoard: View {
     }
 }
 
-// Refresh at the actual window boundaries instead of asking the engine on every display tick.
+private func fixtureBoundaries(_ fixtures:[Fixture])->[Double] {
+    let kickoffs=fixtures.filter{$0.status != "final"}.compactMap(\.kickoff)
+    return Set(kickoffs.flatMap{[$0-86400,$0]}).sorted()
+}
+
+// Fixture details only need to refresh at the simulation window boundaries.
 private func fixtureActionDates(_ fixtures:[Fixture],now:Double)->[Date] {
     let start=Date()
-    let upcoming=fixtures.filter{$0.status != "final"}.compactMap(\.kickoff).flatMap{[$0-86400,$0]}.filter{$0>now}
-    return [start]+Set(upcoming).sorted().map{start.addingTimeInterval($0-now)}
+    return [start]+fixtureBoundaries(fixtures).filter{$0>now}.map{start.addingTimeInterval($0-now)}
 }
 
 private enum FixtureAction:Equatable {

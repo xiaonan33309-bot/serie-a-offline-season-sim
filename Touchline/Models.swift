@@ -87,7 +87,9 @@ extension Named {
             value.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
         }
         switch l.resolved {
-        case .zh: return (usable(zh) ?? usable(zhHant)).map(ChineseScript.simplified.convert) ?? en
+        case .zh:
+            if let verified = MainlandPlayerNames.byID[id] { return verified }
+            return (usable(zh) ?? usable(zhHant)).map(ChineseScript.simplified.convert) ?? en
         case .zhHant:
             if let regional=usable(zhHant) { return regional }
             // Existing installations can open an old report or match draft without refreshing the roster.
@@ -104,6 +106,42 @@ extension Named {
         return name(.zh).localizedCaseInsensitiveContains(ChineseScript.simplified.convert(query))
             || name(.zhHant).localizedCaseInsensitiveContains(ChineseScript.traditional.convert(query))
     }
+}
+// A script conversion cannot turn a regional transliteration into a mainland football name.
+// Resolve by Wikidata person ID at display time so cached rosters, commentary and old reports
+// all use the same verified name, even offline or after a refresh returns a generic zh label.
+private enum MainlandPlayerNames {
+    // AC Milan's Chinese and English 2026/27 first-team profiles, checked 2026-12-02.
+    // https://www.acmilan.com/cn/teams/men-first-team
+    // https://www.acmilan.com/en/teams/men-first-team
+    static let byID: [String: String] = [
+        "Q4201935": "彼得罗·泰拉恰诺",
+        "Q20994068": "佩尔维斯·埃斯图皮尼安",
+        "Q108200391": "科尼·德温特",
+        "Q18616995": "鲁本·洛夫图斯-奇克",
+        "Q60621615": "贡萨洛·拉莫斯",
+        "Q22279773": "克里斯蒂安·普利西奇",
+        "Q18962": "阿德里安·拉比奥",
+        "Q139829416": "桑孔·迪亚瓦拉",
+        "Q483837": "卢卡·莫德里奇",
+        "Q17274709": "麦克·迈尼昂",
+        "Q57017297": "塞缪尔·丘库埃泽",
+        "Q110616805": "迭戈·莫雷拉",
+        "Q24068577": "菲卡约·托莫里",
+        "Q135528882": "克里斯蒂安·科莫托",
+        "Q98816361": "阿尔东·亚沙里",
+        "Q61899299": "斯特拉希尼亚·帕夫洛维奇",
+        "Q122789756": "大卫·巴特萨吉",
+        "Q109255453": "马里奥·希拉",
+        "Q137179503": "瓦列里·伊万诺夫·弗拉基米罗夫",
+        "Q110137666": "菲利波·泰拉恰诺",
+        "Q37893002": "马特奥·加比亚",
+        "Q49166190": "阿莱克斯·萨勒马科尔斯",
+        "Q124880786": "阿尔法乔·西塞",
+        "Q117263625": "弗朗切斯科·卡玛尔达",
+        "Q99304192": "尤纳斯·穆萨",
+        "Q130316144": "洛伦佐·托里亚尼"
+    ]
 }
 private enum BundledTraditionalNames {
     private struct Row:Decodable { let id:String; let zhHant:String? }

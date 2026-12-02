@@ -10,7 +10,7 @@ final class PitchScene:SKScene{
     private var shirtByPlayer:[String:Shirt]=[:]
     private var movement:Movement?
     private var stamp=0.0,elapsed=0.0
-    private var animate=false
+    private var playbackRate=0.0
     private var kits:[String]=[]
     private var shirtTextures:[String:SKTexture]=[:]
     private var fieldBaked=false
@@ -39,8 +39,8 @@ final class PitchScene:SKScene{
             let spot=SKShapeNode(circleOfRadius:2);spot.position=pt(side==0 ? 11:94,34);spot.fillColor = .white;spot.strokeColor = .clear;field.addChild(spot)
         }
     }
-    func receive(_ game:LiveGame){
-        movement=game.motion;elapsed=game.elapsed;stamp=ProcessInfo.processInfo.systemUptime;animate=game.phase=="playing"
+    func receive(_ game:LiveGame,rate:Double=1){
+        movement=game.motion;elapsed=game.elapsed;stamp=ProcessInfo.processInfo.systemUptime;playbackRate=game.phase=="playing" ? rate:0
         let colors=game.teams.map(\.kit)
         if kits != colors{players.removeAllChildren();markers.removeAll();shirtByPlayer.removeAll();shirtTextures.removeAll();kits=colors}
         let ids=Set(game.motion.to.map(\.id))
@@ -84,7 +84,7 @@ final class PitchScene:SKScene{
         render(at:elapsed)
     }
     override func update(_ currentTime:TimeInterval){
-        if animate {render(at:elapsed+max(0,ProcessInfo.processInfo.systemUptime-stamp))}
+        if playbackRate>0 {render(at:elapsed+max(0,ProcessInfo.processInfo.systemUptime-stamp)*playbackRate)}
     }
     private func render(at now:Double){
         guard let m=movement else{return}
@@ -100,10 +100,15 @@ final class PitchScene:SKScene{
 @MainActor private final class PitchOwner:ObservableObject{let scene=PitchScene()}
 struct PitchView:View{
     let game:LiveGame
+    var rate:Double=1
     @EnvironmentObject var league:LeagueStore
     @StateObject private var renderer=PitchOwner()
     var body:some View{
-        SpriteView(scene:renderer.scene,preferredFramesPerSecond:30).aspectRatio(660/438.0,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:12)).onAppear{renderer.scene.receive(game)}.onChange(of:game.elapsed){_,_ in renderer.scene.receive(game)}
+        SpriteView(scene:renderer.scene,preferredFramesPerSecond:rate==0 ? 5:30)
+            .aspectRatio(660/438.0,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:12))
+            .onAppear{renderer.scene.receive(game,rate:rate)}
+            .onChange(of:game.elapsed){_,_ in renderer.scene.receive(game,rate:rate)}
+            .onChange(of:rate){_,_ in renderer.scene.receive(game,rate:rate)}
             .accessibilityLabel(Text(league.tr("比赛球场","Match pitch","試合ピッチ")))
             .accessibilityValue(Text("\(game.teams[0].club) \(game.score[0]), \(game.teams[1].club) \(game.score[1])"))
     }

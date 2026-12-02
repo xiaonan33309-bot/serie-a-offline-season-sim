@@ -3,6 +3,22 @@ import test from 'node:test';
 import '../Touchline/Resources/feeds.js';
 import '../Touchline/Resources/engine.js';
 
+test('roster imports and label refreshes prefer a mainland name over other Chinese variants',()=>{
+  const clubs=[{id:'MIL',en:'Milan',official:'AC Milan',aliases:[]}];
+  const row={club:'Milan',name:'Sample Player',qid:'Q1234',number:5,role:'DF'};
+  const entities={Q1234:{labels:{
+    'zh-cn':{value:'大陆译名'},'zh-hans':{value:'简体译名'},zh:{value:'通用译名'},
+    'zh-hant':{value:'繁體譯名'},ja:{value:'サンプル'}
+  }}};
+  const [seed]=Feeds.publicPlayers(clubs,[row],entities,[]);
+  const [refreshed]=Feeds.localized([{...seed,zh:'旧译名'}],entities);
+  for(const player of [seed,refreshed]){
+    assert.equal(player.zh,'大陆译名');
+    assert.equal(player.zhHant,'繁體譯名');
+    assert.equal(player.ja,'サンプル');
+  }
+});
+
 test('provider nationality stays separate from citizenship, sporting country and birth country',()=>{
   const known={id:'p',providerID:7,club:'club',en:'Player',countries:{
     citizenships:[{iso2:'FR',name:'France'},{iso2:'IT',name:'Italy'}],

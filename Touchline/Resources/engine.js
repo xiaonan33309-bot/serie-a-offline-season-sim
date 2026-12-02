@@ -538,7 +538,7 @@ function applySubs(s,side,pairs,interval){
   if(!s.referee)s.stoppages+=20;
   else if(!interval)delayRestart(s,18+12*(pairs.length-1));
 }
-function tactics(s,side,kind,value){
+function tactics(s,side,kind,value,now=s.start+s.elapsed){
   if(!['playing','break'].includes(s.phase)||![0,1].includes(side)||s.controlled!==side)throw Error('control');const t=s.teams[side];
   if(kind==='shape'&&Object.hasOwn(formations,value)){
     if(s.rulesVersion===2){
@@ -553,7 +553,10 @@ function tactics(s,side,kind,value){
   }
   if(kind!=='sub')throw Error('control');validatePairs(s,side,value);
   if(s.rulesVersion===2&&s.pending[side]&&s.phase!=='break')throw Error('windows');
-  if(s.phase==='break'){applySubs(s,side,value,true);s.pending[side]=null}else s.pending[side]=value;
+  if(s.phase==='break'){
+    applySubs(s,side,value,true);s.pending[side]=null;
+    if(s.replayPitch)recordPitch(s,Math.max(s.elapsed,Math.floor(now-s.start)),s.next,true);
+  }else s.pending[side]=value;
 }
 function stoppage(s){
   for(let i=0;i<2;i++){const t=s.teams[i];let pairs=s.pending[i];
@@ -914,12 +917,42 @@ function action(s){
     const e=s.events[i],at=s.inHalf+touch;e.time=s.play+touch;e.minute=Math.min(s.half===1?45:90,(s.half===1?1:46)+Math.floor(at/60));e.added=Math.max(0,Math.floor((at-2700)/60)+1);
   }
 }
+// Store the movement used by the live pitch before advancing its segment. Replay is
+// optional on engine states: old saves and model-calibration runs have no track.
+// Each integer frame stores begin/end seconds, travel/delay tenths, ball source and
+// receiver indices, ball endpoints, then (player index, fromX, fromY, toX, toY).
+// Coordinates are decimeters. A keeper marker uses -(index+1); ball IDs use -1 for none.
+const replayIndices=new WeakMap();
+function recordPitch(s,begin,end,stationary=false){
+  const track=s.replayPitch,m=s.motion;
+  let indices=replayIndices.get(track);
+  if(!indices){
+    indices=new Map(track.players.map((id,index)=>[id,index]));
+    replayIndices.set(track,indices);
+  }
+  const tenth=n=>Math.round(n*10);
+  const src=stationary ? null : m.sourceID, dst=stationary ? null : m.receiverID;
+  const endBall=stationary ? (m.to.find(marker=>marker.id===m.receiverID)??m.ballTo) : m.ballTo;
+  const start=stationary ? endBall : m.ballFrom;
+  const frame=[begin,end,stationary?10:tenth(m.travel),stationary?0:tenth(m.delay),
+    indices.get(src)??-1,indices.get(dst)??-1,tenth(start.x),tenth(start.y),tenth(endBall.x),tenth(endBall.y)];
+  for(let i=0;i<m.to.length;i++){
+    const to=m.to[i],from=stationary ? to : m.from[i],index=indices.get(to.id);
+    frame.push(to.keeper ? -index-1 : index,tenth(from.x),tenth(from.y),tenth(to.x),tenth(to.y));
+  }
+  // A halftime substitution splits the static interval at the actual command time.
+  const previous=track.frames.at(-1);
+  if(previous?.[0]===begin)track.frames.pop();
+  else if(previous&&previous[1]>begin)previous[1]=begin;
+  track.frames.push(frame);
+}
 // Game events are committed at the end of their time segment, independent of render cadence.
 function advance(s,now){
   const target=Math.max(s.elapsed,Math.floor(now-s.start));
   while(s.phase!=='final'&&s.phase!=='abandoned'){
     if(s.next>target)break;
     if(s.next>s.elapsed){
+      if(s.replayPitch&&s.phase==='playing')recordPitch(s,s.elapsed,s.next);
       const dt=s.next-s.elapsed;s.elapsed=s.next;
       if(s.phase==='playing'){
         s.play+=dt;s.inHalf+=dt;
@@ -963,7 +996,9 @@ function advance(s,now){
       s.referee.lastKick=true;s.halfEnd=s.inHalf+4;
     }else if(s.inHalf>=s.halfEnd){
       if(s.half===2){s.phase='final';addEvent(s,'full',-1);break}
-      s.phase='break';addEvent(s,'half',-1);stoppage(s);s.next=s.elapsed+900;if(target<s.next)break;
+      s.phase='break';addEvent(s,'half',-1);stoppage(s);s.next=s.elapsed+900;
+      if(s.replayPitch)recordPitch(s,s.elapsed,s.next,true);
+      if(target<s.next)break;
       continue;
     }
     action(s);

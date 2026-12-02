@@ -18,6 +18,35 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(unlinked.stamp,"63′")
     }
 
+    @MainActor func testRealReplaySeparatesHalvesAndOnlyScoresReportedGoals() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = LeagueStore(databaseURL: url)
+        store.boot()
+        let fixture = try XCTUnwrap(store.fixture("26-CAG-MIL"))
+        let score = try XCTUnwrap(fixture.score)
+        let goal = PublicGoal(club: fixture.away, player: "Source scorer", kind: "ownGoal", playerID: nil, minute: 45, added: 6)
+        store.book?.publicReports?[fixture.id] = PublicMatchReport(score: score, events: [goal], revision: 1, article: "", officialURL: nil)
+        let cards = [(90,4), (46,0), (45,6)].map { minute, added in
+            PublicBookingEvent(club: fixture.home, name: "Source defender", type: "yellow", playerID: nil, minute: minute, added: added)
+        }
+        store.book?.publicBookings?[fixture.id] = PublicBookingReport(score: score, article: "", updated: "", revision: 1, events: cards)
+        let replay = try XCTUnwrap(store.realReplayTimeline(fixture))
+        XCTAssertEqual(replay.entries.map(\.stamp), ["45+6′","45+6′","46′","90+4′"])
+        XCTAssertEqual(replay.firstHalfEnd, 51 * 60)
+        XCTAssertEqual(replay.entries.map(\.second), [3060, 3060, 3122, 6002])
+        XCTAssertEqual(replay.duration, 6002)
+        XCTAssertEqual(replay.entries.map(\.scoringSide), [1, nil, nil, nil])
+        XCTAssertTrue(replay.entries[0].text.contains("Source scorer"))
+        XCTAssertTrue(replay.runningScoreKnown)
+        store.book?.publicReports?[fixture.id] = nil
+        let cardsOnly = try XCTUnwrap(store.realReplayTimeline(fixture))
+        XCTAssertFalse(cardsOnly.runningScoreKnown)
+        XCTAssertEqual(cardsOnly.finalScore, score)
+        store.book?.publicBookings?[fixture.id] = nil
+        XCTAssertNil(store.realReplayTimeline(fixture))
+    }
+
     @MainActor func testPlayerHistoryMergesOpenEventsAndProviderAppearanceWithoutChangingSimulatedHistory() throws {
         let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
         defer{try? FileManager.default.removeItem(at:url)}
@@ -96,6 +125,7 @@ final class DeviceTests:XCTestCase {
         let xml = "<rss><channel>" + [
             item("First round", 30, link + "one"), item("Final round", 1, link + "two"),
             item("Final round", 1, link + "duplicate"), item("Unsafe", 1, "javascript:alert(1)"),
+            item("Empty article", 1, link), item("Wrong port", 1, "https://news.google.com:7443/rss/articles/story"),
             item("Other", 1, link + "untrusted", "bbc.com.example.org")
         ].joined() + "</channel></rss>"
         let headlines = try HeadlineParser().read(Data(xml.utf8))
@@ -289,6 +319,21 @@ final class DeviceTests:XCTestCase {
         XCTAssertTrue(player.matchesName("盧卡"))
         let oldMixed=#"{"id":"q","en":"Luca","zh":"盧卡","role":"FW","availability":"available","appeared":true}"#
         XCTAssertEqual(try decoder.decode(ActivePlayer.self,from:Data(oldMixed.utf8)).name(.zh),"卢卡")
+    }
+
+    func testMainlandMatchNamesResolveInCachedReportsAndCommentary() throws {
+        let cached = #"{"id":"Q108200391","en":"Koni De Winter","zh":"干尼.迪雲達","zhHant":"干尼·迪雲達","ja":"コニ・デ・ウィンター","number":5,"role":"DF","availability":"available","appeared":true}"#
+        let player = try JSONDecoder().decode(ActivePlayer.self, from: Data(cached.utf8))
+        XCTAssertEqual(player.commentaryName(.zh), "5 号 科尼·德温特")
+        XCTAssertEqual(player.name(.zhHant), "干尼·迪雲達")
+        XCTAssertEqual(player.name(.ja), "コニ・デ・ウィンター")
+        XCTAssertEqual(player.name(.en), "Koni De Winter")
+        XCTAssertTrue(player.matchesName("德温特"))
+
+        let report = #"{"id":"Q20994068","en":"Pervis Estupiñán","club":"MIL","role":"DF","stats":{}}"#
+        let row = try JSONDecoder().decode(ReportPlayer.self, from: Data(report.utf8))
+        XCTAssertEqual(row.name(.zh), "佩尔维斯·埃斯图皮尼安")
+        XCTAssertEqual(row.name(.ja), "Pervis Estupiñán")
     }
 
     @MainActor func testSystemChangesInvalidateOnlyAutomaticLanguage() {
@@ -670,7 +715,32 @@ extension DeviceTests {
         store.boot()
         store.clubID = fixture.home
         XCTAssertEqual(store.report(true, fixture.id).count, rows.count)
+        store.language = .zh
+        let replay = try store.replayTimeline(fixture.id)
+        XCTAssertEqual(replay.score(at: 0), [0,0])
+        XCTAssertEqual(replay.score(at: Double(replay.duration)), final.score)
+        XCTAssertEqual(replay.clock(at: Double(replay.firstHalfEnd)), "HT")
+        let secondHalf = Double(replay.firstHalfEnd + ReplayTimeline.interval)
+        XCTAssertEqual(replay.pitchTime(at: secondHalf), Double(replay.firstHalfEnd+900))
+        guard case .simulation(_, let recorded) = replay.source else { return XCTFail("Expected simulated replay") }
+        let pitch = try XCTUnwrap(recorded)
+        let segment = pitch.movement(at: live.elapsed)
+        XCTAssertEqual(segment.to.map(\.id), live.motion.to.map(\.id))
+        XCTAssertEqual(segment.to.map(\.number), live.motion.to.map(\.number))
+        XCTAssertEqual(segment.to.map(\.keeper), live.motion.to.map(\.keeper))
+        for (a,b) in zip(segment.to,live.motion.to) {
+            XCTAssertEqual(a.x,b.x,accuracy:0.051)
+            XCTAssertEqual(a.y,b.y,accuracy:0.051)
+        }
+        XCTAssertEqual(try db.state(fixture.id), state)
+        XCTAssertEqual(try db.saved().count, 1)
+        XCTAssertThrowsError(try db.reserve(fixture.id, at: start, kickoff: kickoff, state: initial))
         let display = MatchDisplay(capturing: live)
+        try await captureStoreScreen("MatchReplay-375", view: MatchReplayPlayer(timeline: replay),
+                                     store: store, display: display, requiresPitch: true,
+                                     viewport: CGSize(width: 375, height: 812))
+        try await captureStoreScreen("Formation-375", view: MatchFormationView(fixture: fixture.id),
+                                     store: store, display: display, viewport: CGSize(width: 375, height: 812))
         let languages: [(Language, String)] = [(.en, "en-US"), (.zh, "zh-Hans"), (.ja, "ja")]
         for (language, tag) in languages {
             store.language = language

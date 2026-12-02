@@ -1,4 +1,5 @@
 import Foundation
+import SafariServices
 import SwiftUI
 
 struct LeagueHeadline: Identifiable, Codable {
@@ -10,6 +11,12 @@ struct LeagueHeadline: Identifiable, Codable {
 }
 
 enum LeagueNewsFeed {
+    static func isArticleURL(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host == "news.google.com"
+            && (url.port == nil || url.port == 443) && url.user == nil && url.password == nil
+            && url.path.hasPrefix("/rss/articles/") && url.path.count > "/rss/articles/".count
+    }
+
     static func url(for language: Language) -> URL {
         let edition: (query: String, language: String, country: String, id: String)
         switch language.resolved {
@@ -85,8 +92,7 @@ final class HeadlineParser: NSObject, XMLParserDelegate {
         guard name == "item", let values = entry else { return }
         defer { entry = nil }
         guard let host = publisherHost, Self.publishers.contains(where: { host == $0 || host.hasSuffix("." + $0) }),
-              let link = URL(string: values["link"] ?? ""), link.scheme == "https", link.host == "news.google.com",
-              link.user == nil, link.password == nil, link.path.hasPrefix("/rss/articles/"),
+              let link = URL(string: values["link"] ?? ""), LeagueNewsFeed.isArticleURL(link),
               let published = dateFormatter.date(from: values["pubDate"] ?? "") else { return }
         let publisher = (values["source"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var title = (values["title"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -106,6 +112,7 @@ struct MatchdayNewsView: View {
     @State private var loading = false
     @State private var failed = false
     @State private var retry = 0
+    @State private var selectedArticle: LeagueHeadline?
 
     private var edition: Language { league.language.resolved }
     private var refreshKey: String { "\(edition.rawValue)-\(phase == .active)-\(enabled)-\(retry)" }
@@ -116,16 +123,20 @@ struct MatchdayNewsView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(league.tr("意甲新闻","Serie A news","セリエAニュース")).font(.headline)
                     ForEach(headlines) { item in
-                        Link(destination: item.link) {
+                        Button {
+                            selectedArticle = item
+                        } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(verbatim: item.title).font(.subheadline.weight(.semibold)).foregroundStyle(Ink.black)
                                 HStack {
                                     Text(verbatim: item.publisher)
                                     Text(item.published, format: .dateTime.month().day())
-                                    Image(systemName: "arrow.up.right")
+                                    Image(systemName: "chevron.forward").accessibilityHidden(true)
                                 }.font(.caption).foregroundStyle(Ink.quiet)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityHint(league.tr("在应用内阅读新闻","Read article in the app","アプリ内で記事を開きます"))
                     }
                     if failed || (headlines.isEmpty && !loading) {
                         Text(failed && !headlines.isEmpty
@@ -136,11 +147,15 @@ struct MatchdayNewsView: View {
                     } else if loading && headlines.isEmpty { ProgressView() }
                 }.padding().background(.white, in: RoundedRectangle(cornerRadius: 15))
             }
+        }.fullScreenCover(item: $selectedArticle) { article in
+            MatchdayArticleReader(url: article.link) { selectedArticle = nil }
+                .ignoresSafeArea()
         }.task(id: refreshKey) {
             guard enabled, phase == .active else { return }
             let language = edition
             let key = "league-news-v1-" + language.rawValue
-            headlines = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([LeagueHeadline].self, from: $0) } ?? []
+            let saved = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([LeagueHeadline].self, from: $0) } ?? []
+            headlines = saved.filter { LeagueNewsFeed.isArticleURL($0.link) }
             loading = true
             failed = false
             do {
@@ -155,5 +170,27 @@ struct MatchdayNewsView: View {
             }
             loading = false
         }
+    }
+}
+
+private struct MatchdayArticleReader: UIViewControllerRepresentable {
+    let url: URL
+    let close: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(close: close) }
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let controller = SFSafariViewController(url: url)
+        controller.delegate = context.coordinator
+        controller.dismissButtonStyle = .close
+        return controller
+    }
+
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+
+    final class Coordinator: NSObject, SFSafariViewControllerDelegate {
+        let close: () -> Void
+        init(close: @escaping () -> Void) { self.close = close }
+        func safariViewControllerDidFinish(_ controller: SFSafariViewController) { close() }
     }
 }

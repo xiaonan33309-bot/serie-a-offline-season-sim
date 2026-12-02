@@ -32,7 +32,7 @@ function chineseLabel(labels,tags){
 }
 function localized(players,entities){
   return players.map(p=>{const labels=entities[p.qid]?.labels||{},ja=labels.ja?.value;
-    return {...p,en:labels.en?.value||p.en,zh:chineseLabel(labels,['zh-hans','zh-cn','zh'])||p.zh,
+    return {...p,en:labels.en?.value||p.en,zh:chineseLabel(labels,['zh-cn','zh-hans','zh'])||p.zh,
       zhHant:chineseLabel(labels,['zh-hant','zh-tw','zh-hk'])||p.zhHant,ja:ja&&/[\u3040-\u30ff\u3400-\u9fff]/.test(ja)?ja:p.ja};
   });
 }
@@ -42,7 +42,7 @@ function publicPlayers(clubs,rows,entities,previous){
     const club=clubID(clubs,r.club);if(!club||!r.name||['left_mid','loan_out','departed'].includes(r.stint))continue;
     const id=r.qid||club+'-'+norm(r.name), labels=entities[r.qid]?.labels||{}, prior=old.get(id)||{};
     const get=k=>labels[k]?.value;
-    const zh=chineseLabel(labels,['zh-hans','zh-cn','zh'])||prior.zh;
+    const zh=chineseLabel(labels,['zh-cn','zh-hans','zh'])||prior.zh;
     const zhHant=chineseLabel(labels,['zh-hant','zh-tw','zh-hk'])||prior.zhHant;
     const ja=[get('ja'),prior.ja].find(v=>v&&/[\u3040-\u30ff\u3400-\u9fff]/.test(v));
     const sameClub=prior.club===club;

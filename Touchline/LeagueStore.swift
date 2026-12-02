@@ -1104,12 +1104,24 @@ final class LeagueStore: ObservableObject {
         guard let rows=try? db?.appearances(sim ? "sim":"real",player:player) else{return [:]}
         lastHistory=(sim,player,rows);return rows
     }
-    func archived(_ id:String)throws->(LiveGame,[MatchEvent]){
+    private func withFinishedSession<T>(_ id:String,_ read:(Runtime)throws->T)throws->T {
         guard let vm,saved.contains(where:{$0.id==id}) else{throw GameError.message("missing")};try load(id)
         defer{if visibleID != id{release(id)}}
-        let state:LiveGame=try vm.call("Device","tick",[id,now])
-        let log:[MatchEvent]=try vm.call("Device","log",[id])
-        return (state,log)
+        return try read(vm)
+    }
+    func archived(_ id:String)throws->(LiveGame,[MatchEvent]){
+        try withFinishedSession(id){vm in
+            (try vm.call("Device","finalView",[id]),try vm.call("Device","log",[id]))
+        }
+    }
+    func replayTimeline(_ id:String)throws->ReplayTimeline {
+        try withFinishedSession(id){vm in
+            let game:LiveGame=try vm.call("Device","finalView",[id])
+            guard game.phase=="final", game.teams.count==2, game.score.count==2 else{throw GameError.message("missing")}
+            let log:[MatchEvent]=try vm.call("Device","log",[id])
+            let pitch:ReplayPitchArchive?=try? vm.call("Device","replayPitch",[id],as:ReplayPitchArchive.self)
+            return ReplayTimeline.simulation(game:game,log:log,pitch:pitch,league:self)
+        }
     }
 }
 

@@ -52,7 +52,7 @@ def main(source, destination, verification=None):
             copy_screen(source, exported, f"{screen}-{tag}", folder / f"{screen}.png")
     if verification:
         verification.mkdir(parents=True, exist_ok=True)
-        for name in ("Matchday-430", "Matchday-375", "RealReport-CAG-MIL"):
+        for name in ("Matchday-430", "Matchday-375", "RealReport-CAG-MIL", "MatchReplay-375", "Formation-375"):
             copy_screen(source, exported, name, verification / f"{name}.png")
 
 

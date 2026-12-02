@@ -22,14 +22,17 @@ struct MatchRoom:View{
             MatchDataProvenance(game:g).font(.caption).tint(Ink.leaf).foregroundStyle(.white)
             if l.canControl(g) {
                 HStack(spacing:12){
-                    Button{panel = .tactics}label:{Label(l.tr("战术板","Tactics","戦術ボード"),systemImage:"rectangle.3.group").frame(maxWidth:.infinity,minHeight:32)}
+                    Button{panel = .formation}label:{Label(l.tr("阵型","Formation","フォーメーション"),systemImage:"rectangle.3.group").frame(maxWidth:.infinity,minHeight:32)}
                         .accessibilityIdentifier("match.tactics")
                     Button{panel = .substitutions}label:{Label(l.tr("换人","Substitute","選手交代"),systemImage:"arrow.left.arrow.right").frame(maxWidth:.infinity,minHeight:32)}
                         .accessibilityIdentifier("match.substitutions")
                 }.buttonStyle(.borderedProminent).tint(Ink.green)
                 if g.teams[g.controlled].pending{Text(l.tr("换人将在下次死球执行","Substitution queued for the next stoppage","次のプレー停止時に交代します")).font(.caption).foregroundStyle(Ink.leaf)}
             }
-            if g.phase=="final"{NavigationLink{ReportView(sim:true,id:g.fixture)}label:{Label(l.tr("赛后统计","Match report","試合記録"),systemImage:"list.bullet.rectangle").foregroundStyle(Ink.leaf)}}
+            if g.phase=="final"{
+                ReplayLink(id:g.fixture).foregroundStyle(Ink.leaf)
+                NavigationLink{ReportView(sim:true,id:g.fixture)}label:{Label(l.tr("赛后统计","Match report","試合記録"),systemImage:"list.bullet.rectangle").foregroundStyle(Ink.leaf)}
+            }
             Text(l.tr("文字解说","Commentary","実況")).font(.headline).foregroundStyle(.white).padding(.top,5)
             LazyVStack(alignment:.leading,spacing:12){
                 ForEach(g.events){e in HStack(alignment:.firstTextBaseline,spacing:12){Text(e.stamp).font(.caption.monospacedDigit()).foregroundStyle(Ink.leaf).frame(minWidth:44,alignment:.leading);Text(matchCommentary(e,g,l)).font(.subheadline).foregroundStyle(.white);Spacer()}.padding(.vertical,4)}
@@ -54,8 +57,8 @@ struct MatchRoom:View{
         .sheet(item:$panel){entry in
             if let g=matchDisplay.game{
                 NavigationStack{
-                    if entry == .tactics {TacticsView(fixture:g.fixture)}
-                    else{SubstitutionView(fixture:g.fixture,standalone:true)}
+                    if entry == .formation {MatchFormationView(fixture:g.fixture)}
+                    else{SubstitutionView(fixture:g.fixture)}
                 }.environmentObject(l)
             }
         }
@@ -69,9 +72,11 @@ struct MatchRoom:View{
         return String(format:"%02d:%02d",offset+g.clock/60,g.clock%60)
     }
 }
-@MainActor func matchCommentary(_ e:MatchEvent,_ g:LiveGame,_ l:LeagueStore)->String{
+@MainActor func matchCommentary(_ e:MatchEvent,_ g:LiveGame,_ l:LeagueStore,playerNames:[String:String]?=nil)->String{
         func name(_ id:String?)->String{
-            guard let id,let p=g.teams.lazy.compactMap({$0.players.first(where:{$0.id==id})}).first else{return ""}
+            guard let id else{return ""}
+            if let playerNames{return playerNames[id] ?? ""}
+            guard let p=g.teams.lazy.compactMap({$0.players.first(where:{$0.id==id})}).first else{return ""}
             return p.commentaryName(l.language)
         }
         let a=name(e.a),b=name(e.b)
@@ -196,7 +201,7 @@ struct ArchiveCommentary:View{
     }
 }
 private enum MatchPanel: String, Identifiable {
-    case tactics, substitutions
+    case formation, substitutions
     var id: String {rawValue}
 }
 
@@ -209,60 +214,7 @@ private enum MatchPanel: String, Identifiable {
     return nil
 }
 
-private struct TacticsView: View {
-    @EnvironmentObject var l: LeagueStore
-    @EnvironmentObject var matchDisplay: MatchDisplay
-    @Environment(\.dismiss) private var dismiss
-    let fixture: String
-
-    var body: some View {
-        List {
-            if let game=matchDisplay.game,game.fixture==fixture,l.canControl(game) {
-                let team=game.teams[game.controlled]
-                let opponent=game.teams[1-game.controlled]
-                Section {
-                    HStack{
-                        if let club=l.club(team.club) {Crest(club:club,size:42)}
-                        VStack(alignment:.leading) {
-                            Text(l.club(team.club)?.name(l.language) ?? team.club).font(.headline)
-                            Text(team.shape).font(.title2.bold().monospacedDigit())
-                        }
-                        Spacer()
-                        VStack(alignment:.trailing){
-                            Text(l.club(opponent.club)?.name(l.language) ?? opponent.club).font(.caption).foregroundStyle(.secondary)
-                            Text(opponent.shape).font(.headline.monospacedDigit())
-                        }
-                    }
-                    FormationBoard(shape:team.shape,numbers:team.ids.map{id in team.players.first{$0.id==id}?.number},color:team.kit)
-                        .listRowInsets(EdgeInsets())
-                }
-                Section {
-                    NavigationLink {MatchFormationView(fixture:fixture)} label: {
-                        Label(l.tr("调整阵型","Change formation","フォーメーション変更"),systemImage:"rectangle.3.group")
-                    }.accessibilityIdentifier("tactics.formation")
-                    NavigationLink {SubstitutionView(fixture:fixture)} label: {
-                        Label(l.tr("调整人员","Substitutions","選手交代"),systemImage:"arrow.left.arrow.right")
-                    }
-                }
-                Section(l.tr("场上球员","On the pitch","出場中の選手")){
-                    ForEach(team.ids.compactMap{id in team.players.first{$0.id==id}}) {player in
-                        MatchPlayerRow(player:player,keeperSlot:team.ids.first.flatMap{$0}==player.id)
-                    }
-                }
-                let off=team.players.filter{$0.appeared && !team.ids.contains($0.id)}
-                if !off.isEmpty {
-                    Section(l.tr("已离场","Off the pitch","ピッチを退いた選手")){
-                        ForEach(off){player in MatchPlayerRow(player:player)}
-                    }
-                }
-            }
-        }
-        .navigationTitle(l.tr("战术板","Tactics","戦術ボード"))
-        .toolbar {ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}}
-    }
-}
-
-private struct MatchFormationView: View {
+struct MatchFormationView: View {
     @EnvironmentObject var l: LeagueStore
     @EnvironmentObject var matchDisplay: MatchDisplay
     @Environment(\.dismiss) private var dismiss
@@ -290,8 +242,21 @@ private struct MatchFormationView: View {
                 let team=game.teams[game.controlled]
                 Section{
                     LabeledContent(l.tr("当前阵型","Current formation","現在の布陣"),value:team.shape)
-                    Picker(l.tr("预览阵型","Preview formation","布陣プレビュー"),selection:Binding(get:{selection.isEmpty ? team.shape:selection},set:{project($0,team:team)})){
-                        ForEach(shapes,id:\.self){Text($0).tag($0)}
+                    let opponent=game.teams[1-game.controlled]
+                    LabeledContent(l.club(opponent.club)?.name(l.language) ?? opponent.club,value:opponent.shape)
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:86))],spacing:8){
+                        ForEach(shapes,id:\.self){shape in
+                            let selected=shape==(selection.isEmpty ? team.shape:selection)
+                            Button{project(shape,team:team)}label:{
+                                HStack(spacing:4){
+                                    if selected{Image(systemName:"checkmark").font(.caption.bold())}
+                                    Text(shape).font(.subheadline.weight(.semibold))
+                                }.frame(maxWidth:.infinity,minHeight:44)
+                                    .foregroundStyle(selected ? .white:Ink.forest)
+                                    .background(selected ? Ink.green:Ink.paper,in:RoundedRectangle(cornerRadius:9))
+                            }.buttonStyle(.plain).accessibilityLabel(shape)
+                                .accessibilityAddTraits(selected ? .isSelected:[])
+                        }
                     }.accessibilityIdentifier("formation.preview")
                     FormationBoard(shape:selection.isEmpty ? team.shape:selection,numbers:preview.map{id in team.players.first{$0.id==id}?.number},color:team.kit)
                         .listRowInsets(EdgeInsets())
@@ -308,6 +273,12 @@ private struct MatchFormationView: View {
                         }
                     }
                 }
+                let off=team.players.filter{$0.appeared && !team.ids.contains($0.id)}
+                if !off.isEmpty {
+                    DisclosureGroup(l.tr("已离场","Off the pitch","退いた選手")){
+                        ForEach(off){player in MatchPlayerRow(player:player)}
+                    }
+                }
             }
         }.safeAreaInset(edge:.bottom){
             if let game=matchDisplay.game,game.fixture==fixture,l.canControl(game){
@@ -321,6 +292,7 @@ private struct MatchFormationView: View {
                 }.padding().background(.bar)
             }
         }.navigationTitle(l.tr("调整阵型","Formation","フォーメーション"))
+            .toolbar{ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}}
             .onChange(of:team?.ids,initial:true){_,_ in
                 if let team {project(selection.isEmpty ? team.shape:selection,team:team)}
             }
@@ -379,7 +351,6 @@ private struct SubstitutionView: View {
     @EnvironmentObject var matchDisplay:MatchDisplay
     @Environment(\.dismiss) private var dismiss
     let fixture:String
-    var standalone=false
     @State private var outgoing:String?
     @State private var pairs:[SwapChoice]=[]
     @State private var error=""
@@ -498,7 +469,7 @@ private struct SubstitutionView: View {
             }
         }
         .navigationTitle(l.tr("换人","Substitutions","選手交代"))
-        .toolbar{if standalone{ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}}}
+        .toolbar{ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}}
     }
 }
 

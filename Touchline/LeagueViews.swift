@@ -85,7 +85,10 @@ struct ReportView:View{
                 } else {
                     RealReportSummary(fixture:f,hasPlayerRows:!rows.isEmpty)
                 }
-                if sim{NavigationLink(l.tr("全场文字记录","Full commentary","全実況")){ArchiveCommentary(id:id)}}
+                if sim {
+                    ReplayLink(id:id)
+                    NavigationLink(l.tr("全场文字记录","Full commentary","全実況")){ArchiveCommentary(id:id)}
+                }
                 ForEach([f.home,f.away].filter{side in rows.contains{$0.club==side}},id:\.self){side in
                     Section(l.club(side)?.name(l.language) ?? side){
                         ForEach(rows.filter{$0.club==side}.sorted{($0.number ?? 100)<($1.number ?? 100)}){p in
@@ -149,6 +152,13 @@ private struct RealReportSummary:View {
         } header: {
             Text(l.tr("第 \(fixture.round) 轮","Matchday \(fixture.round)","第\(fixture.round)節") + " · " +
                  (fixture.kickoff.map(l.language.kickoffLabel) ?? fixture.day))
+        }
+        if let timeline = l.realReplayTimeline(fixture) {
+            NavigationLink {
+                MatchReplayPlayer(timeline: timeline)
+            } label: {
+                Label(l.tr("真实赛事回放","Real match event replay","実際の試合イベント再生"), systemImage: "play.circle")
+            }
         }
         if let report {
             Section {
@@ -240,6 +250,12 @@ private func matchEventMinute(_ minute:Int,added:Int)->String {
 
 private enum RecordedMatchAction:String {
     case goal, penalty, ownGoal, yellow, secondYellow, red
+    var scoresGoal:Bool {
+        switch self {
+        case .goal, .penalty, .ownGoal: return true
+        case .yellow, .red, .secondYellow: return false
+        }
+    }
     func title(_ language:Language)->String {
         switch self {
         case .goal: return language.text("进球","Goal","ゴール")
@@ -249,6 +265,50 @@ private enum RecordedMatchAction:String {
         case .secondYellow: return language.text("两黄罚下","Second yellow, sent off","警告2回で退場")
         case .red: return language.text("红牌罚下","Straight red","一発退場")
         }
+    }
+}
+
+extension LeagueStore {
+    func realReplayTimeline(_ fixture: Fixture) -> ReplayTimeline? {
+        guard fixture.status == "final", let score = fixture.score, score.count == 2 else { return nil }
+        typealias Incident = (minute: Int, added: Int, club: String, action: RecordedMatchAction, playerID: String?, name: String)
+        let goals: [Incident] = (publicReport(fixture)?.events ?? []).compactMap { goal in
+            guard let action = RecordedMatchAction(rawValue: goal.kind), action.scoresGoal else { return nil }
+            return (goal.minute, goal.added ?? 0, goal.club, action, goal.playerID, goal.player)
+        }
+        let cards: [Incident] = (publicBookings(fixture)?.events ?? []).compactMap { card in
+            guard let action = RecordedMatchAction(rawValue: card.type), !action.scoresGoal else { return nil }
+            return (card.minute, card.added, card.club, action, card.playerID, card.name)
+        }
+        let incidents = (goals + cards).filter { event in
+            (event.club == fixture.home || event.club == fixture.away)
+                && (1...90).contains(event.minute) && (0...99).contains(event.added)
+                && (event.added == 0 || event.minute == 45 || event.minute == 90)
+        }
+        guard !incidents.isEmpty else { return nil }
+
+        // The public reports carry a minute and any added time; seconds are playback positions.
+        let addedFirst = incidents.filter { $0.minute == 45 }.map { $0.added }.max() ?? 0
+        let firstHalfEnd = (45 + addedFirst) * 60
+        let secondHalfStart = firstHalfEnd + ReplayTimeline.interval
+        let home = club(fixture.home)?.name(language) ?? fixture.home
+        let away = club(fixture.away)?.name(language) ?? fixture.away
+        let entries: [ReplayEntry] = incidents.map { event in
+            let side = event.club == fixture.home ? 0 : 1
+            let team = side == 0 ? home : away
+            let player = event.playerID.flatMap { id in book?.players.first { $0.id == id }?.name(language) } ?? event.name
+            let description = event.action == .ownGoal
+                ? tr("乌龙球 · \(team)得分", "Own goal for \(team)", "オウンゴール · \(team)の得点")
+                : team + " · " + event.action.title(language)
+            let second = event.minute <= 45 ? (event.minute + event.added) * 60
+                : secondHalfStart + (event.minute - 45 + event.added) * 60
+            return ReplayEntry(second: second, stamp: matchEventMinute(event.minute, added: event.added),
+                               text: description + " · " + player, kind: event.action.rawValue,
+                               scoringSide: event.action.scoresGoal ? side : nil)
+        }
+        return ReplayTimeline(home: home, away: away, finalScore: score, firstHalfEnd: firstHalfEnd,
+                              duration: max(secondHalfStart + 45 * 60, entries.map(\.second).max() ?? 0),
+                              entries: entries, runningScoreKnown: true, source: .real)
     }
 }
 
@@ -361,6 +421,7 @@ extension LeagueStore{
 struct SettingsView:View{
     @EnvironmentObject var l:LeagueStore
     @AppStorage("showMatchdayNews") private var showNews = true
+    @AppStorage(LaunchDataPrompt.preference) private var askOnLaunch = true
     @State private var token=""
     @State private var edit=false
     var body:some View{
@@ -388,6 +449,7 @@ struct SettingsView:View{
                 Text(l.tr("无需登录。此 ID 仅在本机关联存档。","No sign-in required. This ID links saves on this device.","ログイン不要。このIDは端末内のセーブデータにのみ使用します。"))
             }
             Section(l.tr("数据同步","Data sync","データ同期")){
+                Toggle(l.tr("打开 App 时询问是否更新赛季资料","Offer season data updates at launch","起動時にシーズンデータの更新を確認"),isOn:$askOnLaunch)
                 Toggle(l.tr("打开首页时更新新闻","Refresh news on opening Matchday","マッチデーを開くとニュースを更新"),isOn:$showNews)
                 Text(l.sourceLabel())
                 if let channel=l.lastUpdateChannel{
@@ -425,11 +487,10 @@ struct PlayerView:View{
         List{
             Section{
                 Text(p.en).font(.headline)
-                if p.zh != nil || p.zhHant != nil {
-                    Text(p.name(l.language.resolved == .zhHant ? .zhHant : .zh))
-                }
+                let chineseName = p.name(l.language.resolved == .zhHant ? .zhHant : .zh)
+                if chineseName != p.en { Text(chineseName) }
                 if let ja=p.ja{Text(ja)}
-                if ([Language.zh,.zhHant].contains(l.language.resolved) && p.zh==nil && p.zhHant==nil) || (l.language.resolved == .ja && p.ja==nil) {Text(l.tr("本地译名待补","Local name pending","現地表記は更新待ち")).font(.caption)}
+                if ([Language.zh,.zhHant].contains(l.language.resolved) && chineseName == p.en) || (l.language.resolved == .ja && p.ja==nil) {Text(l.tr("本地译名待补","Local name pending","現地表記は更新待ち")).font(.caption)}
                 Text([positionName(p.role,l:l),l.health(p.availability),p.reason].compactMap{$0}.joined(separator:" · "))
                 if let registered=p.providerPosition {
                     LabeledContent(l.tr("登记位置 · Sportmonks","Registered position · Sportmonks","登録ポジション · Sportmonks"),

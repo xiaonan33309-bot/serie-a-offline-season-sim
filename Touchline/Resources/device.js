@@ -43,12 +43,17 @@ function teamUpdate(s,index){
 function forecast(raw){
   const copy=JSON.parse(raw);
   if(copy.pausedAt!=null)throw Error('paused');
+  delete copy.replayPitch;
   Engine.advance(copy,copy.start+3*60*60);
   if(copy.phase!=='final'&&copy.phase!=='abandoned')throw Error('clock');
   return copy.start+copy.elapsed;
 }
 g.Device={
-  start(input){return JSON.stringify(Engine.make(input))},
+  start(input){
+    const state=Engine.make(input);
+    state.replayPitch={version:1,players:state.teams.flatMap(team=>Object.keys(team.squad)),frames:[]};
+    return JSON.stringify(state);
+  },
   restore(raw){const s=JSON.parse(raw);if(s.version!==1)throw Error('version');sessions.set(s.fixture,s);return s.fixture},
   tick(id,now){return brief(...sessionAt(id,now))},
   tickDisplay(id,now,previous){
@@ -103,18 +108,28 @@ g.Device={
     if(!source||source.pausedAt!=null)throw Error('paused');
     if(deadlines.has(source))return deadlines.get(source);
     // Only the deadline leaves this copy. The live seed, score and statistics stay at the checkpoint.
-    const end=forecast(JSON.stringify(source));
+    const {replayPitch,...forecastState}=source;
+    const end=forecast(JSON.stringify(forecastState));
     deadlines.set(source,end);return end;
   },
   forecast,
   command(id,now,side,kind,value){
     const [s,at]=sessionAt(id,now);
     if(s.pausedAt!=null||![0,1].includes(side))throw Error('control');
-    Engine.tactics(s,side,kind,value);
+    Engine.tactics(s,side,kind,value,at);
     commands.set(s,(commands.get(s)||0)+1);deadlines.delete(s);
     return brief(s,at);
   },
   save(id){return JSON.stringify(sessions.get(id))},report(id){return Engine.report(sessions.get(id))},log(id){return sessions.get(id).events.slice().reverse()},
+  finalView(id){
+    const s=sessions.get(id);
+    if(s?.phase!=='final')throw Error('missing');
+    return brief(s,s.start+s.elapsed);
+  },
+  replayPitch(id){
+    const s=sessions.get(id);
+    return s?.phase==='final'&&s.replayPitch?.version===1?s.replayPitch:null;
+  },
   release(id){sessions.delete(id);return true},eligible(f,now,used){return Engine.windowReason(f,now,used)},
   projection(clubs,games){return Engine.table(clubs,games)},
   lineupReadiness(players,reference,observedAt){

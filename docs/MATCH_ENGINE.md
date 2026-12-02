@@ -57,6 +57,18 @@ The live app picks a nonzero 32-bit seed. The engine advances a xorshift32 state
 
 The serialized envelope is `version: 1`. Current games record `rulesVersion: 2` and `decisionVersion: 3`. Fitness, traits and match context have their own version gates. The snapshot contains its xG, xT and team coefficients, venue and shot settings where applicable, prepared player inputs, RNG state, cards, pending changes, motion, clocks and event history. Keep earlier branches when changing simulation behaviour. A checkpoint missing a newer feature must keep its old random draw order and event sequence. Check both the final event log and every player's report.
 
+### Recorded pitch movements
+
+New matches started on the device record the player and ball movements drawn by the live pitch. Reading a completed replay uses its archived track and event log. Playback works after a model update and does not advance the engine or change a result. A save started before movement recording still has its original commentary.
+
+Open **Match replay** from the fixture or its simulated match report. The viewer can pause, scrub, change speed or jump between highlights. It counts an own goal for the opposing side and retains the order of incidents with the same timestamp. The playback clock compresses the halftime interval to two seconds and preserves stoppage time. Reading or seeking in a replay only changes the viewer's position.
+
+Real match reports offer an event replay when a published goal or card has a recorded minute. These reports carry minute-level times and no positional tracking. The viewer shows a running score when the recorded goals account for the final score. With incomplete scoring coverage, it shows the official score at full-time.
+
+The optional `replayPitch` object in the checkpoint contains `version: 1`, an ordered list of player IDs and an array of frames. A frame covers a continuous interval of elapsed match time in seconds, including the halftime break. The first ten integers give the start and end seconds, ball travel and release delay in tenths of a second, the source and receiver roster indices (−1 for an absent player), and the ball's start and end x/y coordinates in decimeters. Each remaining group of five gives one visible player's roster index and start and end x/y coordinates. For goalkeepers the roster index is encoded as `-(index + 1)`, including an outfield player who takes over in goal. Pitch paths use the same interpolation as live play. Halftime substitutions split the stationary frame at the time the change is made.
+
+Each normal checkpoint includes the segments completed so far. Background catch-up records the same segments as foreground advancement. Deadline forecasts discard the track from their private engine copy. Only completed matches expose the track to the player. Three full matches in local regression checks produced approximately 0.5 MB of pitch JSON each.
+
 ### A credential-free replay check
 
 Run this from the repository root using Node in ES module mode. The entire lineup and clock are synthetic. The example uses the checkout's model, so it tests replay equality without pinning a particular score to future releases.

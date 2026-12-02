@@ -998,6 +998,35 @@ extension DeviceTests {
         }
     }
 
+    @MainActor func testMatchdayRehearsalReceiverRunsBeforeReleaseAndKeepsTheBallAtEachHandoff() throws {
+        let field = CGRect(x: 10, y: 7, width: 230, height: 96)
+        let layout = MatchdayPitchLayout(shape: "4-3-3", numbers: (1...11).map { Optional($0) })
+        let duration = MatchdayPitchLayout.passDuration
+        XCTAssertGreaterThan(layout.route.count, 2)
+        func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
+        for leg in layout.route.indices {
+            func frame(_ fraction: Double) -> MatchdayPitchLayout.Frame {
+                layout.frame(in: field, radius: 7, at: (Double(leg) + fraction) * duration)
+            }
+            let start = frame(0), run = frame(0.22)
+            let pass = try XCTUnwrap(run.pass)
+            XCTAssertGreaterThan(distance(start.positions[pass.toIndex], run.positions[pass.toIndex]), 1)
+            XCTAssertEqual(pass.ball, pass.origin)
+            let flight = try XCTUnwrap(frame(0.55).pass)
+            XCTAssertGreaterThan(distance(flight.ball, pass.origin), 1)
+            XCTAssertGreaterThan(distance(flight.ball, pass.destination), 1)
+
+            let before = frame(1 - 0.00001), after = frame(1 + 0.00001)
+            let arrived = try XCTUnwrap(before.pass), next = try XCTUnwrap(after.pass)
+            XCTAssertEqual(arrived.toIndex, next.fromIndex)
+            XCTAssertLessThan(distance(arrived.ball, arrived.destination), 0.01)
+            XCTAssertLessThan(distance(arrived.ball, next.ball), 0.01)
+            for (previous, following) in zip(before.positions, after.positions) {
+                XCTAssertLessThan(distance(previous, following), 0.01)
+            }
+        }
+    }
+
     @MainActor func testMatchdayNewsInTheFullSeasonAndOfflineHome() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
         let suite = UUID().uuidString

@@ -8,6 +8,17 @@ struct MatchdayPitchLayout {
         let position: CGPoint
     }
 
+    struct Pass {
+        let fromIndex, toIndex: Int
+        let origin, destination, ball: CGPoint
+    }
+
+    struct Frame {
+        let positions: [CGPoint]
+        let pass: Pass?
+    }
+
+    static let passDuration: TimeInterval = 2.1
     let slots: [Slot]
     let route: [Int]
 
@@ -41,6 +52,50 @@ struct MatchdayPitchLayout {
             return candidates.remove(at: index).index
         }
     }
+
+    func frame(in field: CGRect, radius: CGFloat, at time: TimeInterval) -> Frame {
+        let base = slots.map {
+            CGPoint(x: field.minX + $0.position.x * field.width, y: field.minY + $0.position.y * field.height)
+        }
+        guard route.count >= 2 else { return Frame(positions: base, pass: nil) }
+        let beat = max(0, time) / Self.passDuration
+        let leg = Int(floor(beat)) % route.count
+        let phase = CGFloat(beat - floor(beat))
+        let previous = route[(leg + route.count - 1) % route.count]
+        let from = route[leg]
+        let to = route[(leg + 1) % route.count]
+
+        // The former receiver still has the ball at the spot where they met the previous pass.
+        let release = receivingPoint(for: base[from], facing: base[previous], radius: radius)
+        let reception = receivingPoint(for: base[to], facing: base[from], radius: radius)
+        var positions = base
+        positions[to] = interpolate(base[to], reception, by: progress(phase, from: 0, to: 0.34))
+        positions[from] = interpolate(release, base[from], by: progress(phase, from: 0.40, to: 0.87))
+
+        let origin = CGPoint(x: release.x + radius * 0.58, y: release.y + radius * 0.86)
+        let destination = CGPoint(x: reception.x + radius * 0.58, y: reception.y + radius * 0.86)
+        let ball = interpolate(origin, destination, by: progress(phase, from: 0.30, to: 0.81))
+        return Frame(positions: positions, pass: Pass(fromIndex: from, toIndex: to, origin: origin,
+                                                      destination: destination, ball: ball))
+    }
+
+    private func receivingPoint(for receiver: CGPoint, facing passer: CGPoint, radius: CGFloat) -> CGPoint {
+        let dx = passer.x - receiver.x
+        let dy = passer.y - receiver.y
+        let separation = hypot(dx, dy)
+        guard separation > 0 else { return receiver }
+        let stride = min(radius * 1.15, separation * 0.24) / separation
+        return CGPoint(x: receiver.x + dx * stride, y: receiver.y + dy * stride)
+    }
+
+    private func progress(_ phase: CGFloat, from start: CGFloat, to end: CGFloat) -> CGFloat {
+        let t = min(1, max(0, (phase - start) / (end - start)))
+        return t * t * (3 - 2 * t)
+    }
+
+    private func interpolate(_ start: CGPoint, _ end: CGPoint, by t: CGFloat) -> CGPoint {
+        CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
+    }
 }
 
 struct MatchdayPitchPreview: View {
@@ -71,7 +126,7 @@ struct MatchdayPitchPreview: View {
                 drawTurf(in: context, size: size)
             }
             TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !active)) { tick in
-                let time = active ? max(0, tick.date.timeIntervalSince(start)) : 0.95
+                let time = active ? max(0, tick.date.timeIntervalSince(start)) : MatchdayPitchLayout.passDuration * 0.55
                 Canvas { context, size in
                     drawRehearsal(layout, in: context, size: size, time: time, shirt: shirt, numberInk: numberInk)
                 }
@@ -128,31 +183,15 @@ struct MatchdayPitchPreview: View {
         let field = pitch(size)
         guard field.width > 0, field.height > 0 else { return }
         let radius = min(10, field.height * 0.077, field.width * 0.043)
-        let positions = layout.slots.map { slot in
-            let beat = time * 1.1 + Double(slot.index)
-            let movement = slot.number != nil && slot.index != 0 && layout.route.count > 1 ? radius * 0.28 : 0
-            return CGPoint(x: field.minX + slot.position.x * field.width + movement * CGFloat(cos(beat)),
-                           y: field.minY + slot.position.y * field.height + movement * CGFloat(sin(beat)))
-        }
-        var ball: CGPoint?
-        if layout.route.count >= 2 {
-            let beat = time / 2.1
-            let index = Int(beat) % layout.route.count
-            let from = positions[layout.route[index]]
-            let to = positions[layout.route[(index + 1) % layout.route.count]]
-            let foot = radius * 0.86
-            let a = CGPoint(x: from.x + foot * 0.68, y: from.y + foot)
-            let b = CGPoint(x: to.x + foot * 0.68, y: to.y + foot)
-            var pass = Path()
-            pass.move(to: a)
-            pass.addLine(to: b)
-            context.stroke(pass, with: .color(Ink.leaf.opacity(0.84)), style: StrokeStyle(lineWidth: 1.25, lineCap: .round, dash: [3, 4]))
-            let progress = CGFloat(min(1, max(0, (beat - floor(beat) - 0.13) / 0.74)))
-            let eased = progress * (2 - progress)
-            ball = CGPoint(x: a.x + (b.x - a.x) * eased, y: a.y + (b.y - a.y) * eased)
+        let frame = layout.frame(in: field, radius: radius, at: time)
+        if let pass = frame.pass {
+            var lane = Path()
+            lane.move(to: pass.origin)
+            lane.addLine(to: pass.destination)
+            context.stroke(lane, with: .color(Ink.leaf.opacity(0.84)), style: StrokeStyle(lineWidth: 1.25, lineCap: .round, dash: [3, 4]))
         }
         for slot in layout.slots {
-            let point = positions[slot.index]
+            let point = frame.positions[slot.index]
             let circle = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
             guard let number = slot.number else {
                 context.stroke(circle, with: .color(.white.opacity(0.45)), style: StrokeStyle(lineWidth: 0.9, dash: [2, 2]))
@@ -163,7 +202,7 @@ struct MatchdayPitchPreview: View {
             let label = Text(verbatim: String(number)).font(.system(size: radius * 1.16, weight: .heavy, design: .rounded)).foregroundColor(slot.index == 0 ? .black : numberInk)
             context.draw(label, at: point)
         }
-        if let ball {
+        if let ball = frame.pass?.ball {
             let r = max(2.2, radius * 0.42)
             let dot = Path(ellipseIn: CGRect(x: ball.x - r, y: ball.y - r, width: 2 * r, height: 2 * r))
             context.fill(dot, with: .color(.white))

@@ -674,12 +674,12 @@ private struct FixtureMatchup: View {
             if typeSize >= .xxxLarge {
                 stacked
             } else if featured {
-HStack(alignment:.center,spacing:6){
+                HStack(alignment:.center,spacing:6){
                     heroTeam(f.home,name:home,role:homeLabel,homeSide:true)
                     Text(verbatim:score.map{"\($0[0]) – \($0[1])"} ?? "VS")
                         .font(.system(score==nil ? .headline:.title2,design:.rounded,weight:.black).monospacedDigit())
                         .foregroundStyle(.white).fixedSize().frame(minHeight:50)
-heroTeam(f.away,name:away,role:awayLabel,homeSide:false)
+                    heroTeam(f.away,name:away,role:awayLabel,homeSide:false)
                 }
             } else {
                 ViewThatFits(in: .horizontal) {

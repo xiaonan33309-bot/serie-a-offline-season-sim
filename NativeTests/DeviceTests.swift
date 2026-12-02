@@ -3,7 +3,38 @@ import Combine
 import SpriteKit
 import SwiftUI
 import UIKit
+import WebKit
 @testable import Touchline
+
+@MainActor private final class RecordingArticleWebView: WKWebView {
+    var requests: [URLRequest] = []
+    var onLoad: ((URLRequest) -> Void)?
+
+    override func load(_ request: URLRequest) -> WKNavigation? {
+        requests.append(request)
+        onLoad?(request)
+        return nil
+    }
+}
+
+@MainActor private final class ArticleNavigationProbe: NSObject, WKNavigationDelegate {
+    var finished: XCTestExpectation?
+    var reader: NewsArticleReader?
+    var onDecision: ((URL?, WKNavigationActionPolicy) -> Void)?
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        finished?.fulfill()
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        guard let reader else { decisionHandler(.allow); return }
+        reader.webView(webView, decidePolicyFor: action) { policy in
+            self.onDecision?(action.request.url, policy)
+            decisionHandler(.cancel)
+        }
+    }
+}
 
 final class DeviceTests:XCTestCase {
     @MainActor func testRealReportEventRowsKeepSourceNamesAndAddedTime() throws {
@@ -140,6 +171,94 @@ final class DeviceTests:XCTestCase {
         let headlines = try HeadlineParser().read(Data(xml.utf8))
         XCTAssertEqual(headlines.map(\.title), ["Final round", "First round"])
         XCTAssertEqual(headlines.first?.publisher, "BBC")
+    }
+
+    func testNewsSourcesMergeFreshTrustedArticlesWhenTheAggregatorFailsOrReturnsNoCurrentStories() async throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-02T12:00:00Z"))
+        let latest = "https://www.getfootballnewsitaly.com/2026/inter-vs-roma-match-report/"
+        let other = "https://www.theguardian.com/football/2026/dec/02/serie-a-roundup"
+        func feed(_ items: String) -> Data {
+            Data(("<rss xmlns:News=\"https://www.bing.com/news\"><channel>" + items + "</channel></rss>").utf8)
+        }
+        func item(_ title: String, _ link: String, _ date: String, source: String = "") -> String {
+            "<item><title>\(title)</title><link>\(link)</link><pubDate>\(date)</pubDate>\(source)</item>"
+        }
+        let wednesday = "Wed, 02 Dec 2026 08:00:00 GMT"
+        let tuesday = "Tue, 01 Dec 2026 08:00:00 GMT"
+        let monday = "Mon, 30 Nov 2026 08:00:00 GMT"
+        let old = "Sun, 01 Nov 2026 08:00:00 GMT"
+        let firstTitle = "Serie A: Inter and Roma match report"
+        let secondTitle = "Serie A roundup: Milan fixtures"
+        let direct = feed(
+            item(firstTitle, latest, wednesday) +
+            item("Serie A: stale story", "https://www.getfootballnewsitaly.com/2026/old-story/", old) +
+            item("Serie A: lookalike domain", "https://getfootballnewsitaly.com.example.invalid/story", wednesday)
+        )
+        let indexedPage = "https://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3A%2F%2Fwww.theguardian.com%2Ffootball%2F2026%2F"
+        let outlet = "<News:Source>The Guardian</News:Source>"
+        let indexed = feed(
+            item(secondTitle, indexedPage + "dec%2F02%2Fserie-a-roundup", tuesday, source: outlet) +
+            item(firstTitle, indexedPage + "nov%2F30%2Fserie-a-report", monday, source: outlet)
+        )
+        let staleAggregator = feed(item("Serie A: previous month", "https://news.google.com/rss/articles/old", old,
+                                        source: "<source url=\"https://www.bbc.com\">BBC</source>"))
+        let aggregatorResults: [Data?] = [nil, feed(""), staleAggregator]
+        for aggregatorResult in aggregatorResults {
+            let stories = try await LeagueNewsFeed.load(for: .en, now: now) { source, _ in
+                switch source {
+                case .google:
+                    guard let aggregatorResult else { throw URLError(.timedOut) }
+                    return aggregatorResult
+                case .getItalianFootballNews: return direct
+                case .bingEngland: return indexed
+                default: throw URLError(.unsupportedURL)
+                }
+            }
+            XCTAssertEqual(stories.map(\.title), [firstTitle, secondTitle])
+            XCTAssertEqual(stories.map(\.link.absoluteString), [latest, other])
+            XCTAssertEqual(Set(stories.map(\.publisher)).count, 2)
+        }
+    }
+
+    func testChineseNewsEditionsReadLocalFormatsAndExcludeOldOrUnrelatedItems() async throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-02T12:00:00Z"))
+        let dqd = Data("""
+            {"label":"意甲","articles":[
+              {"title":"米兰本轮赛程","published_at":"2026-12-02 17:30:00","url":"https://www.dongqiudi.com/articles/100","is_business_ad":0},
+              {"title":"意甲上月赛程","published_at":"2026-11-01 16:00:00","url":"https://www.dongqiudi.com/articles/101"},
+              {"title":"赞助推广","published_at":"2026-12-02 18:00:00","url":"https://www.dongqiudi.com/articles/102","is_business_ad":1}
+            ]}
+            """.utf8)
+        let chinese = try await LeagueNewsFeed.load(for: .zh, now: now) { source, _ in
+            guard source == .dongqiudi else { throw URLError(.timedOut) }
+            return dqd
+        }
+        XCTAssertEqual(chinese.map(\.title), ["米兰本轮赛程"])
+        XCTAssertEqual(chinese.first?.link.absoluteString, "https://www.dongqiudi.com/articles/100")
+        XCTAssertEqual(chinese.first?.publisher, "懂球帝")
+        XCTAssertEqual(chinese.first?.published, ISO8601DateFormatter().date(from: "2026-12-02T09:30:00Z"))
+
+        func bingItem(_ title: String, _ encodedTarget: String, _ date: String) -> String {
+            """
+            <item><title>\(title)</title>
+            <link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=\(encodedTarget)</link>
+            <pubDate>\(date)</pubDate><News:Source>自由時報</News:Source></item>
+            """
+        }
+        let recent = "Wed, 02 Dec 2026 08:00:00 GMT"
+        let ltn = "https%3A%2F%2Fsports.ltn.com.tw%2Fnews%2Fbreakingnews%2F"
+        let items = bingItem("義甲本輪賽程", ltn + "100", recent)
+            + bingItem("義甲上月賽程", ltn + "101", "Sun, 01 Nov 2026 08:00:00 GMT")
+            + bingItem("NBA籃球總決賽", ltn + "102", recent)
+            + bingItem("義甲賽事報道", "https%3A%2F%2Fltn.com.tw.example.invalid%2Fstory", recent)
+        let bing = Data(("<rss xmlns:News=\"https://www.bing.com/news\"><channel>" + items + "</channel></rss>").utf8)
+        let taiwan = try await LeagueNewsFeed.load(for: .zhHant, now: now) { source, _ in
+            guard source == .bingTaiwan else { throw URLError(.timedOut) }
+            return bing
+        }
+        XCTAssertEqual(taiwan.map(\.title), ["義甲本輪賽程"])
+        XCTAssertEqual(taiwan.first?.link.absoluteString, "https://sports.ltn.com.tw/news/breakingnews/100")
+        XCTAssertEqual(taiwan.first?.publisher, "自由時報")
     }
 
     @MainActor func testUseExistingDataStartsAndResumesWithoutAFootballAccount() async throws {
@@ -693,6 +812,77 @@ final class DeviceTests:XCTestCase {
 }
 
 extension DeviceTests {
+    @MainActor func testNewsArticleLinksAndPublisherRedirectsStayInTheSameWebView() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let web = RecordingArticleWebView(frame: CGRect(x: 0, y: 0, width: 375, height: 812), configuration: configuration)
+        let probe = ArticleNavigationProbe()
+        let loaded = expectation(description: "Offline article document rendered")
+        probe.finished = loaded
+        web.navigationDelegate = probe
+        let origin = try XCTUnwrap(URL(string: "https://reader.example.invalid/story"))
+        web.loadHTMLString("""
+            <html><body>
+            <a id="story" href="https://reader.example.invalid/related">Related story</a>
+            <a id="popup" target="_blank" href="https://publisher.example.invalid/more">New window</a>
+            <a id="app" href="touchline-test-app://story/2">Publisher app</a>
+            </body></html>
+            """, baseURL: origin)
+        await fulfillment(of: [loaded], timeout: 15)
+        probe.finished = nil
+        let originalPage = web.url
+
+        let reader = NewsArticleReader(webView: web)
+        XCTAssertTrue(web.navigationDelegate === reader)
+        XCTAssertTrue(web.uiDelegate === reader)
+        probe.reader = reader
+        web.navigationDelegate = probe
+        // Observe the real delegate's decisions, but never let WebKit contact a host or launch an app.
+        let routes = [
+            ("document.getElementById('story').click()", "https://reader.example.invalid/related"),
+            ("document.getElementById('popup').click()", "https://publisher.example.invalid/more"),
+            ("location.assign('https://publisher.example.invalid/story')", "https://publisher.example.invalid/story")
+        ]
+        for (script, address) in routes {
+            let before = web.requests.count
+            let routed = expectation(description: "Loaded \(address) in the existing reader")
+            probe.onDecision = { url, policy in
+                if url?.absoluteString == address { XCTAssertEqual(policy, .cancel) }
+            }
+            web.onLoad = { request in
+                XCTAssertEqual(request.url?.absoluteString, address)
+                routed.fulfill()
+            }
+            _ = try await web.evaluateJavaScript(script + "; true")
+            await fulfillment(of: [routed], timeout: 5)
+            XCTAssertEqual(web.requests.count, before + 1)
+            web.onLoad = nil
+        }
+
+        let before = web.requests.count
+        let blocked = expectation(description: "Deep link cancelled inside the reader")
+        probe.onDecision = { url, policy in
+            if url?.scheme == "touchline-test-app" {
+                XCTAssertEqual(policy, .cancel)
+                blocked.fulfill()
+            }
+        }
+        _ = try await web.evaluateJavaScript("document.getElementById('app').click(); true")
+        await fulfillment(of: [blocked], timeout: 5)
+        XCTAssertEqual(web.requests.count, before)
+        XCTAssertEqual(web.url, originalPage)
+
+        reader.webViewWebContentProcessDidTerminate(web)
+        XCTAssertTrue(reader.failed)
+        XCTAssertFalse(reader.loading)
+        reader.retry()
+        XCTAssertEqual(web.requests.count, before + 1)
+        XCTAssertEqual(web.requests.last?.url?.absoluteString, routes.last?.1)
+        XCTAssertFalse(reader.failed)
+        XCTAssertTrue(reader.loading)
+    }
+
     @MainActor func testClubCalendarUsesRescheduledKickoffBeforeOriginalMatchdayAndUndatedTime() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
         defer { try? FileManager.default.removeItem(at: file) }
@@ -737,6 +927,34 @@ extension DeviceTests {
         XCTAssertEqual(calls, 2)
         XCTAssertEqual(store.cached(for: .zh).map(\.title), articles.map(\.title))
         XCTAssertTrue(store.cached(for: .ja).isEmpty)
+    }
+
+    @MainActor func testEachForegroundVisitRefreshesEvenAWarmDirectPublisherCacheOnlyOnce() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let link = try XCTUnwrap(URL(string: "https://www.getfootballnewsitaly.com/2026/inter-vs-roma-match-report/"))
+        let article = LeagueHeadline(title: "Serie A: Inter and Roma match report", publisher: "Get Italian Football News",
+                                     published: Date(), link: link)
+        var requests = 0
+        let store = LeagueNewsStore(defaults: defaults, load: { _ in
+            requests += 1
+            return [article]
+        })
+        _ = try await store.headlines(for: .en)
+        let secondStore = LeagueNewsStore(defaults: defaults, load: { _ in
+            XCTFail("Reading the on-device cache must not refetch the article.")
+            return []
+        })
+        XCTAssertEqual(secondStore.cached(for: .en).map(\.link), [link])
+        XCTAssertTrue(secondStore.cached(for: .ja).isEmpty)
+        let visit = UUID()
+        await store.refreshOnOpen(for: .en, visit: visit)
+        await store.refreshOnOpen(for: .en, visit: visit)
+        _ = try await store.headlines(for: .en)
+        XCTAssertEqual(requests, 2)
+        await store.refreshOnOpen(for: .en, visit: UUID())
+        XCTAssertEqual(requests, 3)
     }
 
     @MainActor func testMatchdayNewsInTheFullSeasonAndOfflineHome() async throws {

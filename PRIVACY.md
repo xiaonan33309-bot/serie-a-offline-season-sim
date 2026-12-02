@@ -10,7 +10,7 @@ Your selected club, settings, lineups, saved matches, real and simulated statist
 
 ## Football-data requests
 
-When Matchday opens, the iPhone requests Serie A headlines for the selected language from Google News and caches up to five links per language. The request contains the league and language edition. Google receives the network IP address. Selecting a headline opens the publisher’s article through Google News. You can turn off news in Settings. [Google Privacy Policy](https://policies.google.com/privacy)
+When news is enabled, opening the app or returning from the background refreshes the selected language edition. The iPhone contacts Google News and edition-specific sources including Dongqiudi and China News Service (Simplified Chinese), Bing News and Liberty Times (Traditional Chinese), Soccer King (Japanese), or Get Italian Football News and Bing News (English). Each contacted service receives your network IP address. Up to five headlines, dates, publisher names and links per edition are saved on the device. Selecting a headline loads the publisher’s website, sometimes through Google News, in an in-app reader that uses temporary website storage. News can be turned off in Settings.
 
 When you choose to update, your iPhone contacts the selected football-data source directly. You can choose one source or all public sources together. These include OpenFootballBase on GitHub Pages, openfootball on GitHub, the Italian, Hungarian and English editions of Wikipedia, and Wikidata. Requests identify the competition, fixtures, clubs or public player records being requested. Choosing existing data skips football-data downloads. If an eligible match needs to start or resume and the device has no trusted clock reference, it may check the server time using a lightweight request to GitHub, with Wikipedia as a fallback. This also applies when the app starts fixtures between other clubs for your simulated table. That request does not identify a fixture or player. The service receives network information such as your IP address. Each service applies its own privacy policy. [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) · [Wikimedia Privacy Policy](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy)
 
@@ -26,7 +26,7 @@ For support or a privacy question, use the [project support page](https://github
 
 ## 简体中文
 
-打开比赛日首页时，iPhone 会按当前语言向 Google 新闻请求意甲新闻，在本机为每种语言最多缓存五条链接。请求包含联赛和语言版本，Google 会收到连接用的 IP 地址。点选标题可通过 Google 新闻打开来源文章。可在设置中关闭新闻。[Google 隐私政策](https://policies.google.com/privacy)
+开启新闻后，每次打开 App 或从后台返回，iPhone 都会刷新当前语言的意甲新闻。除 Google 新闻外，简体中文版会连接懂球帝和中国新闻网，繁体中文版会连接 Bing 新闻和自由时报，日文版会连接 Soccer King，英文版会连接 Get Italian Football News 和 Bing 新闻。各服务会收到连接所需的 IP 地址。本机为每种语言最多保留五条新闻的标题、日期、来源和链接。点击标题会在 App 内读取媒体原文，部分链接会经过 Google 新闻跳转。阅读器使用临时网站存储。可随时在设置中关闭新闻。
 
 本游戏免登录。俱乐部、阵容、比赛存档、统计和本机用户编号保存在 iPhone 上，本机编号不会发送给开发者或足球数据商。游戏无广告、无第三方行为分析，也不进行跨 App 追踪。
 
@@ -38,7 +38,7 @@ Sportmonks 为可选来源。保存个人令牌时，iPhone 将它存入钥匙�
 
 ## 日本語
 
-マッチデーを開くと、iPhone は設定言語に合わせて Google ニュースからセリエAの見出しを取得し、言語ごとに最大5件のリンクを端末に保存します。リクエストにはリーグと言語版が含まれ、Google には接続元の IP アドレスが伝わります。見出しを選ぶと Google ニュース経由で配信元の記事が開きます。ニュースは設定でオフにできます。[Google プライバシーポリシー](https://policies.google.com/privacy)
+ニュースがオンのとき、アプリの起動時とバックグラウンドから戻ったときに、選択中の言語でセリエAの見出しを更新します。iPhone は Google ニュースのほか、日本語版ではサッカーキング、英語版では Get Italian Football News と Bing ニュース、簡体字版では懂球帝と中国新聞網、繁体字版では Bing ニュースと自由時報に接続します。各サービスには接続元の IP アドレスが伝わります。端末には言語ごとに最大5件の見出し、日付、配信元、リンクが保存されます。見出しを選ぶと、アプリ内のリーダーで配信元のページが開きます。一部のリンクは Google ニュースを経由します。リーダーのウェブサイトデータは一時保存です。ニュースは設定でオフにできます。
 
 このゲームにはログインがありません。クラブ、選手起用、試合記録、成績、端末内のプロフィール番号は iPhone に保存されます。プロフィール番号を開発者やデータ提供元へ送信することはありません。広告、行動分析、他のアプリをまたぐトラッキングはありません。
 

@@ -59,6 +59,7 @@ struct RootView: View {
                 }
             }
         }
+        .modifier(LeagueNewsLifecycle())
         .preferredColorScheme(.light)
         .onChange(of:l.syncing){_,updating in if updating { launchUpdateAnswered=true }}
         .onChange(of:l.live?.fixture){_,id in
@@ -748,23 +749,39 @@ private struct SeasonView:View {
         }
     }
     var body:some View{
-        let fixtures=l.tr("赛程","Fixtures","日程"), tables=l.tr("榜单","Tables","順位表"), news=l.tr("新闻","News","ニュース")
-        let title=section == .fixtures ? fixtures : section == .tables ? tables : news
-        sectionContent.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement:.principal) {
-                    Menu {
-                        Picker(l.tr("赛季内容","Season section","シーズンの項目"),selection:$section) {
-                            Text(fixtures).tag(SeasonSection.fixtures)
-                            Text(tables).tag(SeasonSection.tables)
-                            Text(news).tag(SeasonSection.news)
-                        }
-                    } label: {
-                        HStack(spacing:5){Text(title).font(.headline);Image(systemName:"chevron.down").font(.caption.bold())}
-                            .foregroundStyle(.primary).frame(minHeight:44)
-                    }.accessibilityLabel(l.tr("切换赛季内容","Change season section","シーズンの表示を変更")).accessibilityValue(title)
-                }
+        VStack(spacing:0) {
+            HStack(spacing:0) {
+                sectionTab(.fixtures, title:l.tr("赛程","Fixtures","日程"))
+                sectionTab(.tables, title:l.tr("榜单","Tables","順位表"))
+                sectionTab(.news, title:l.tr("新闻","News","ニュース"))
             }
+            .padding(.horizontal,8)
+            .background(Ink.paper)
+            Divider()
+            sectionContent.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+        }
+        .navigationTitle(l.tr("赛季","Season","シーズン"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden,for:.navigationBar)
+    }
+
+    private func sectionTab(_ destination:SeasonSection,title:String)->some View {
+        let selected=section==destination
+        return Button { section=destination } label: {
+            Text(title)
+                .font(.body.weight(selected ? .bold : .regular))
+                .foregroundStyle(selected ? Ink.green : Ink.quiet)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal:false,vertical:true)
+                .padding(.vertical,5)
+                .frame(maxWidth:.infinity,minHeight:44)
+                .overlay(alignment:.bottom) {
+                    if selected { Capsule().fill(Ink.green).frame(width:30,height:3) }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 struct ScheduleView:View{

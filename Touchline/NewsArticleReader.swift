@@ -111,7 +111,7 @@ private struct ArticleWebContent: UIViewRepresentable {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         let url = action.request.url
         if !action.shouldPerformDownload, action.targetFrame?.isMainFrame == false, url?.absoluteString == "about:blank" {
             decisionHandler(.allow)
@@ -153,7 +153,7 @@ private struct ArticleWebContent: UIViewRepresentable {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
-                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+                 decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
         let status = (response.response as? HTTPURLResponse)?.statusCode ?? 200
         if response.isForMainFrame && (!response.canShowMIMEType || status >= 400) {
             failed = true

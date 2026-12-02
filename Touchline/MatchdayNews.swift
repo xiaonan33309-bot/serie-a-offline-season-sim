@@ -45,6 +45,15 @@ enum NewsSource: Hashable {
 }
 
 enum LeagueNewsFeed {
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 12
+        return URLSession(configuration: configuration)
+    }()
+
     static func sources(for language: Language) -> [NewsSource] {
         switch language.resolved {
         case .zh: return [.dongqiudi, .google, .chinaNews]
@@ -97,7 +106,7 @@ enum LeagueNewsFeed {
         try await load(for: language, now: Date()) { _, url in
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
             request.httpShouldHandleCookies = false
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            let (bytes, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   http.url?.host == url.host, http.url?.scheme == "https",
                   http.expectedContentLength <= 2_000_000 else { throw URLError(.badServerResponse) }
@@ -155,7 +164,8 @@ enum LeagueNewsFeed {
         }
         guard let first = distinct.first else { return [] }
         var publishers = Set<String>()
-        let differentOutlets = distinct.prefix { first.published.timeIntervalSince($0.published) < 86_400 }
+        // A busy transfer feed can publish dozens of stories between matchday roundups.
+        let differentOutlets = distinct.prefix { first.published.timeIntervalSince($0.published) < 3 * 86_400 }
             .filter { publishers.insert($0.publisher.lowercased()).inserted }
         let firstPerOutlet = Array(differentOutlets.prefix(5))
         let selected = Set(firstPerOutlet.map(\.id))

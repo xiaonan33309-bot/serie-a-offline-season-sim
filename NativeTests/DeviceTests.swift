@@ -998,9 +998,19 @@ extension DeviceTests {
         XCTAssertEqual(pregame.nextFixture?.id, parma.id)
         XCTAssertEqual(pregame.gate(parma), "open")
         preferences.removeObject(forKey: "league-news-v1-" + Language.zh.rawValue)
-        let online = LeagueNewsStore(defaults: preferences, load: { _ in articles })
+        // Two direct publisher records from the December 2 Dongqiudi Serie A feed.
+        let direct = try [
+            ("维埃里：国米欧冠更专注，皮奥两三年内能每季25球", "2026-12-02T13:15:34Z", "6722482"),
+            ("德布劳内进行个性化训练，有希望出战莱切", "2026-12-02T12:38:44Z", "6722380")
+        ].map { title, timestamp, id in
+            LeagueHeadline(title: title, publisher: "懂球帝",
+                           published: try XCTUnwrap(ISO8601DateFormatter().date(from: timestamp)),
+                           link: try XCTUnwrap(URL(string: "https://n.dongqiudi.com/webapp/news.html?articleId=\(id)&from=tab_4")))
+        }
+        let online = LeagueNewsStore(defaults: preferences, load: { _ in direct + articles })
         let savedHeadlines = try await online.headlines(for: .zh)
-        XCTAssertEqual(savedHeadlines.map(\.link), articles.map(\.link))
+        XCTAssertEqual(savedHeadlines.count, 5)
+        XCTAssertEqual(savedHeadlines.prefix(3).map(\.publisher), ["懂球帝", "新华网", "央视网体育"])
         try await captureStoreScreen("Home-Open-News-375", view: RootView(), store: pregame, display: pregame.display,
                                      viewport: phone, embedsNavigation: false, news: online, preferences: preferences)
         try await captureStoreScreen("Season-News-375", view: RootView(initialTab: .season, initialSeasonSection: .news),

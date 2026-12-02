@@ -977,6 +977,36 @@ extension DeviceTests {
         XCTAssertEqual(requests, 3)
     }
 
+    func testMatchdayFactsCountRecentCompletedGamesFromEachClubsSide() throws {
+        let kickoff = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-15T12:00:00Z")).timeIntervalSince1970
+        func fixture(_ id: String, _ home: String, _ away: String, days: Double, score: [Int]?,
+                     status: String = "final") -> Fixture {
+            let instant = kickoff + days * 86_400
+            return Fixture(id: id, home: home, away: away,
+                           day: String(Date(timeIntervalSince1970: instant).ISO8601Format().prefix(10)),
+                           round: 14, status: status, kickoff: instant, score: score)
+        }
+        let target = fixture("target", "MIL", "PAR", days: 0, score: nil, status: "scheduled")
+        let records = [
+            fixture("excluded-old", "MIL", "ROM", days: -9, score: [9, 0]),
+            fixture("1", "MIL", "TOR", days: -5, score: [1, 0]),
+            fixture("2", "PAR", "MIL", days: -4, score: [1, 2]),
+            fixture("3", "BOL", "MIL", days: -3, score: [1, 3]),
+            fixture("4", "MIL", "INT", days: -2, score: [0, 1]),
+            fixture("5", "LEC", "PAR", days: -1, score: [3, 0]),
+            fixture("6", "MIL", "UDI", days: -0.05, score: [2, 2]),
+            fixture("later-today", "MIL", "GEN", days: 0.05, score: [8, 8]),
+            fixture("unfinished", "MIL", "PAR", days: -0.02, score: [7, 7], status: "live"),
+            target
+        ]
+        let facts = MatchdayFact.comparison(for: target, fixtures: records, standings: [])
+        let scored = try XCTUnwrap(facts.first { $0.id == .goalsFor })
+        let conceded = try XCTUnwrap(facts.first { $0.id == .goalsAgainst })
+        XCTAssertEqual([scored.home, scored.away, conceded.home, conceded.away], [8, 1, 5, 5])
+        XCTAssertEqual([scored.homeGames, scored.awayGames], [5, 2])
+        XCTAssertTrue(MatchdayFact.comparison(for: target, fixtures: [], standings: []).isEmpty)
+    }
+
     @MainActor func testMatchdayRehearsalUsesLineupSlotsAndHonoursMotionSettings() {
         let shirts: [Int?] = [16, 2, nil, 23, 19, 8, 14, 10, 24, 9, 11]
         let lineup = MatchdayPitchLayout(shape: "4-3-3", numbers: shirts)
@@ -1023,6 +1053,38 @@ extension DeviceTests {
             XCTAssertLessThan(distance(arrived.ball, next.ball), 0.01)
             for (previous, following) in zip(before.positions, after.positions) {
                 XCTAssertLessThan(distance(previous, following), 0.01)
+            }
+        }
+    }
+
+    @MainActor func testEveryEditableFormationHasItsOwnRehearsalAndSkipsEmptySlots() throws {
+        XCTAssertEqual(Set(shapes), Set(MatchdayRehearsalPattern.allCases.map(\.rawValue)))
+        let shirts = (1...11).map(Optional.some)
+        var routes = Set<[Int]>()
+        for shape in shapes {
+            let layout = MatchdayPitchLayout(shape: shape, numbers: shirts)
+            XCTAssertEqual(layout.pattern.rawValue, shape)
+            XCTAssertTrue(routes.insert(layout.route).inserted, "Duplicate rehearsal for \(shape)")
+            XCTAssertGreaterThan(layout.route.count, 2)
+
+            let duration = MatchdayPitchLayout.passDuration
+            let first = try XCTUnwrap(layout.step(at: 0.1 * duration))
+            let flight = try XCTUnwrap(layout.step(at: 0.55 * duration))
+            let caught = try XCTUnwrap(layout.step(at: 0.9 * duration))
+            XCTAssertEqual(first.moment, .support)
+            XCTAssertEqual(flight.moment, .passing)
+            XCTAssertEqual(caught.moment, .received)
+            XCTAssertEqual(first.toIndex, caught.toIndex)
+            XCTAssertEqual(layout.step(at: 1.1 * duration)?.fromIndex, caught.toIndex)
+
+            var incomplete = shirts
+            incomplete[first.toIndex] = nil
+            let adjusted = MatchdayPitchLayout(shape: shape, numbers: incomplete)
+            XCTAssertEqual(adjusted.route, layout.route.filter { $0 != first.toIndex })
+            for leg in adjusted.route.indices {
+                let pass = try XCTUnwrap(adjusted.step(at: (Double(leg) + 0.5) * duration))
+                XCTAssertNotNil(incomplete[pass.fromIndex])
+                XCTAssertNotNil(incomplete[pass.toIndex])
             }
         }
     }
@@ -1110,9 +1172,15 @@ extension DeviceTests {
         XCTAssertEqual(Set(savedHeadlines.map(\.link)).count, savedHeadlines.count)
         XCTAssertEqual(Set(savedHeadlines.map(\.publisher)), ["懂球帝", "新华网", "央视网体育", "联合早报"])
         XCTAssertEqual(savedHeadlines.prefix(3).map(\.publisher), ["懂球帝", "新华网", "央视网体育"])
+        let completedBeforeRehearsal = pregame.saved.map(\.id)
+        let draftsBeforeRehearsal = pregame.returnableMatches.map(\.id)
+        XCTAssertNil(pregame.live)
         try await captureStoreScreen("Home-Open-News-375", view: RootView(), store: pregame, display: pregame.display,
                                      viewport: phone, embedsNavigation: false, news: online, preferences: preferences,
                                      captureMatchdayMotion: true)
+        XCTAssertEqual(pregame.saved.map(\.id), completedBeforeRehearsal)
+        XCTAssertEqual(pregame.returnableMatches.map(\.id), draftsBeforeRehearsal)
+        XCTAssertNil(pregame.live)
         try await captureStoreScreen("Season-News-375", view: RootView(initialTab: .season, initialSeasonSection: .news),
                                      store: pregame, display: pregame.display, viewport: phone, embedsNavigation: false,
                                      news: online, preferences: preferences)
@@ -1419,7 +1487,8 @@ extension DeviceTests {
         XCTAssertTrue(window.isKeyWindow)
         XCTAssertEqual(window.windowScene?.activationState, .foregroundActive)
         print("Home recording: key=\(window.isKeyWindow) active=\(window.windowScene?.activationState == .foregroundActive) reduceMotion=\(UIAccessibility.isReduceMotionEnabled) voiceOver=\(UIAccessibility.isVoiceOverRunning)")
-        let columns = 4, rows = 6
+        // At the production four-second cadence this includes two complete passes.
+        let columns = 5, rows = 8
         let size = view.bounds.size
         let viewport = view.convert(view.bounds, to: window)
         let windowInViewport = window.bounds.offsetBy(dx: -viewport.minX, dy: -viewport.minY)

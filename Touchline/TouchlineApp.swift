@@ -50,7 +50,7 @@ struct RootView: View {
             else {
                 TabView(selection:$tab) {
                     NavigationStack{
-                        Matchday(launchUpdateAnswered:$launchUpdateAnswered)
+                        Matchday(launchUpdateAnswered:$launchUpdateAnswered,isTabSelected:tab == .matchday)
                             .toolbar { ToolbarItem(placement:.topBarTrailing){settingsLink} }
                     }.tabItem{Label(l.tr("比赛日","Matchday","マッチデー"),systemImage:"sportscourt")}.tag(LeagueTab.matchday)
                     NavigationStack{MyClubView()}.tabItem{Label(l.tr("我的球队","My Club","クラブ"),systemImage:"person.3")}.tag(LeagueTab.club)
@@ -354,8 +354,10 @@ struct Matchday:View {
         let lastSync:Date?
         let active:Bool
     }
-    init(launchUpdateAnswered:Binding<Bool> = .constant(true)){
+    private let isTabSelected:Bool
+    init(launchUpdateAnswered:Binding<Bool> = .constant(true), isTabSelected:Bool = true){
         _launchUpdateAnswered=launchUpdateAnswered
+        self.isTabSelected=isTabSelected
     }
     var body:some View{
         ScrollView {
@@ -501,6 +503,7 @@ struct Matchday:View {
             }.font(.footnote.weight(.medium)).foregroundStyle(.white)
                 .padding(.horizontal,14).padding(.bottom,2)
             if action == .lineup || action == .start {
+                MatchdayMatchFacts(fixture:f,isVisible:isTabSelected).padding(.horizontal,14)
                 Rectangle().fill(.white.opacity(0.14)).frame(height:1)
                 MatchdayLineupBoard(club:team,fixture:f.id,editable:action == .start)
             }
@@ -559,59 +562,42 @@ private struct MatchdayCountdown: View {
 
 private struct MatchdayLineupBoard: View {
     @EnvironmentObject private var league: LeagueStore
-    @Environment(\.dynamicTypeSize) private var typeSize
     let club: Club
     let fixture: String?
     let editable: Bool
     @State private var shape = ""
     @State private var numbers: [Int?] = []
+    @State private var names: [String?] = []
 
     private struct LineupKey: Equatable {
         let club: String
+        let language: Language
         let rosterHash: String?
         let lastSync: Date?
         let draftRevision: Int
     }
 
     var body: some View {
-        Group {
-            if editable {
-                NavigationLink { LineupView(club:club,fixtureID:fixture) } label: { board }.buttonStyle(.plain)
-            } else { board }
-        }
-        .task(id: LineupKey(club:club.id,rosterHash:league.book?.rosterHash,lastSync:league.lastSync,
-                            draftRevision:league.draftRevision)) {
-            let draft = league.draft(club.id)
-            let ids = league.lineup(club.id,draft)
-            let squad = (league.book?.players ?? []).filter { $0.club == club.id }
-            let shirts = Dictionary(squad.compactMap { player in player.number.map { (player.id,$0) } },
-                                    uniquingKeysWith: { first, _ in first })
-            shape = draft.shape
-            numbers = ids.map { $0.flatMap { shirts[$0] } }
-        }
-    }
-
-    private var board: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8))
-                                                 : AnyLayout(HStackLayout(spacing:12))
-        return layout {
-            VStack(alignment:.leading,spacing:3) {
-                Text(league.tr("阵型演练","Formation rehearsal","フォーメーション練習"))
-                    .font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
-                Text(verbatim:shape).font(.system(.title2,design:.rounded,weight:.heavy)).foregroundStyle(.white)
+        MatchdayRehearsalStage(shape:shape, numbers:numbers, names:names, kit:club.homeKit, editable:editable)
+            .overlay {
                 if editable {
-                    HStack(spacing:2) {
-                        Text(league.tr("调整首发","Edit XI","先発を変更"))
-                        Image(systemName:"chevron.forward").font(.caption2.bold())
-                    }.font(.caption.bold()).foregroundStyle(Ink.leaf).padding(.top,3)
+                    NavigationLink { LineupView(club:club,fixtureID:fixture) } label: {
+                        Color.clear.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel(league.tr("调整首发", "Edit starting XI", "先発を変更"))
                 }
             }
-            .fixedSize(horizontal:false,vertical:true)
-            .frame(maxWidth:typeSize.isAccessibilitySize ? .infinity : 100,alignment:.leading)
-            MatchdayPitchPreview(shape:shape,numbers:numbers,kit:club.homeKit)
-                .frame(maxWidth:.infinity).frame(height:typeSize.isAccessibilitySize ? 136 : 108)
-                .clipShape(RoundedRectangle(cornerRadius:7))
-        }.padding(.vertical,8).padding(.horizontal,12).contentShape(Rectangle())
+            .task(id: LineupKey(club:club.id, language:league.language.resolved, rosterHash:league.book?.rosterHash,
+                                lastSync:league.lastSync, draftRevision:league.draftRevision)) {
+                let draft = league.draft(club.id)
+                let ids = league.lineup(club.id,draft)
+                let squad = (league.book?.players ?? []).filter { $0.club == club.id }
+                let byID = Dictionary(squad.map { ($0.id,$0) }, uniquingKeysWith: { first, _ in first })
+                let starters = ids.map { $0.flatMap { byID[$0] } }
+                shape = draft.shape
+                numbers = starters.map { $0?.number }
+                names = starters.map { $0?.name(league.language) }
+            }
     }
 }
 

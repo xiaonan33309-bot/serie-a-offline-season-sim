@@ -33,7 +33,6 @@ struct RootView: View {
     @Environment(\.scenePhase) var phase
     @State private var selectedGame: String?
     @State private var launchUpdateAnswered=false
-    @AppStorage(LaunchDataPrompt.preference) private var askOnLaunch=true
     var body: some View {
         Group {
             if l.book == nil {
@@ -43,20 +42,11 @@ struct RootView: View {
                 TabView(selection:$tab) {
                     NavigationStack{
                         Matchday(launchUpdateAnswered:$launchUpdateAnswered)
-                            .toolbar {
-                                if launchUpdateAnswered || !askOnLaunch || l.hasReturningClubMatch {
-                                    ToolbarItem(placement:.topBarTrailing) {
-                                        DataChoiceButton(action:.refresh) {
-                                            Label(l.tr("更新数据","Update data","データ更新"),systemImage:"arrow.triangle.2.circlepath")
-                                        }.disabled(l.syncing)
-                                    }
-                                }
-                            }
+                            .toolbar { ToolbarItem(placement:.topBarTrailing){settingsLink} }
                     }.tabItem{Label(l.tr("比赛日","Matchday","マッチデー"),systemImage:"sportscourt")}.tag(0)
-                    NavigationStack{ScheduleView()}.tabItem{Label(l.tr("赛程","Fixtures","日程"),systemImage:"calendar")}.tag(1)
-                    NavigationStack{TablesView()}.tabItem{Label(l.tr("榜单","Tables","順位表"),systemImage:"list.number")}.tag(2)
-                    NavigationStack{PlayerDirectory()}.tabItem{Label(l.tr("球员","Players","選手"),systemImage:"person.3")}.tag(3)
-                    NavigationStack{SettingsView()}.tabItem{Label(l.tr("设置","Settings","設定"),systemImage:"gearshape")}.tag(4)
+                    NavigationStack{MyClubView()}.tabItem{Label(l.tr("我的球队","My Club","クラブ"),systemImage:"person.3")}.tag(1)
+                    NavigationStack{SeasonView()}.tabItem{Label(l.tr("赛季","Season","シーズン"),systemImage:"calendar")}.tag(2)
+                    NavigationStack{ReplayLibrary()}.tabItem{Label(l.tr("回放","Replays","リプレイ"),systemImage:"play.rectangle")}.tag(3)
                 }
             }
         }
@@ -77,6 +67,11 @@ struct RootView: View {
                 if l.live != nil || n%15==0 {l.catchUp()}
                 n+=1;do{try await Task.sleep(for:.seconds(1))}catch{break}
             }
+        }
+    }
+    private var settingsLink:some View {
+        NavigationLink { SettingsView() } label:{
+            Label(l.tr("设置","Settings","設定"),systemImage:"gearshape")
         }
     }
 }
@@ -362,17 +357,14 @@ struct Matchday:View {
     var body:some View{
         ScrollView{VStack(alignment:.leading,spacing:19){
             if let team=l.club(l.clubID){
-                NavigationLink { RosterView(club:team) } label: {
-                    HStack(spacing:12){
+                HStack(spacing:12){
                         Crest(club:team,size:48)
                         VStack(alignment:.leading){
                             Text("SERIE A  ·  2026/27").font(.caption.monospaced().bold()).foregroundStyle(Ink.quiet)
                             Text(team.name(l.language)).font(.title2.bold())
                         }
                         Spacer()
-                        Image(systemName:"person.3.fill").foregroundStyle(Ink.green)
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityHint(l.tr("查看球队名单","Opens your squad","選手一覧を開きます"))
+                }.accessibilityElement(children:.combine)
                 let fixtures=(l.book?.fixtures ?? []).filter{$0.home==team.id || $0.away==team.id}
                 TimelineView(.explicit(fixtureActionDates(fixtures,now:l.now))){_ in
                     let active=l.returnableMatches.compactMap{l.fixture($0.id)}.filter{$0.home==team.id || $0.away==team.id}
@@ -413,7 +405,6 @@ struct Matchday:View {
                     }.background(.white, in: RoundedRectangle(cornerRadius: 15))
                 }
             }
-            MatchdayNewsView()
         }.padding(20)}.background(Ink.paper).navigationTitle(l.tr("比赛日","Matchday","マッチデー")).navigationBarTitleDisplayMode(.inline)
     }
 
@@ -574,20 +565,54 @@ private struct FixtureMatchup: View {
         }
     }
 }
+private enum SeasonSection:Int {case fixtures, tables, news}
+
+private struct SeasonView:View {
+    @EnvironmentObject private var l:LeagueStore
+    @State private var section=SeasonSection.fixtures
+    @AppStorage("showMatchdayNews") private var newsEnabled=true
+    @ViewBuilder private var sectionContent:some View {
+        switch section {
+        case .fixtures: ScheduleView()
+        case .tables: TablesView()
+        case .news:
+            if newsEnabled {
+                ScrollView{MatchdayNewsView().padding()}.background(Ink.paper)
+            } else {
+                ContentUnavailableView {
+                    Label(l.tr("意甲新闻已关闭","League news is off","ニュースはオフです"),systemImage:"newspaper")
+                } actions:{
+                    Button(l.tr("开启新闻","Enable news","ニュースをオンにする")){newsEnabled=true}
+                }
+            }
+        }
+    }
+    var body:some View{
+        VStack(spacing:0){
+            Picker(l.tr("赛季内容","Season section","シーズンの項目"),selection:$section){
+                Text(l.tr("赛程","Fixtures","日程")).tag(SeasonSection.fixtures)
+                Text(l.tr("榜单","Tables","順位表")).tag(SeasonSection.tables)
+                Text(l.tr("新闻","News","ニュース")).tag(SeasonSection.news)
+            }.pickerStyle(.segmented).padding(.horizontal).padding(.vertical,8)
+            sectionContent.frame(maxWidth:.infinity,maxHeight:.infinity)
+        }.navigationTitle(l.tr("赛季","Season","シーズン")).navigationBarTitleDisplayMode(.inline)
+    }
+}
 struct ScheduleView:View{
     @EnvironmentObject var l:LeagueStore
-    @State private var round=1
-    @State private var teamOnly=false
+    @SceneStorage("schedule.round.2026-27") private var selectedRound=0
+    @SceneStorage("schedule.myClubOnly") private var teamOnly=false
+    private var round:Int {selectedRound==0 ? (l.nextFixture?.round ?? 1):selectedRound}
     var body:some View{
         List{
             Section{
-                Picker(l.tr("轮次","Matchday","節"),selection:$round){ForEach(1...38,id:\.self){Text(l.tr("第 \($0) 轮","Matchday \($0)","第\($0)節")).tag($0)}}
+                Picker(l.tr("轮次","Matchday","節"),selection:Binding(get:{round},set:{selectedRound=$0})){ForEach(1...38,id:\.self){Text(l.tr("第 \($0) 轮","Matchday \($0)","第\($0)節")).tag($0)}}
                 Toggle(l.tr("只看我的球队","My club only","担当クラブのみ"),isOn:$teamOnly)
             }
             ForEach((l.book?.fixtures ?? []).filter{$0.round==round && (!teamOnly||[$0.home,$0.away].contains(l.clubID))}){f in
                 NavigationLink{FixtureView(id:f.id)}label:{VStack(alignment:.leading){FixtureRow(f:f);if f.status != "final",let game=l.saved.first(where:{$0.id==f.id}){Text(l.tr("模拟","Sim","シミュレーション")+"  \(game.score[0]) – \(game.score[1])").font(.caption).foregroundStyle(Ink.green)}}}
             }
-        }.navigationTitle(l.tr("意甲赛程","Fixtures","日程")).onAppear{round=l.nextFixture?.round ?? round}
+        }
     }
 }
 struct FixtureView:View{
@@ -630,30 +655,80 @@ struct FixtureView:View{
         }.navigationTitle(l.tr("比赛详情","Fixture","試合詳細"))
     }
 }
-struct PlayerDirectory: View {
-    @EnvironmentObject var l: LeagueStore
-    @State private var selectedClub: String?
+struct MyClubView:View {
+    @EnvironmentObject private var league:LeagueStore
+    @State private var search=""
 
-    var body: some View {
-        if let club = l.club(selectedClub ?? l.clubID) {
-            RosterView(club: club)
-                .id(club.id)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Picker(l.tr("球队","Club","クラブ"), selection: Binding(
-                                get: { club.id }, set: { selectedClub = $0 }
-                            )) {
-                                ForEach((l.book?.clubs ?? []).sorted { $0.name(l.language) < $1.name(l.language) }) { item in
-                                    Text(item.name(l.language)).tag(item.id)
+    var body:some View {
+        List {
+            if let club=league.club(league.clubID) {
+                if search.isEmpty {
+                    Section {
+                        NavigationLink { ClubPicker() } label: {
+                            HStack(spacing:12) {
+                                Crest(club:club,size:44)
+                                VStack(alignment:.leading,spacing:3) {
+                                    Text(club.name(league.language)).font(.headline)
+                                    Text(league.tr("更换执教球队","Change managed club","担当クラブを変更"))
+                                        .font(.subheadline).foregroundStyle(.secondary)
                                 }
-                            }
+                            }.padding(.vertical,3)
+                        }
+                        NavigationLink {
+                            LineupView(club:club,fixtureID:lineupFixtureID(for:club))
                         } label: {
-                            Label(l.tr("切换球队","Switch club","クラブ変更"), systemImage: "arrow.triangle.2.circlepath")
+                            Label(league.tr("阵型与首发","Formation & starting XI","フォーメーション・先発"),systemImage:"rectangle.3.group")
+                        }
+                        NavigationLink { LeagueSquadsView() } label: {
+                            Label(league.tr("浏览其他球队的球员","Browse other clubs’ squads","他クラブの選手を見る"),
+                                  systemImage:"person.2")
                         }
                     }
                 }
+                Section {
+                    ClubRosterRows(club:club,search:search)
+                } header: {
+                    Text(league.tr("本队球员与伤停","Squad & availability","所属選手・出場可否"))
+                }
+            }
         }
+        .navigationTitle(league.tr("我的球队","My club","マイクラブ"))
+        .searchable(text:$search,prompt:league.tr("搜索本队球员","Find a squad player","所属選手を検索"))
+        .onChange(of:league.clubID){_,_ in search=""}
+    }
+
+    private func lineupFixtureID(for club:Club)->String? {
+        let now=league.now
+        let today=String(Date(timeIntervalSince1970:now).ISO8601Format().prefix(10))
+        let upcoming=(league.book?.fixtures ?? []).filter { f in
+            (f.home==club.id || f.away==club.id) && (f.kickoff.map{$0>now} ?? (f.day>=today))
+                && (f.status=="scheduled" || f.status=="unconfirmed")
+        }.sorted { ($0.round,$0.kickoff ?? .greatestFiniteMagnitude) < ($1.round,$1.kickoff ?? .greatestFiniteMagnitude) }
+        return upcoming.first { f in
+            let action=fixtureAction(f,in:league)
+            return action == .lineup || action == .start
+        }?.id
+    }
+}
+
+private struct LeagueSquadsView:View {
+    @EnvironmentObject private var league:LeagueStore
+    @State private var search=""
+    var body:some View {
+        let clubs=(league.book?.clubs ?? []).filter { club in
+            club.id != league.clubID && (club.matchesName(search) || club.id.localizedCaseInsensitiveContains(search))
+        }.sorted { $0.name(league.language) < $1.name(league.language) }
+        List(clubs) { club in
+            NavigationLink { RosterView(club:club) } label: {
+                HStack(spacing:12) {
+                    Crest(club:club,size:32)
+                    Text(club.name(league.language))
+                }
+            }
+        }
+        .navigationTitle(league.tr("其他球队","Other clubs","他のクラブ"))
+        .searchable(text:$search,prompt:league.tr("搜索球队","Find a club","クラブを検索"))
+        .overlay { if clubs.isEmpty { ContentUnavailableView.search(text:search) } }
     }
 }
 
@@ -666,7 +741,23 @@ struct RosterView:View{
     let club:Club
     @State private var search=""
     var body:some View{
-        List((l.book?.players ?? []).filter{p in p.club==club.id && (p.matchesName(search) || p.original?.localizedCaseInsensitiveContains(search)==true)}.sorted{($0.number ?? 999)<($1.number ?? 999)}){p in
+        List { ClubRosterRows(club:club,search:search) }
+            .navigationTitle(club.name(l.language)).searchable(text:$search,prompt:l.tr("搜索球员","Find a player","選手を検索"))
+    }
+}
+private struct ClubRosterRows:View {
+    @EnvironmentObject private var l:LeagueStore
+    let club:Club
+    let search:String
+    var body:some View {
+        let players=(l.book?.players ?? []).filter{p in
+            p.club==club.id && (p.matchesName(search) || p.original?.localizedCaseInsensitiveContains(search)==true)
+        }.sorted{($0.number ?? 999,$0.id)<($1.number ?? 999,$1.id)}
+        if players.isEmpty {
+            if search.isEmpty {Text(l.tr("本机尚无这支球队的名单。","This squad is not available on this device yet.","このクラブの名簿はまだ端末にありません。")).foregroundStyle(.secondary)}
+            else {ContentUnavailableView.search(text:search)}
+        }
+        ForEach(players){p in
             NavigationLink{PlayerView(p:p)}label:{
                 HStack{
                     Text(p.number.map(String.init) ?? "—").font(.headline.monospacedDigit()).frame(width:32)
@@ -677,7 +768,7 @@ struct RosterView:View{
                     }
                 }
             }
-        }.navigationTitle(club.name(l.language)).searchable(text:$search,prompt:l.tr("搜索球员","Find a player","選手を検索"))
+        }
     }
 }
 struct LineupView:View{

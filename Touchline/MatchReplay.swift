@@ -187,7 +187,7 @@ struct ReplayLink: View {
     }
 }
 
-private struct SavedMatchReplay: View {
+struct SavedMatchReplay: View {
     @EnvironmentObject private var league: LeagueStore
     let id: String
     @State private var timeline: ReplayTimeline?

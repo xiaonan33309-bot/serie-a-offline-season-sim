@@ -2,13 +2,13 @@ import SwiftUI
 
 struct TablesView:View {
     @EnvironmentObject var l:LeagueStore
-    @State private var sim=false
-    @State private var mode=0
+    @SceneStorage("season.table.simulated") private var sim=false
+    @SceneStorage("season.table.category") private var mode=0
     @State private var expanded:String?
     var body:some View{
         List{
             Section{
-                Picker("",selection:$sim){Text(l.tr("真实","Real","実際")).tag(false);Text(l.tr("模拟","Simulated","シミュレーション")).tag(true)}.pickerStyle(.segmented)
+                Picker(l.tr("榜单来源","Table results","順位の対象"),selection:$sim){Text(l.tr("真实","Real","実際")).tag(false);Text(l.tr("模拟","Simulated","シミュレーション")).tag(true)}.pickerStyle(.segmented)
                 Picker(l.tr("项目","Category","項目"),selection:$mode){Text(l.tr("积分榜","League table","順位表")).tag(0);Text(l.tr("射手榜","Goals","得点")).tag(1);Text(l.tr("助攻榜","Assists","アシスト")).tag(2)}
             }
             if mode==0{
@@ -30,19 +30,115 @@ struct TablesView:View {
                     Text(sim ? l.tr("已完成模拟的场次使用模拟比分，其余已完场比赛使用真实比分。","Completed simulations replace the real score for those fixtures. Other finished matches use their real scores.","シミュレーションが完了した試合はそのスコアを、ほかの終了済み試合は実際のスコアを使用します。") : l.usesOfficialTable ? l.tr("数据供应方公布的联赛排名。","League standings supplied by the data provider.","データ提供元のリーグ順位です。"):l.tr("按已收录的实际赛果计算，可能晚于官方榜。","Calculated from recorded results. Official standings may be newer.","収録済みの試合結果から集計。公式順位と異なる場合があります。"))
                 }
             }else{Leaders(sim:sim,stat:mode==1 ? "goals":"assists")}
-            if sim{
-                Section(l.tr("模拟比赛记录","Match archive","試合履歴")){
-                    if l.saved.isEmpty{Text(l.tr("还没有模拟记录","No simulations yet","試合記録はまだありません")).foregroundStyle(.secondary)}
-                    ForEach(l.saved){game in if let f=l.fixture(game.id){
-                        NavigationLink{ReportView(sim:true,id:f.id)}label:{archive(f,game)}
-                    }}
-                }
-            }
-        }.navigationTitle(l.tr("联赛榜单","League tables","リーグ順位"))
+        }
     }
     private func value(_ n:Int?)->String{n.map(String.init) ?? "—"}
-    private func archive(_ f:Fixture,_ m:SavedMatch)->some View{
-        HStack{Text("\(f.home) · \(f.away)");Spacer();Text("\(m.score[0]) – \(m.score[1])").monospacedDigit()}
+}
+
+struct ReplayLibrary: View {
+    @EnvironmentObject private var league: LeagueStore
+    @State private var chosenSource: Source?
+    @State private var clubOnly = false
+    private enum Source: Hashable { case simulated, real }
+    private var source: Source { chosenSource ?? (league.saved.isEmpty ? .real : .simulated) }
+
+    var body: some View {
+        List {
+            Section {
+                Picker(league.tr("回放类型","Replay type","リプレイの種類"),
+                       selection: Binding(get: { source }, set: { chosenSource = $0 })) {
+                    Text(league.tr("我的模拟","My simulations","自分の試合")).tag(Source.simulated)
+                    Text(league.tr("真实比赛","Real matches","実際の試合")).tag(Source.real)
+                }.pickerStyle(.segmented)
+                if !league.clubID.isEmpty {
+                    Toggle(league.tr("只看我的球队","My club only","担当クラブのみ"), isOn: $clubOnly)
+                }
+            }
+            switch source {
+            case .simulated: simulations
+            case .real: realMatches
+            }
+        }
+        .navigationTitle(league.tr("比赛回放","Replays","リプレイ"))
+    }
+
+    private func matchesClub(_ fixture: Fixture?) -> Bool {
+        !clubOnly || fixture?.home == league.clubID || fixture?.away == league.clubID
+    }
+
+    @ViewBuilder private var simulations: some View {
+        let fixtures = Dictionary((league.book?.fixtures ?? []).map { ($0.id,$0) }, uniquingKeysWith: { first, _ in first })
+        let saved = league.saved.filter { matchesClub(fixtures[$0.id]) }
+        if saved.isEmpty {
+            empty
+        } else {
+            ForEach(saved) { game in
+                NavigationLink { SavedMatchReplay(id: game.id) } label: {
+                    if let fixture = fixtures[game.id] {
+                        FixtureRow(f: simulatedFixture(fixture, score: game.score))
+                    } else {
+                        HStack {
+                            Text(game.id); Spacer()
+                            if game.score.count == 2 { Text("\(game.score[0]) – \(game.score[1])").monospacedDigit() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func simulatedFixture(_ actual: Fixture, score: [Int]) -> Fixture {
+        var fixture = actual
+        fixture.score = score
+        return fixture
+    }
+
+    @ViewBuilder private var realMatches: some View {
+        let fixtures = (league.book?.fixtures ?? []).filter { matchesClub($0) && league.hasRealReplay($0) }
+        let groups = Dictionary(grouping: fixtures, by: \.round)
+        if groups.isEmpty {
+            empty
+        } else {
+            ForEach(groups.keys.sorted(by: >), id: \.self) { round in
+                Section(league.tr("第 \(round) 轮","Matchday \(round)","第\(round)節")) {
+                    let games = (groups[round] ?? []).sorted {
+                        ($0.day, $0.kickoff ?? 0, $0.id) > ($1.day, $1.kickoff ?? 0, $1.id)
+                    }
+                    ForEach(games) { fixture in
+                        NavigationLink { RealMatchReplay(id: fixture.id) } label: { FixtureRow(f: fixture) }
+                    }
+                }
+            }
+        }
+    }
+
+    private var empty: some View {
+        ContentUnavailableView {
+            Label(league.tr("暂无回放","No replays yet","リプレイはまだありません"), systemImage: "play.rectangle")
+        } description: {
+            Text(source == .simulated
+                 ? league.tr("完成一场模拟后，可以在这里重看。","Finish a simulation to watch it here.","シミュレーションを最後までプレイすると、ここで見返せます。")
+                 : league.tr("已收录进球或红黄牌时间的完赛场次会显示在这里。","Completed matches appear here when a report includes timed goals or cards.","得点やカードの時刻が記録された終了済みの試合がここに表示されます。"))
+        } actions: {
+            if clubOnly {
+                Button(league.tr("查看所有球队","Show all clubs","全クラブを表示")) { clubOnly = false }
+            } else if source == .simulated {
+                Button(league.tr("查看真实比赛","Browse real matches","実際の試合を見る")) { chosenSource = .real }
+            }
+        }
+    }
+}
+
+private struct RealMatchReplay: View {
+    @EnvironmentObject private var league: LeagueStore
+    let id: String
+    var body: some View {
+        if let fixture = league.fixture(id), let timeline = league.realReplayTimeline(fixture) {
+            MatchReplayPlayer(timeline: timeline)
+        } else {
+            ContentUnavailableView(league.tr("赛事记录不可用","Match events unavailable","試合記録を利用できません"),
+                                   systemImage: "archivebox")
+        }
     }
 }
 struct Leaders:View{
@@ -153,9 +249,9 @@ private struct RealReportSummary:View {
             Text(l.tr("第 \(fixture.round) 轮","Matchday \(fixture.round)","第\(fixture.round)節") + " · " +
                  (fixture.kickoff.map(l.language.kickoffLabel) ?? fixture.day))
         }
-        if let timeline = l.realReplayTimeline(fixture) {
+        if l.hasRealReplay(fixture) {
             NavigationLink {
-                MatchReplayPlayer(timeline: timeline)
+                RealMatchReplay(id:fixture.id)
             } label: {
                 Label(l.tr("真实赛事回放","Real match event replay","実際の試合イベント再生"), systemImage: "play.circle")
             }
@@ -256,6 +352,14 @@ private enum RecordedMatchAction:String {
         case .yellow, .red, .secondYellow: return false
         }
     }
+    static func timed(_ kind:String, goal:Bool, club:String, minute:Int, added:Int,
+                      in fixture:Fixture)->Self? {
+        guard let action=Self(rawValue:kind), action.scoresGoal==goal,
+              club==fixture.home || club==fixture.away,
+              (1...90).contains(minute), (0...99).contains(added),
+              added==0 || minute==45 || minute==90 else{return nil}
+        return action
+    }
     func title(_ language:Language)->String {
         switch self {
         case .goal: return language.text("进球","Goal","ゴール")
@@ -269,22 +373,29 @@ private enum RecordedMatchAction:String {
 }
 
 extension LeagueStore {
+    func hasRealReplay(_ fixture:Fixture)->Bool {
+        guard fixture.status=="final",fixture.score?.count==2 else{return false}
+        if publicReport(fixture)?.events.contains(where:{e in
+            RecordedMatchAction.timed(e.kind,goal:true,club:e.club,minute:e.minute,added:e.added ?? 0,in:fixture) != nil
+        }) == true {return true}
+        return publicBookings(fixture)?.events.contains(where:{e in
+            RecordedMatchAction.timed(e.type,goal:false,club:e.club,minute:e.minute,added:e.added,in:fixture) != nil
+        }) == true
+    }
     func realReplayTimeline(_ fixture: Fixture) -> ReplayTimeline? {
         guard fixture.status == "final", let score = fixture.score, score.count == 2 else { return nil }
         typealias Incident = (minute: Int, added: Int, club: String, action: RecordedMatchAction, playerID: String?, name: String)
         let goals: [Incident] = (publicReport(fixture)?.events ?? []).compactMap { goal in
-            guard let action = RecordedMatchAction(rawValue: goal.kind), action.scoresGoal else { return nil }
+            guard let action = RecordedMatchAction.timed(goal.kind,goal:true,club:goal.club,
+                                                        minute:goal.minute,added:goal.added ?? 0,in:fixture) else { return nil }
             return (goal.minute, goal.added ?? 0, goal.club, action, goal.playerID, goal.player)
         }
         let cards: [Incident] = (publicBookings(fixture)?.events ?? []).compactMap { card in
-            guard let action = RecordedMatchAction(rawValue: card.type), !action.scoresGoal else { return nil }
+            guard let action = RecordedMatchAction.timed(card.type,goal:false,club:card.club,
+                                                        minute:card.minute,added:card.added,in:fixture) else { return nil }
             return (card.minute, card.added, card.club, action, card.playerID, card.name)
         }
-        let incidents = (goals + cards).filter { event in
-            (event.club == fixture.home || event.club == fixture.away)
-                && (1...90).contains(event.minute) && (0...99).contains(event.added)
-                && (event.added == 0 || event.minute == 45 || event.minute == 90)
-        }
+        let incidents = goals + cards
         guard !incidents.isEmpty else { return nil }
 
         // The public reports carry a minute and any added time; seconds are playback positions.
@@ -427,7 +538,6 @@ struct SettingsView:View{
     var body:some View{
         Form{
             Section{
-                NavigationLink{ClubPicker()}label:{LabeledContent(l.tr("执教球队","Managed club","担当クラブ"),value:l.club(l.clubID)?.name(l.language) ?? "")}
                 Picker(l.tr("语言","Language","言語"),selection:Binding(get:{l.language},set:{l.language($0)})){
                     Text(l.tr("跟随系统","System","システム")).tag(Language.system)
                     Text(verbatim:"简体中文").tag(Language.zh)
@@ -450,7 +560,7 @@ struct SettingsView:View{
             }
             Section(l.tr("数据同步","Data sync","データ同期")){
                 Toggle(l.tr("打开 App 时询问是否更新赛季资料","Offer season data updates at launch","起動時にシーズンデータの更新を確認"),isOn:$askOnLaunch)
-                Toggle(l.tr("打开首页时更新新闻","Refresh news on opening Matchday","マッチデーを開くとニュースを更新"),isOn:$showNews)
+                Toggle(l.tr("查看赛季新闻时更新","Refresh news when viewing Season news","シーズンニュースを開いたときに更新"),isOn:$showNews)
                 Text(l.sourceLabel())
                 if let channel=l.lastUpdateChannel{
                     LabeledContent(l.tr("最近更新来源","Last update source","直近の更新元"),value:channel.title(l.language))

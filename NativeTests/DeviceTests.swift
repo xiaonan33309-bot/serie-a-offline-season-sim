@@ -31,6 +31,7 @@ final class DeviceTests:XCTestCase {
             PublicBookingEvent(club: fixture.home, name: "Source defender", type: "yellow", playerID: nil, minute: minute, added: added)
         }
         store.book?.publicBookings?[fixture.id] = PublicBookingReport(score: score, article: "", updated: "", revision: 1, events: cards)
+        XCTAssertTrue(store.hasRealReplay(fixture))
         let replay = try XCTUnwrap(store.realReplayTimeline(fixture))
         XCTAssertEqual(replay.entries.map(\.stamp), ["45+6′","45+6′","46′","90+4′"])
         XCTAssertEqual(replay.firstHalfEnd, 51 * 60)
@@ -40,11 +41,19 @@ final class DeviceTests:XCTestCase {
         XCTAssertTrue(replay.entries[0].text.contains("Source scorer"))
         XCTAssertTrue(replay.runningScoreKnown)
         store.book?.publicReports?[fixture.id] = nil
+        XCTAssertTrue(store.hasRealReplay(fixture))
         let cardsOnly = try XCTUnwrap(store.realReplayTimeline(fixture))
         XCTAssertFalse(cardsOnly.runningScoreKnown)
         XCTAssertEqual(cardsOnly.finalScore, score)
         store.book?.publicBookings?[fixture.id] = nil
+        XCTAssertFalse(store.hasRealReplay(fixture))
         XCTAssertNil(store.realReplayTimeline(fixture))
+        let invalidMinute = PublicGoal(club: fixture.home, player: "Source scorer", kind: "goal", playerID: nil, minute: 0, added: nil)
+        store.book?.publicReports?[fixture.id] = PublicMatchReport(score: score, events: [invalidMinute], revision: 1, article: "", officialURL: nil)
+        XCTAssertFalse(store.hasRealReplay(fixture))
+        XCTAssertNil(store.realReplayTimeline(fixture))
+        store.book?.publicReports?[fixture.id] = PublicMatchReport(score: [9,9], events: [goal], revision: 1, article: "", officialURL: nil)
+        XCTAssertFalse(store.hasRealReplay(fixture))
     }
 
     @MainActor func testPlayerHistoryMergesOpenEventsAndProviderAppearanceWithoutChangingSimulatedHistory() throws {
@@ -163,6 +172,18 @@ final class DeviceTests:XCTestCase {
         XCTAssertTrue(try db.saved().isEmpty)
         store.leaveGame()
         XCTAssertNotNil(try db.drafts().first?.pausedAt)
+        let checkpoint=try XCTUnwrap(db.state(fixture.id))
+        let previousClub=UserDefaults.standard.object(forKey:"club")
+        defer {
+            if let previousClub { UserDefaults.standard.set(previousClub,forKey:"club") }
+            else { UserDefaults.standard.removeObject(forKey:"club") }
+        }
+        let otherClub=try XCTUnwrap(season.clubs.first{$0.id != fixture.home && $0.id != fixture.away})
+        store.choose(otherClub.id)
+        XCTAssertFalse(store.canControl(first))
+        XCTAssertEqual(try db.state(fixture.id),checkpoint)
+        store.choose(fixture.home)
+        XCTAssertTrue(store.returnableMatches.contains{$0.id==fixture.id})
         await store.openGame(fixture.id, channel: .cached)
         let resumed = try XCTUnwrap(store.live, store.notice)
         XCTAssertGreaterThanOrEqual(resumed.start, first.start)
@@ -774,12 +795,10 @@ extension DeviceTests {
         let cards = try XCTUnwrap(store.publicBookings(fixture)?.events)
         XCTAssertEqual(cards.map(\.minute), [12, 58, 90])
         XCTAssertEqual(cards.last?.added, 1)
-        let previousNews = UserDefaults.standard.object(forKey: "showMatchdayNews")
-        UserDefaults.standard.set(false, forKey: "showMatchdayNews")
-        defer {
-            if let previousNews { UserDefaults.standard.set(previousNews, forKey: "showMatchdayNews") }
-            else { UserDefaults.standard.removeObject(forKey: "showMatchdayNews") }
-        }
+        try await captureStoreScreen("ClubHub-375", view: MyClubView(), store: store, display: store.display,
+                                     viewport: CGSize(width: 375, height: 812))
+        try await captureStoreScreen("ReplayLibrary-375", view: ReplayLibrary(), store: store, display: store.display,
+                                     viewport: CGSize(width: 375, height: 812))
         try await captureStoreScreen("Matchday-430", view: Matchday(), store: store, display: store.display,
                                      viewport: CGSize(width: 430, height: 932))
         try await captureStoreScreen("Matchday-375", view: Matchday().dynamicTypeSize(.xxxLarge), store: store, display: store.display,

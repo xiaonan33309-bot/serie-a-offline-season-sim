@@ -57,7 +57,8 @@ def main(source, destination, verification=None):
                      "Flow-03-Lineup", "Flow-04-Kickoff", "Flow-05-Match", "Flow-07-Substitution", "Flow-08-FullTime",
                      "SeasonSchedule-375", "FixtureReal-375", "FixtureSim-375", "Roster-375", "PlayerProfile-375",
                      "Settings-375", "SimReport-375", "RealReplay-375", "SeasonTable-JA-AX-375",
-                     "Home-News-375", "Home-Open-News-375", "Home-Sparse-NewsOff-375", "Season-News-375"):
+                     "Home-News-375", "Home-Open-News-375", "Home-Sparse-NewsOff-375", "Season-News-375",
+                     "Home-Motion-Frames"):
             copy_screen(source, exported, name, verification / f"{name}.png")
 
 

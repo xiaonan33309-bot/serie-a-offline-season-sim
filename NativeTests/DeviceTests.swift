@@ -977,6 +977,27 @@ extension DeviceTests {
         XCTAssertEqual(requests, 3)
     }
 
+    @MainActor func testMatchdayRehearsalUsesLineupSlotsAndHonoursMotionSettings() {
+        let shirts: [Int?] = [16, 2, nil, 23, 19, 8, 14, 10, 24, 9, 11]
+        let lineup = MatchdayPitchLayout(shape: "4-3-3", numbers: shirts)
+        XCTAssertEqual(lineup.slots.map(\.number), shirts)
+        XCTAssertEqual(lineup.slots.map(\.index), Array(0..<11))
+        XCTAssertGreaterThanOrEqual(lineup.route.count, 2)
+        XCTAssertEqual(Set(lineup.route).count, lineup.route.count)
+        XCTAssertTrue(lineup.route.allSatisfy { shirts[$0] != nil && $0 != 0 })
+        let changed = MatchdayPitchLayout(shape: "3-5-2", numbers: shirts)
+        XCTAssertNotEqual(changed.slots.map(\.position), lineup.slots.map(\.position))
+        XCTAssertTrue(MatchdayPitchLayout(shape: "4-3-3", numbers: []).route.isEmpty)
+
+        XCTAssertTrue(MatchdayPitchPreview.motionEnabled(visible: true, phase: .active, reduceMotion: false, voiceOver: false))
+        XCTAssertFalse(MatchdayPitchPreview.motionEnabled(visible: false, phase: .active, reduceMotion: false, voiceOver: false))
+        XCTAssertFalse(MatchdayPitchPreview.motionEnabled(visible: true, phase: .active, reduceMotion: true, voiceOver: false))
+        XCTAssertFalse(MatchdayPitchPreview.motionEnabled(visible: true, phase: .active, reduceMotion: false, voiceOver: true))
+        for phase in [ScenePhase.inactive, .background] {
+            XCTAssertFalse(MatchdayPitchPreview.motionEnabled(visible: true, phase: phase, reduceMotion: false, voiceOver: false))
+        }
+    }
+
     @MainActor func testMatchdayNewsInTheFullSeasonAndOfflineHome() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
         let suite = UUID().uuidString
@@ -1017,6 +1038,9 @@ extension DeviceTests {
         XCTAssertEqual(pregame.book?.fixtures.count, 380)
         XCTAssertEqual(pregame.nextFixture?.id, parma.id)
         XCTAssertEqual(pregame.gate(parma), "open")
+        let selected = pregame.lineup("MIL", pregame.draft("MIL")).compactMap { $0 }
+        let numberedStarters = pregame.book?.players.filter { selected.contains($0.id) && $0.number != nil } ?? []
+        XCTAssertGreaterThanOrEqual(numberedStarters.count, 2)
         preferences.removeObject(forKey: "league-news-v1-" + Language.zh.rawValue)
         // Two direct publisher records from the December 2 Dongqiudi Serie A feed.
         let direct = try [
@@ -1058,7 +1082,8 @@ extension DeviceTests {
         XCTAssertEqual(Set(savedHeadlines.map(\.publisher)), ["懂球帝", "新华网", "央视网体育", "联合早报"])
         XCTAssertEqual(savedHeadlines.prefix(3).map(\.publisher), ["懂球帝", "新华网", "央视网体育"])
         try await captureStoreScreen("Home-Open-News-375", view: RootView(), store: pregame, display: pregame.display,
-                                     viewport: phone, embedsNavigation: false, news: online, preferences: preferences)
+                                     viewport: phone, embedsNavigation: false, news: online, preferences: preferences,
+                                     captureMatchdayMotion: true)
         try await captureStoreScreen("Season-News-375", view: RootView(initialTab: .season, initialSeasonSection: .news),
                                      store: pregame, display: pregame.display, viewport: phone, embedsNavigation: false,
                                      news: online, preferences: preferences)
@@ -1261,7 +1286,8 @@ extension DeviceTests {
 
     @MainActor private func captureStoreScreen<Screen: View>(
         _ name: String, view: Screen, store: LeagueStore, display: MatchDisplay, requiresPitch: Bool = false,
-        viewport: CGSize? = nil, embedsNavigation: Bool = true, news: LeagueNewsStore? = nil, preferences: UserDefaults? = nil
+        viewport: CGSize? = nil, embedsNavigation: Bool = true, news: LeagueNewsStore? = nil, preferences: UserDefaults? = nil,
+        captureMatchdayMotion: Bool = false
     ) async throws {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = try XCTUnwrap(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
@@ -1344,6 +1370,41 @@ extension DeviceTests {
         attachment.name = name + ".png"
         attachment.lifetime = .keepAlways
         add(attachment)
+        if captureMatchdayMotion { try await captureHomeMotion(in: drawingView) }
+    }
+
+    // Record the live SwiftUI hierarchy at 5 fps. Composite each frame immediately
+    // so the simulator retains only one temporary frame plus the final contact sheet.
+    @MainActor private func captureHomeMotion(in view: UIView) async throws {
+        let columns = 4, rows = 6
+        let size = view.bounds.size
+        let width = Int(size.width) * columns, height = Int(size.height) * rows
+        let canvas = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
+                                             bitsPerComponent: 8, bytesPerRow: width * 4,
+                                             space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let clock = ContinuousClock()
+        let start = clock.now
+        for index in 0..<(columns * rows) {
+            try await clock.sleep(until: start.advanced(by: .milliseconds(index * 200)))
+            try autoreleasepool {
+                let frame = renderer.image { _ in
+                    _ = view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+                }
+                let x = CGFloat(index % columns) * size.width
+                let y = CGFloat(rows - 1 - index / columns) * size.height
+                canvas.draw(try XCTUnwrap(frame.cgImage), in: CGRect(origin: CGPoint(x: x, y: y), size: size))
+            }
+        }
+        let contactSheet = UIImage(cgImage: try XCTUnwrap(canvas.makeImage()))
+        let clip = XCTAttachment(data: try XCTUnwrap(contactSheet.pngData()), uniformTypeIdentifier: "public.png")
+        clip.name = "Home-Motion-Frames.png"
+        clip.lifetime = .keepAlways
+        add(clip)
     }
 
     @MainActor private func visibleListRows(in viewport: UIView) -> [CGRect] {

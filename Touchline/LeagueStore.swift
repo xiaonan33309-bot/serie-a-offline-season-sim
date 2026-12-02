@@ -65,6 +65,7 @@ final class LeagueStore: ObservableObject {
     @Published var syncing=false
     @Published private(set) var localPlayerID: String?
     @Published var opening=false
+    @Published private(set) var draftRevision=0
     @Published var notice=""
     @Published var sourceState="seed"
     @Published var lastSync: Date?
@@ -625,7 +626,13 @@ final class LeagueStore: ObservableObject {
     func lineup(_ id: String,_ d: Draft)->[String?] {
         (try? vm?.call("Device","draft",[try (book?.players.filter{$0.club==id} ?? []).object(),d.shape,try d.ids.object()],as:[String?].self)) ?? []
     }
-    func saveDraft(_ id: String,_ d: Draft){do{try db?.set("draft-"+id,d)}catch{notice=error.localizedDescription}}
+    func saveDraft(_ id: String,_ d: Draft) {
+        do {
+            guard let db else { return }
+            try db.set("draft-"+id,d)
+            draftRevision += 1
+        } catch { notice=error.localizedDescription }
+    }
     func reshape(_ old:String,_ new:String,ids:[String?],roles:[String:String])->[String?] {
         guard let vm else{notice="coverage";return ids}
         do {

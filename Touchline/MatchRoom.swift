@@ -6,7 +6,7 @@ struct MatchRoom:View{
     @State private var panel: MatchPanel?
     @State private var confirmExit=false
     var body:some View{
-        ScrollView{if let g=matchDisplay.game{VStack(alignment:.leading,spacing:15){
+        ScrollView{if let g=matchDisplay.game{VStack(alignment:.leading,spacing:10){
             MatchScoreboard(home:l.club(g.teams[0].club)?.name(l.language) ?? g.teams[0].club,
                             away:l.club(g.teams[1].club)?.name(l.language) ?? g.teams[1].club,
                             score:g.score,clock:clock(g),
@@ -15,31 +15,32 @@ struct MatchRoom:View{
             if g.phase=="playing",let added=g.added {
                 Label(l.tr("本半场至少补时 \(added/60) 分钟","At least \(added/60) minutes added this half","このハーフの追加時間は最低\(added/60)分"),systemImage:"timer").font(.subheadline.bold()).foregroundStyle(Ink.leaf)
             }
-            HStack{Text(g.confirmed ? l.tr("当场球衣 · 门将预计配色","Match kits · estimated GK kits","試合ユニフォーム・GKは予測色"):l.tr("预计配色","Estimated kits","予測カラー"));Spacer();Text(g.half==1 ? "\(g.teams[0].club) →":"← \(g.teams[0].club)")}.font(.caption).foregroundStyle(.white.opacity(0.78))
             ForEach(g.teams.filter{$0.ids.compactMap{$0}.count<11},id:\.club){team in
                 let n=team.ids.compactMap{$0}.count
                 Text(l.tr("\(team.club) 场上 \(n) 人","\(team.club) · \(n) players on the pitch","\(team.club)・現在ピッチに\(n)人"))
                     .font(.caption.bold()).foregroundStyle(Ink.leaf)
             }
             if l.canControl(g) {
-                HStack(spacing:12){
-                    Button{panel = .formation}label:{Label(l.tr("阵型","Formation","フォーメーション"),systemImage:"rectangle.3.group").frame(maxWidth:.infinity,minHeight:32)}
+                HStack(spacing:10){
+                    Button{panel = .formation}label:{Label(l.tr("阵型","Formation","フォーメーション"),systemImage:"rectangle.3.group").frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())}
                         .accessibilityIdentifier("match.tactics")
-                    Button{panel = .substitutions}label:{Label(l.tr("换人","Substitute","選手交代"),systemImage:"arrow.left.arrow.right").frame(maxWidth:.infinity,minHeight:32)}
+                    Button{panel = .substitutions}label:{Label(l.tr("换人","Substitute","選手交代"),systemImage:"arrow.left.arrow.right").frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())}
                         .accessibilityIdentifier("match.substitutions")
-                }.buttonStyle(.borderedProminent).tint(Ink.green)
+                }.font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(Ink.leaf)
+                    .background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:9))
                 if g.teams[g.controlled].pending{Text(l.tr("换人将在下次死球执行","Substitution queued for the next stoppage","次のプレー停止時に交代します")).font(.caption).foregroundStyle(Ink.leaf)}
             }
             if g.phase=="final"{
-                ReplayLink(id:g.fixture).foregroundStyle(Ink.leaf)
-                NavigationLink{ReportView(sim:true,id:g.fixture)}label:{Label(l.tr("赛后统计","Match report","試合記録"),systemImage:"list.bullet.rectangle").foregroundStyle(Ink.leaf)}
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:22){resultLinks(g)}
+                    VStack(alignment:.leading,spacing:0){resultLinks(g)}
+                }.font(.subheadline.weight(.semibold)).foregroundStyle(Ink.leaf)
             }
-            MatchDataProvenance(game:g).font(.caption).tint(Ink.leaf).foregroundStyle(.white)
-            Text(l.tr("文字解说","Commentary","実況")).font(.headline).foregroundStyle(.white).padding(.top,5)
-            LazyVStack(alignment:.leading,spacing:12){
+            Text(l.tr("文字解说","Commentary","実況")).font(.headline).foregroundStyle(.white)
+            LazyVStack(alignment:.leading,spacing:6){
                 ForEach(g.events){e in HStack(alignment:.firstTextBaseline,spacing:12){Text(e.stamp).font(.caption.monospacedDigit()).foregroundStyle(Ink.leaf).frame(minWidth:44,alignment:.leading);Text(matchCommentary(e,g,l)).font(.subheadline).foregroundStyle(.white);Spacer()}.padding(.vertical,4)}
             }
-        }.padding(17)}}.background(Ink.forest).navigationTitle(l.tr("模拟比赛","Simulation","シミュレーション")).navigationBarTitleDisplayMode(.inline)
+        }.padding(.horizontal,12).padding(.vertical,8)}}.background(Ink.forest).navigationTitle(l.tr("模拟比赛","Simulation","シミュレーション")).navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Ink.forest, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
@@ -53,6 +54,11 @@ struct MatchRoom:View{
                     }
                 }
                 .tint(.white)
+            }
+            ToolbarItem(placement:.topBarTrailing) {
+                Button { panel = .details } label:{
+                    Label(l.tr("比赛资料","Match information","試合情報"),systemImage:"info.circle")
+                }.tint(.white)
             }
         }
         .interactiveDismissDisabled(matchDisplay.game.map{l.canControl($0)} ?? false)
@@ -69,12 +75,31 @@ struct MatchRoom:View{
         .sheet(item:$panel){entry in
             if let g=matchDisplay.game{
                 NavigationStack{
-                    if entry == .formation {MatchFormationView(fixture:g.fixture)}
-                    else{SubstitutionView(fixture:g.fixture)}
+                    switch entry {
+                    case .formation: MatchFormationView(fixture:g.fixture)
+                    case .substitutions: SubstitutionView(fixture:g.fixture)
+                    case .details:
+                        List {
+                            Text(g.confirmed ? l.tr("当场球衣 · 门将预计配色","Match kits · estimated GK kits","試合ユニフォーム・GKは予測色"):l.tr("球衣使用预计配色","Kit colours are estimated","ユニフォームは予測カラー"))
+                            LabeledContent(l.tr("进攻方向","Attacking direction","攻撃方向"),value:g.half==1 ? "\(g.teams[0].club) →":"← \(g.teams[0].club)")
+                            MatchDataProvenance(game:g)
+                        }
+                        .navigationTitle(l.tr("比赛资料","Match information","試合情報"))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement:.cancellationAction) { Button(l.tr("关闭","Close","閉じる")) { panel=nil } }
+                        }
+                    }
                 }.environmentObject(l)
             }
         }
-        .onChange(of:matchDisplay.game.map{l.canControl($0)} ?? false){_,allowed in if !allowed{panel=nil}}
+        .onChange(of:matchDisplay.game.map{l.canControl($0)} ?? false){_,allowed in if !allowed && panel != .details {panel=nil}}
+    }
+    @ViewBuilder private func resultLinks(_ g:LiveGame)->some View {
+        ReplayLink(id:g.fixture)
+        NavigationLink { ReportView(sim:true,id:g.fixture) } label:{
+            Label(l.tr("赛后统计","Match report","試合記録"),systemImage:"list.bullet.rectangle").frame(minHeight:44)
+        }
     }
     private func clock(_ g:LiveGame)->String{
         if g.phase=="final"{return "FT"}
@@ -213,7 +238,7 @@ struct ArchiveCommentary:View{
     }
 }
 private enum MatchPanel: String, Identifiable {
-    case formation, substitutions
+    case formation, substitutions, details
     var id: String {rawValue}
 }
 
@@ -230,6 +255,7 @@ struct MatchFormationView: View {
     @EnvironmentObject var l: LeagueStore
     @EnvironmentObject var matchDisplay: MatchDisplay
     @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo:.subheadline) private var formationButtonWidth:CGFloat=86
     let fixture: String
     @State private var selection=""
     @State private var preview:[String?]=[]
@@ -253,10 +279,9 @@ struct MatchFormationView: View {
             if let game=matchDisplay.game,game.fixture==fixture,l.canControl(game){
                 let team=game.teams[game.controlled]
                 Section{
-                    LabeledContent(l.tr("当前阵型","Current formation","現在の布陣"),value:team.shape)
-                    let opponent=game.teams[1-game.controlled]
-                    LabeledContent(l.club(opponent.club)?.name(l.language) ?? opponent.club,value:opponent.shape)
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:86))],spacing:8){
+                    FormationBoard(shape:selection.isEmpty ? team.shape:selection,numbers:preview.map{id in team.players.first{$0.id==id}?.number},color:team.kit)
+                        .listRowInsets(EdgeInsets())
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:formationButtonWidth),spacing:6)],spacing:4){
                         ForEach(shapes,id:\.self){shape in
                             let selected=shape==(selection.isEmpty ? team.shape:selection)
                             Button{project(shape,team:team)}label:{
@@ -270,8 +295,11 @@ struct MatchFormationView: View {
                                 .accessibilityAddTraits(selected ? .isSelected:[])
                         }
                     }.accessibilityIdentifier("formation.preview")
-                    FormationBoard(shape:selection.isEmpty ? team.shape:selection,numbers:preview.map{id in team.players.first{$0.id==id}?.number},color:team.kit)
-                        .listRowInsets(EdgeInsets())
+                } header:{
+                    let opponent=game.teams[1-game.controlled]
+                    Text("\(team.club) \(team.shape)  ·  \(opponent.club) \(opponent.shape)")
+                        .accessibilityLabel([l.club(team.club)?.name(l.language) ?? team.club,team.shape,
+                                             l.club(opponent.club)?.name(l.language) ?? opponent.club,opponent.shape].joined(separator:", "))
                 }
                 let lines=formationLines(selection.isEmpty ? team.shape:selection)
                 ForEach(lines.indices,id:\.self){line in
@@ -292,19 +320,21 @@ struct MatchFormationView: View {
                     }
                 }
             }
-        }.safeAreaInset(edge:.bottom){
-            if let game=matchDisplay.game,game.fixture==fixture,l.canControl(game){
-                VStack(alignment:.leading,spacing:8){
-                    if !error.isEmpty {Text(error).foregroundStyle(.red).font(.footnote)}
+        }.safeAreaInset(edge:.bottom,spacing:0){
+            if !error.isEmpty {Text(error).foregroundStyle(.red).font(.footnote).padding(8).background(.bar)}
+        }.navigationTitle(l.tr("调整阵型","Formation","フォーメーション"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar{
+                ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}
+                ToolbarItem(placement:.confirmationAction){
                     Button{
                         if l.command("shape",selection){dismiss()}else{error=l.message(l.notice)}
-                    }label:{Text(l.tr("应用阵型","Apply formation","布陣を適用")).frame(maxWidth:.infinity,minHeight:32)}
-                        .buttonStyle(.borderedProminent).disabled(selection.isEmpty || selection==game.teams[game.controlled].shape)
+                    }label:{Text(l.tr("应用","Apply","適用"))}
+                        .disabled(team==nil || selection.isEmpty || selection==team?.shape)
+                        .accessibilityLabel(l.tr("应用阵型","Apply formation","布陣を適用"))
                         .accessibilityIdentifier("formation.apply")
-                }.padding().background(.bar)
+                }
             }
-        }.navigationTitle(l.tr("调整阵型","Formation","フォーメーション"))
-            .toolbar{ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}}
             .onChange(of:team?.ids,initial:true){_,_ in
                 if let team {project(selection.isEmpty ? team.shape:selection,team:team)}
             }
@@ -321,16 +351,15 @@ private struct MatchPlayerRow:View {
             VStack(alignment:.leading,spacing:3){
                 Text(player.name(l.language)).foregroundStyle(.primary)
                 let role=player.positions?.first(where:{!$0.isGeneral})?.name(l.language) ?? positionName(player.role,l:l)
-                Text(keeperSlot && player.role != "GK" ? l.tr("临时门将","Emergency goalkeeper","臨時GK")+" · "+role:role).font(.caption).foregroundStyle(.secondary)
-                if let trait=player.playingTendency?.title(l.language) {
-                    Text(trait).font(.caption).foregroundStyle(.secondary)
-                }
-                if let fitness=player.fitness {
+                let roleLabel=keeperSlot && player.role != "GK" ? l.tr("临时门将","Emergency goalkeeper","臨時GK")+" · "+role:role
+                let fitness=player.fitness.map { value in
                     let label=player.fitnessHistory == true
-                        ? l.tr("预计体能","Est. condition","推定体力")
-                        : l.tr("体能估算（仅本场）","Condition (this match only)","推定体力（今試合のみ）")
-                    Text("\(label)  \(fitness)/100").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        ? l.tr("预计体能","Est. fitness","推定体力")
+                        : l.tr("本场预计体能","Est. match fitness","今試合の推定体力")
+                    return "\(label) \(value)/100"
                 }
+                Text([roleLabel,fitness,player.playingTendency?.title(l.language)].compactMap{$0}.joined(separator:" · "))
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 if let injury=player.injury {
                     Label(injury=="continues" ? l.tr("模拟受伤 · 继续比赛","Simulated injury · playing on","シミュレーション内で負傷・続行")
                           : l.tr("模拟伤退","Off with a simulated injury","シミュレーション内で負傷離脱"),systemImage:"bandage")
@@ -347,7 +376,7 @@ private struct MatchPlayerRow:View {
             if let played=player.played,played>0 {
                 Text("\(played/60)′").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
-        }.accessibilityElement(children:.combine)
+        }.frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle()).accessibilityElement(children:.combine)
     }
 }
 
@@ -442,10 +471,11 @@ struct SubstitutionView: View {
                 let team=game.teams[game.controlled]
                 let status=substitutionStatus(team,game.phase,l)
                 Section{
-                    LabeledContent(l.tr("剩余换人名额","Substitutes remaining","残り交代人数"),value:"\(max(0,5-team.subs)) / 5")
-                    LabeledContent(l.tr("剩余常规窗口","Regular windows left","残りの通常交代機会"),value:"\(max(0,3-team.windows)) / 3")
+                    let subs=max(0,5-team.subs),windows=max(0,3-team.windows)
+                    Text(l.tr("剩余换人 \(subs)/5  ·  常规窗口 \(windows)/3","Subs left \(subs)/5  ·  Regular windows \(windows)/3","残り交代 \(subs)/5人  ·  通常の交代機会 \(windows)/3回"))
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
                 }footer:{
-                    Text(status ?? (game.phase=="break" ? l.tr("中场换人立即生效，不占常规窗口。","Half-time changes take effect immediately and use no regular window.","ハーフタイムの交代は即時反映され、通常の交代機会を消費しません。"):l.tr("同批换人共用一个窗口，在下一次死球时执行。","Changes in this batch use one window at the next stoppage.","まとめた交代は次のプレー停止時に1回の機会として実施します。")))
+                    Text(status ?? (game.phase=="break" ? l.tr("中场换人立即生效，不占窗口。","Half-time changes are immediate and use no window.","ハーフタイムの交代は即時反映。交代機会の消費なし。"):l.tr("下一次死球时执行，本批共用一个窗口。","At the next stoppage, this batch uses one window.","次のプレー停止時にまとめて交代し、交代機会を1回消費。")))
                 }
                 if !pairs.isEmpty{
                     Section(l.tr("本次换人","Changes to submit","今回の交代")){
@@ -466,22 +496,27 @@ struct SubstitutionView: View {
                         }
                     }
                 }
-                if status==nil && team.subs+pairs.count<5 {selections(team)}
-                if !error.isEmpty {Text(error).foregroundStyle(.red)}
+                if status==nil && team.subs+pairs.count<5 {selections(team).buttonStyle(.plain)}
             }
         }
-        .safeAreaInset(edge:.bottom){
-            if let game=matchDisplay.game,game.fixture==fixture,l.canControl(game){
-                let team=game.teams[game.controlled]
-                Button{
-                    if l.command("sub",pairs.map(\.payload)){dismiss()}else{error=l.message(l.notice)}
-                }label:{Text(l.tr("确认换人","Confirm substitutions","交代を確定")+(pairs.isEmpty ? "":" (\(pairs.count))")).frame(maxWidth:.infinity,minHeight:32)}
-                    .buttonStyle(.borderedProminent).disabled(!valid(team)||substitutionStatus(team,game.phase,l) != nil)
-                    .accessibilityIdentifier("substitutions.confirm").padding().background(.bar)
-            }
+        .safeAreaInset(edge:.bottom,spacing:0){
+            if !error.isEmpty {Text(error).foregroundStyle(.red).font(.footnote).padding(8).background(.bar)}
         }
         .navigationTitle(l.tr("换人","Substitutions","選手交代"))
-        .toolbar{ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}}
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar{
+            ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}
+            ToolbarItem(placement:.confirmationAction){
+                if let game=matchDisplay.game,game.fixture==fixture,l.canControl(game){
+                    let team=game.teams[game.controlled]
+                    Button(l.tr("确认","Confirm","確定")+(pairs.isEmpty ? "":" (\(pairs.count))")){
+                        if l.command("sub",pairs.map(\.payload)){dismiss()}else{error=l.message(l.notice)}
+                    }.disabled(!valid(team) || substitutionStatus(team,game.phase,l) != nil)
+                        .accessibilityLabel(l.tr("确认换人","Confirm substitutions","交代を確定"))
+                        .accessibilityIdentifier("substitutions.confirm")
+                }
+            }
+        }
     }
 }
 

@@ -774,6 +774,11 @@ extension DeviceTests {
         XCTAssertEqual(try db.saved().count, 1)
         XCTAssertThrowsError(try db.reserve(fixture.id, at: start, kickoff: kickoff, state: initial))
         let display = MatchDisplay(capturing: live)
+        XCTAssertTrue(rows.contains { ($0.stats["passes"] ?? 0) > 0 })
+        try await captureStoreScreen("FixtureSim-375", view: FixtureView(id: fixture.id),
+                                     store: store, display: display, viewport: phone)
+        try await captureStoreScreen("SimReport-375", view: ReportView(sim: true, id: fixture.id, openedPlayer: player),
+                                     store: store, display: display, viewport: phone)
         try await captureStoreScreen("Flow-05-Match",view:MatchRoom(),store:store,display:display,requiresPitch:true,viewport:phone)
         try await captureStoreScreen("Flow-07-Substitution",view:SubstitutionView(fixture:fixture.id),store:store,display:display,viewport:phone)
         try await captureStoreScreen("Flow-08-FullTime",view:MatchRoom(),store:store,display:MatchDisplay(capturing:final),requiresPitch:true,viewport:phone)
@@ -816,6 +821,24 @@ extension DeviceTests {
         XCTAssertEqual(cards.map(\.minute), [12, 58, 90])
         XCTAssertEqual(cards.last?.added, 1)
         let phone = CGSize(width: 375, height: 812)
+        let club = try XCTUnwrap(store.club("MIL"))
+        let roster = (store.book?.players ?? []).filter { $0.club == club.id }
+        XCTAssertGreaterThanOrEqual(roster.count, 11)
+        let profile = try XCTUnwrap(roster.first { $0.id == "Q4201935" })
+        let realReplay = try XCTUnwrap(store.realReplayTimeline(fixture))
+        XCTAssertEqual(realReplay.entries.first?.second, 480)
+        try await captureStoreScreen("SeasonSchedule-375", view: RootView(initialTab: .season, initialSeasonSection: .fixtures),
+                                     store: store, display: store.display, viewport: phone, embedsNavigation: false)
+        try await captureStoreScreen("FixtureReal-375", view: FixtureView(id: fixture.id),
+                                     store: store, display: store.display, viewport: phone)
+        try await captureStoreScreen("Roster-375", view: RosterView(club: club),
+                                     store: store, display: store.display, viewport: phone)
+        try await captureStoreScreen("PlayerProfile-375", view: PlayerView(p: profile),
+                                     store: store, display: store.display, viewport: phone)
+        try await captureStoreScreen("Settings-375", view: SettingsView(),
+                                     store: store, display: store.display, viewport: phone)
+        try await captureStoreScreen("RealReplay-375", view: MatchReplayPlayer(timeline: realReplay),
+                                     store: store, display: store.display, viewport: phone)
         try await captureStoreScreen("ClubHub-375", view: RootView(initialTab:.club), store: store, display: store.display,
                                      viewport: phone, embedsNavigation: false)
         XCTAssertEqual(store.standings(false).count, store.book?.clubs.count)
@@ -830,6 +853,10 @@ extension DeviceTests {
                                      viewport: CGSize(width: 375, height: 812))
         try await captureStoreScreen("RealReport-CAG-MIL", view: ReportView(sim: false, id: fixture.id), store: store, display: store.display,
                                      viewport: CGSize(width: 430, height: 932))
+        store.language = .ja
+        try await captureStoreScreen("SeasonTable-JA-AX-375",
+                                     view: RootView(initialTab: .season, initialSeasonSection: .tables).dynamicTypeSize(.accessibility1),
+                                     store: store, display: store.display, viewport: phone, embedsNavigation: false)
     }
 
     @MainActor private func captureStoreScreen<Screen: View>(
@@ -892,10 +919,43 @@ extension DeviceTests {
             }
         }
         let png = try XCTUnwrap(image.pngData())
+        if let viewport {
+            XCTAssertEqual(image.size.width, viewport.width, accuracy: 0.5)
+            XCTAssertEqual(image.size.height, viewport.height, accuracy: 0.5)
+            let frames = visibleListRows(in: drawingView)
+            if !frames.isEmpty {
+                let heights = frames.map(\.height).sorted()
+                let median = heights[heights.count / 2]
+                let span = frames.reduce(CGRect.null) { $0.union($1) }.height
+                print("List geometry \(name): \(frames.count) fully visible rows; median \(Int(median.rounded())) pt; row span \(Int(span.rounded())) / \(Int(viewport.height)) pt")
+            }
+        }
         let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
         attachment.name = name + ".png"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    @MainActor private func visibleListRows(in viewport: UIView) -> [CGRect] {
+        var longest: [CGRect] = []
+        func visit(_ view: UIView, clip: CGRect) {
+            guard !view.isHidden, view.alpha > 0.01 else { return }
+            let bounds = view.convert(view.bounds, to: viewport)
+            let visible = view.clipsToBounds ? clip.intersection(bounds) : clip
+            guard !visible.isEmpty else { return }
+            if let list = view as? UICollectionView {
+                let frames = list.visibleCells.compactMap { cell -> CGRect? in
+                    let rect = cell.convert(cell.bounds, to: viewport)
+                    guard !cell.isHidden, rect.height > 0, rect.width > viewport.bounds.width / 2,
+                          visible.insetBy(dx: -0.5, dy: -0.5).contains(rect) else { return nil }
+                    return rect
+                }
+                if frames.count > longest.count { longest = frames }
+            }
+            for child in view.subviews { visit(child, clip: visible) }
+        }
+        visit(viewport, clip: viewport.bounds)
+        return longest
     }
 
     @MainActor private func pitchView(in view: UIView) -> SKView? {

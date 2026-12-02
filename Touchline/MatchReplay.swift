@@ -183,6 +183,7 @@ struct ReplayLink: View {
     var body: some View {
         NavigationLink { SavedMatchReplay(id: id) } label: {
             Label(league.tr("比赛回放","Match replay","試合リプレイ"), systemImage: "play.rectangle")
+                .frame(minHeight:44)
         }
     }
 }
@@ -221,14 +222,19 @@ struct MatchReplayPlayer: View {
 
     private var end: Double { Double(timeline.duration) }
     private var active: Bool { playing && !scrubbing && scenePhase == .active }
+    private var showsPitch: Bool {
+        if case .simulation(_,let track) = timeline.source { return track != nil }
+        return false
+    }
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 10) {
                 scoreboard
-                pitch
+                if showsPitch { pitch }
                 controls
                 commentary
-            }.padding()
+                if !showsPitch { pitch }
+            }.padding(.horizontal,12).padding(.vertical,8)
         }
         .navigationTitle(league.tr("比赛回放","Match replay","試合リプレイ"))
         .navigationBarTitleDisplayMode(.inline)
@@ -259,8 +265,8 @@ struct MatchReplayPlayer: View {
     private var scoreboard: some View {
         let title:String
         switch timeline.source {
-        case .real: title=league.tr("真实赛事回放","Real match replay","実際の試合リプレイ")
-        case .simulation: title=league.tr("模拟比赛回放","Simulation replay","シミュレーションリプレイ")
+        case .real: title=league.tr("真实比赛","Real match","実際の試合")
+        case .simulation: title=league.tr("模拟比赛","Simulation","シミュレーション")
         }
         return MatchScoreboard(home:timeline.home,away:timeline.away,score:timeline.score(at:position),
                                clock:timeline.clock(at:position),state:title)
@@ -288,11 +294,12 @@ struct MatchReplayPlayer: View {
         return frame
     }
     private var controls: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
             Slider(value: $position, in: 0...end, onEditingChanged: { scrubbing = $0 })
+                .frame(minHeight:44)
                 .accessibilityLabel(league.tr("回放进度","Replay position","再生位置"))
                 .accessibilityValue(timeline.clock(at: position))
-            HStack {
+            HStack(spacing:4) {
                 let prev = timeline.highlights.last { Double($0) < position }
                 let next = timeline.highlights.first { Double($0) > position }
                 Button { position = Double(prev ?? 0) } label: { Image(systemName: "backward.end.fill").frame(minWidth: 44, minHeight: 44) }
@@ -307,7 +314,7 @@ struct MatchReplayPlayer: View {
                 Spacer()
                 Picker(league.tr("播放速度","Playback speed","再生速度"), selection: $speed) {
                     ForEach([1,4,8,32], id: \.self) { Text("\($0)×").tag($0) }
-                }.pickerStyle(.menu)
+                }.pickerStyle(.menu).frame(minWidth:44,minHeight:44)
             }
         }.tint(Ink.green)
     }

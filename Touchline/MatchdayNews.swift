@@ -120,8 +120,7 @@ struct MatchdayNewsView: View {
     var body: some View {
         Group {
             if enabled {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(league.tr("意甲新闻","Serie A news","セリエAニュース")).font(.headline)
+                LazyVStack(alignment: .leading, spacing: 4) {
                     ForEach(headlines) { item in
                         Button {
                             selectedArticle = item
@@ -133,7 +132,7 @@ struct MatchdayNewsView: View {
                                     Text(item.published, format: .dateTime.month().day())
                                     Image(systemName: "chevron.forward").accessibilityHidden(true)
                                 }.font(.caption).foregroundStyle(Ink.quiet)
-                            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            }.frame(maxWidth: .infinity, minHeight:44, alignment: .leading).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint(league.tr("在应用内阅读新闻","Read article in the app","アプリ内で記事を開きます"))
@@ -145,7 +144,7 @@ struct MatchdayNewsView: View {
                             .font(.caption).foregroundStyle(.secondary)
                         Button(league.tr("刷新新闻","Refresh news","ニュースを更新")) { retry += 1 }.font(.footnote)
                     } else if loading && headlines.isEmpty { ProgressView() }
-                }.padding().background(.white, in: RoundedRectangle(cornerRadius: 15))
+                }.padding(.horizontal,16).padding(.vertical,4)
             }
         }.fullScreenCover(item: $selectedArticle) { article in
             MatchdayArticleReader(url: article.link) { selectedArticle = nil }

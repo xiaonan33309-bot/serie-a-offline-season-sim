@@ -36,20 +36,18 @@ struct MatchMomentCursor {
 struct MatchScoreboard: View {
     @EnvironmentObject private var league: LeagueStore
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo:.title) private var scoreSize:CGFloat = 38
+    @ScaledMetric(relativeTo:.title) private var scoreSize:CGFloat = 34
     let home, away:String
     let score:[Int]?
     let clock, state:String
 
     var body:some View {
-        VStack(alignment:.leading,spacing:12) {
+        VStack(alignment:.leading,spacing:4) {
             HStack(spacing:8) {
-                Capsule().fill(Ink.leaf).frame(width:16,height:4).accessibilityHidden(true)
-                Text(state).font(.caption.weight(.bold)).foregroundStyle(Ink.leaf)
+                Text(state).font(.caption.weight(.semibold)).foregroundStyle(Ink.leaf)
                 Spacer()
-                Text(clock).font(.headline.monospacedDigit())
+                Text(clock).font(.subheadline.bold().monospacedDigit())
             }
-            Divider().overlay(Color.white.opacity(0.32))
             if typeSize.isAccessibilitySize {
                 ForEach(0..<2,id:\.self){ side in
                     HStack{
@@ -67,24 +65,21 @@ struct MatchScoreboard: View {
                     team(1,align:.trailing).frame(maxWidth:.infinity,alignment:.trailing)
                 }
             }
-        }.padding(15).foregroundStyle(.white)
+        }.padding(.horizontal,13).padding(.vertical,9).foregroundStyle(.white)
             .background(LinearGradient(colors:[Color(hex:"174B3C"),Color(hex:"102E29")],
                                        startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:15))
             .overlay{RoundedRectangle(cornerRadius:15).strokeBorder(.white.opacity(0.18),lineWidth:1)}
             .accessibilityElement(children:.ignore)
-            .accessibilityLabel([state,clock,home,value(0),away,value(1)].joined(separator:", "))
+            .accessibilityLabel([state,clock,league.tr("主队","Home","ホーム"),home,value(0),
+                                 league.tr("客队","Away","アウェイ"),away,value(1)].joined(separator:", "))
     }
     private func value(_ side:Int)->String{
         guard let score,score.indices.contains(side) else{return "—"}
         return String(score[side])
     }
     private func team(_ side:Int,align:HorizontalAlignment)->some View{
-        VStack(alignment:align,spacing:4){
-            Text(side==0 ? league.tr("主队","Home","ホーム"):league.tr("客队","Away","アウェイ"))
-                .font(.caption2.weight(.semibold)).foregroundStyle(Ink.leaf)
-            Text(side==0 ? home:away).font(.headline).multilineTextAlignment(side==0 ? .leading:.trailing)
-                .fixedSize(horizontal:false,vertical:true)
-        }
+        Text(side==0 ? home:away).font(.headline).multilineTextAlignment(align == .leading ? .leading:.trailing)
+            .fixedSize(horizontal:false,vertical:true)
     }
 }
 
@@ -103,7 +98,6 @@ private struct MatchMomentStrip: View {
     @EnvironmentObject private var league: LeagueStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
-    @ScaledMetric(relativeTo:.subheadline) private var stripHeight:CGFloat=76
     @State private var cursor=MatchMomentCursor()
     @State private var current: MatchEvent?
     @State private var pending: [MatchEvent]=[]
@@ -136,18 +130,18 @@ private struct MatchMomentStrip: View {
                 .accessibilityElement(children:.combine)
                 .padding(.horizontal,12).padding(.vertical,4)
             } else if game.teams.count==2 {
-                HStack {
+                HStack(alignment:.firstTextBaseline) {
                     ForEach(0..<2,id:\.self){side in
                         if side==1{Spacer()}
-                        VStack(alignment:side==0 ? .leading:.trailing,spacing:4) {
+                        HStack(spacing:5) {
                             Text(game.teams[side].club).font(.caption.bold()).foregroundStyle(Ink.leaf)
-                            Text(game.teams[side].shape).font(.headline.monospacedDigit()).foregroundStyle(.white)
+                            Text(game.teams[side].shape).font(.subheadline.monospacedDigit()).foregroundStyle(.white)
                         }
                     }
-                }.padding(.horizontal,12).accessibilityElement(children:.combine)
+                }.padding(.horizontal,10).padding(.vertical,6).accessibilityElement(children:.combine)
             }
         }
-        .frame(maxWidth:.infinity,minHeight:stripHeight,alignment:.leading)
+        .frame(maxWidth:.infinity,alignment:.leading)
         .background(Color(hex:"17382E"),in:RoundedRectangle(cornerRadius:10))
         .onChange(of:game.events.first?.id,initial:true){_,_ in
             guard phase == .active else{return}

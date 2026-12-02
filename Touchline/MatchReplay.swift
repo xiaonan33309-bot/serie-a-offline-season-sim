@@ -257,18 +257,13 @@ struct MatchReplayPlayer: View {
     }
 
     private var scoreboard: some View {
-        VStack(spacing: 8) {
-            Text(timeline.clock(at: position)).font(.subheadline.monospacedDigit())
-            HStack {
-                Text(timeline.home).frame(maxWidth: .infinity)
-                Text(timeline.score(at: position).map { "\($0[0]) – \($0[1])" } ?? "—")
-                    .font(.title.bold().monospacedDigit())
-                Text(timeline.away).frame(maxWidth: .infinity)
-            }.font(.headline).multilineTextAlignment(.center)
+        let title:String
+        switch timeline.source {
+        case .real: title=league.tr("真实赛事回放","Real match replay","実際の試合リプレイ")
+        case .simulation: title=league.tr("模拟比赛回放","Simulation replay","シミュレーションリプレイ")
         }
-        .padding().frame(maxWidth: .infinity)
-        .foregroundStyle(.white).background(Ink.forest, in: RoundedRectangle(cornerRadius: 14))
-        .accessibilityElement(children: .combine)
+        return MatchScoreboard(home:timeline.home,away:timeline.away,score:timeline.score(at:position),
+                               clock:timeline.clock(at:position),state:title)
     }
     @ViewBuilder private var pitch: some View {
         switch timeline.source {

@@ -730,6 +730,21 @@ extension DeviceTests {
         defer { try? FileManager.default.removeItem(at: url) }
         let db = try Database(url: url)
         try db.set("season-v1", season)
+        let uptime = MatchClock.continuous
+        try db.set("clock",[start,uptime,Date().timeIntervalSince1970-uptime])
+        let beforeKickoff = LeagueStore(databaseURL:url)
+        beforeKickoff.boot()
+        beforeKickoff.language = .zh
+        beforeKickoff.clubID = ""
+        let phone = CGSize(width:375,height:812)
+        try await captureStoreScreen("Flow-01-Club",view:ClubPicker(),store:beforeKickoff,display:beforeKickoff.display,viewport:phone)
+        beforeKickoff.clubID = fixture.home
+        // Keep this walkthrough on one local fixture; the engine, views and saved states are the same ones used on device.
+        beforeKickoff.book?.fixtures = [fixture]
+        XCTAssertEqual(beforeKickoff.gate(fixture),"open")
+        try await captureStoreScreen("Flow-02-Matchday",view:Matchday(),store:beforeKickoff,display:beforeKickoff.display,viewport:phone)
+        try await captureStoreScreen("Flow-03-Lineup",view:LineupView(club:clubs[0],fixtureID:fixture.id),store:beforeKickoff,display:beforeKickoff.display,viewport:phone)
+        try await captureStoreScreen("Flow-04-Kickoff",view:FootballDataOptions(action:.start(fixture.id),onCancel:{},onSelect:{_ in}),store:beforeKickoff,display:beforeKickoff.display,viewport:phone)
         try db.reserve(fixture.id, at: start, kickoff: kickoff, state: initial)
         XCTAssertTrue(try db.finish(fixture.id, at: finish, state: state, score: final.score, report: rows))
         let store = LeagueStore(databaseURL: url)
@@ -757,6 +772,9 @@ extension DeviceTests {
         XCTAssertEqual(try db.saved().count, 1)
         XCTAssertThrowsError(try db.reserve(fixture.id, at: start, kickoff: kickoff, state: initial))
         let display = MatchDisplay(capturing: live)
+        try await captureStoreScreen("Flow-05-Match",view:MatchRoom(),store:store,display:display,requiresPitch:true,viewport:phone)
+        try await captureStoreScreen("Flow-07-Substitution",view:SubstitutionView(fixture:fixture.id),store:store,display:display,viewport:phone)
+        try await captureStoreScreen("Flow-08-FullTime",view:MatchRoom(),store:store,display:MatchDisplay(capturing:final),requiresPitch:true,viewport:phone)
         try await captureStoreScreen("MatchReplay-375", view: MatchReplayPlayer(timeline: replay),
                                      store: store, display: display, requiresPitch: true,
                                      viewport: CGSize(width: 375, height: 812))

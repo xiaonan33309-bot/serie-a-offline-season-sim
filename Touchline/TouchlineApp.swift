@@ -239,54 +239,65 @@ struct DataChoiceSheet:ViewModifier {
             onSelection?()
             Task{await action.apply(channel,to:league)}
         }){
-            NavigationStack{
-                List{
-                    Section {
-                        if case .refresh = action {
-                            sourceRow(.openData)
-                            sourceRow(.cached)
-                        } else {
-                            sourceRow(.cached)
-                            sourceRow(.openData)
-                        }
-                    } footer: {
-                        if case .resume = action {
-                            Text(league.tr("从中断时的比分和阵容继续。","Resume with the score and lineups from your checkpoint.","中断時のスコアと選手配置から再開します。"))
-                        }
-                    }
-                    Section {
-                        NavigationLink {
-                            List {
-                                Section(league.tr("公开来源","Public sources","公開データ")) {
-                                    ForEach([DataUpdateChannel.openfootball,.calendar,.roster,.wikidata],id:\.rawValue){channel in sourceRow(channel)}
-                                }
-                                Section(league.tr("专业来源","Professional source","契約データ")){sourceRow(.sportmonks)}
-                            }
-                            .navigationTitle(league.tr("选择单个来源","Choose one source","提供元を選ぶ"))
-                            .navigationBarTitleDisplayMode(.inline)
-                        } label: {
-                            Label(league.tr("选择单个来源","Choose one source","提供元を選ぶ"),systemImage:"list.bullet")
-                        }
-                    }
-                    if league.lastSync != nil || league.book?.rosterDate != nil {
-                        Section { DataUpdateLabel().font(.footnote).foregroundStyle(.secondary) }
-                    }
+            NavigationStack {
+                FootballDataOptions(action:action,onCancel:{isPresented=false}) { channel in
+                    choice=channel
+                    isPresented=false
                 }
-                .navigationTitle(action.title(league.language))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar{ToolbarItem(placement:.cancellationAction){
-                    Button(league.tr("取消","Cancel","キャンセル")){isPresented=false}
-                }}
-            }
-            .environmentObject(league)
-            .environment(\.locale,league.language.locale)
+            }.environmentObject(league).environment(\.locale,league.language.locale)
         }
+    }
+}
+
+struct FootballDataOptions:View {
+    @EnvironmentObject private var league:LeagueStore
+    let action:FootballDataAction
+    let onCancel:()->Void
+    let onSelect:(DataUpdateChannel)->Void
+
+    var body:some View {
+        List{
+            Section {
+                if case .refresh = action {
+                    sourceRow(.openData)
+                    sourceRow(.cached)
+                } else {
+                    sourceRow(.cached)
+                    sourceRow(.openData)
+                }
+            } footer: {
+                if case .resume = action {
+                    Text(league.tr("从中断时的比分和阵容继续。","Resume with the score and lineups from your checkpoint.","中断時のスコアと選手配置から再開します。"))
+                }
+            }
+            Section {
+                NavigationLink {
+                    List {
+                        Section(league.tr("公开来源","Public sources","公開データ")) {
+                            ForEach([DataUpdateChannel.openfootball,.calendar,.roster,.wikidata],id:\.rawValue){channel in sourceRow(channel)}
+                        }
+                        Section(league.tr("专业来源","Professional source","契約データ")){sourceRow(.sportmonks)}
+                    }
+                    .navigationTitle(league.tr("选择单个来源","Choose one source","提供元を選ぶ"))
+                    .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    Label(league.tr("选择单个来源","Choose one source","提供元を選ぶ"),systemImage:"list.bullet")
+                }
+            }
+            if league.lastSync != nil || league.book?.rosterDate != nil {
+                Section { DataUpdateLabel().font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+        .navigationTitle(action.title(league.language))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar{ToolbarItem(placement:.cancellationAction){
+            Button(league.tr("取消","Cancel","キャンセル"),action:onCancel)
+        }}
     }
     private func sourceRow(_ channel:DataUpdateChannel)->some View {
         let needsToken=channel == .sportmonks && !league.hasProvider
         return Button{
-            choice=channel
-            isPresented=false
+            onSelect(channel)
         }label:{
             VStack(alignment:.leading,spacing:4){
                 Text(action.quickTitle(for:channel,language:league.language)).font(.body.weight(.medium))
@@ -355,15 +366,18 @@ struct Matchday:View {
         _launchUpdateAnswered=launchUpdateAnswered
     }
     var body:some View{
-        ScrollView{VStack(alignment:.leading,spacing:19){
+        ScrollView{VStack(alignment:.leading,spacing:18){
             if let team=l.club(l.clubID){
-                HStack(spacing:12){
-                        Crest(club:team,size:48)
-                        VStack(alignment:.leading){
-                            Text("SERIE A  ·  2026/27").font(.caption.monospaced().bold()).foregroundStyle(Ink.quiet)
-                            Text(team.name(l.language)).font(.title2.bold())
-                        }
-                        Spacer()
+                ViewThatFits(in:.horizontal){
+                    HStack(alignment:.firstTextBaseline,spacing:12){
+                        Text(team.name(l.language)).font(.title.bold()).foregroundStyle(Ink.black)
+                        Spacer(minLength:4)
+                        Text(verbatim:"SERIE A  ·  2026/27").font(.caption.monospaced().bold()).foregroundStyle(Ink.quiet).fixedSize()
+                    }
+                    VStack(alignment:.leading,spacing:3){
+                        Text(team.name(l.language)).font(.title.bold()).foregroundStyle(Ink.black)
+                        Text(verbatim:"SERIE A  ·  2026/27").font(.caption.monospaced().bold()).foregroundStyle(Ink.quiet)
+                    }
                 }.accessibilityElement(children:.combine)
                 let fixtures=(l.book?.fixtures ?? []).filter{$0.home==team.id || $0.away==team.id}
                 TimelineView(.explicit(fixtureActionDates(fixtures,now:l.now))){_ in
@@ -386,15 +400,23 @@ struct Matchday:View {
             let past=(l.book?.fixtures ?? []).filter{($0.home==l.clubID || $0.away==l.clubID) && $0.status=="final"}.sorted{($0.day,$0.round)>($1.day,$1.round)}
             if !past.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(l.tr("近期赛果","Recent results","最近の試合結果")).font(.headline)
+                    Text(l.tr("近期赛果","Recent results","最近の試合結果")).font(.title3.weight(.bold)).foregroundStyle(Ink.black)
                     VStack(spacing: 0) {
                         ForEach(Array(past.prefix(3))) { f in
                             if f.id != past.first?.id { Divider() }
                             NavigationLink { ReportView(sim:false,id:f.id) } label: {
-                                FixtureRow(f: f)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 6)
-                                    .contentShape(Rectangle())
+                                VStack(alignment:.leading,spacing:6){
+                                    HStack(spacing:7){
+                                        Text(l.tr("第 \(f.round) 轮","Matchday \(f.round)","第\(f.round)節"))
+                                        if let score=f.score,score.count==2 {
+                                            let margin=(score[0]-score[1])*(f.home==l.clubID ? 1:-1)
+                                            Circle().fill(margin>0 ? Ink.green : margin<0 ? Color(hex:"A13F35"):Ink.quiet)
+                                                .frame(width:6,height:6).accessibilityHidden(true)
+                                            Text(margin>0 ? l.tr("胜","Win","勝利") : margin<0 ? l.tr("负","Loss","敗戦") : l.tr("平","Draw","引き分け"))
+                                        }
+                                    }.font(.caption.monospaced().weight(.semibold)).foregroundStyle(Ink.quiet)
+                                    FixtureMatchup(f:f)
+                                }.padding(.horizontal,14).padding(.vertical,10).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                             if l.saved.contains(where:{$0.id==f.id}){
                                 ReplayLink(id:f.id).font(.subheadline)
@@ -402,39 +424,88 @@ struct Matchday:View {
                                     .accessibilityHint(l.tr("查看这场比赛的模拟回放","Opens the replay of your simulation","この試合のシミュレーションを再生します"))
                             }
                         }
-                    }.background(.white, in: RoundedRectangle(cornerRadius: 15))
+                    }.background(.white, in: RoundedRectangle(cornerRadius:16))
+                        .overlay{RoundedRectangle(cornerRadius:16).strokeBorder(Ink.line,lineWidth:1).allowsHitTesting(false)}
                 }
             }
-        }.padding(20)}.background(Ink.paper).navigationTitle(l.tr("比赛日","Matchday","マッチデー")).navigationBarTitleDisplayMode(.inline)
+        }.padding(.horizontal,16).padding(.vertical,14)}.background(Ink.paper).navigationTitle(l.tr("比赛日","Matchday","マッチデー")).navigationBarTitleDisplayMode(.inline)
     }
 
     private func featuredCard(_ f:Fixture,team:Club)->some View {
         let action=fixtureAction(f,in:l)
-        return VStack(alignment:.leading,spacing:14) {
-            HStack(alignment:.firstTextBaseline){
-                Text(l.tr("第 \(f.round) 轮","Matchday \(f.round)","第\(f.round)節")).font(.caption.monospaced().bold())
-                Spacer()
-                NavigationLink(l.tr("比赛详情","Fixture details","試合詳細")){FixtureView(id:f.id)}.font(.subheadline)
-            }.foregroundStyle(Ink.leaf)
-            FixtureMatchup(f:f,featured:true)
-            Text(f.kickoff.map(l.language.kickoffLabel) ?? l.tr("开球时间待定","Kickoff TBC","開始時刻未定")).font(.subheadline)
-            if case .unavailable(let message)=action {
-                Text(l.message(message)).font(.footnote)
-            } else {
-                FixtureActionButton(f:f,action:action)
-                    .font(.headline).buttonStyle(.borderedProminent).tint(Ink.leaf).foregroundStyle(Ink.forest)
-            }
-            if action == .start {
-                NavigationLink{LineupView(club:team,fixtureID:f.id)}label:{
-                    Label(l.tr("调整首发","Edit starting XI","先発を変更"),systemImage:"rectangle.3.group")
-                        .frame(minHeight:44)
+        let round=l.tr("第 \(f.round) 轮","Matchday \(f.round)","第\(f.round)節")
+        var displayed=f
+        if action == .replay,let saved=l.saved.first(where:{$0.id==f.id}) {displayed.score=saved.score}
+        let context:String
+        switch action{
+        case .replay: context=l.tr("模拟终场","Simulation FT","シミュレーション終了")
+        case .enter: context=l.tr("模拟进行中","Simulation in progress","シミュレーション進行中")
+        case .resume: context=l.tr("模拟已暂停","Simulation paused","シミュレーション中断中")
+        default: context=l.tr("下一场","Next match","次の試合")
+        }
+        return VStack(spacing:0){
+            VStack(spacing:12) {
+                HStack(alignment:.firstTextBaseline){
+                    Text(context+" · "+round).font(.subheadline.monospaced().weight(.bold))
+                    Spacer()
+                    NavigationLink{FixtureView(id:f.id)}label:{
+                        HStack(spacing:4){
+                            Text(l.tr("详情","Details","詳細"))
+                            Image(systemName:"chevron.right").font(.caption2.bold())
+                        }.font(.subheadline.weight(.semibold)).frame(minHeight:44)
+                    }.buttonStyle(.plain).accessibilityLabel(l.tr("比赛详情","Fixture details","試合詳細"))
                 }.foregroundStyle(Ink.leaf)
-            }
-            if action == .lineup,let kickoff=f.kickoff,kickoff-l.now>86400 {
-                Text(l.tr("模拟开放时间","Simulation opens","シミュレーション開始可能日時")+" · "+l.language.kickoffLabel(kickoff-86400))
-                    .font(.footnote)
-            }
-        }.padding(18).foregroundStyle(.white).background(Ink.forest,in:RoundedRectangle(cornerRadius:20))
+                FixtureMatchup(f:displayed,featured:true)
+                Label(f.kickoff.map(l.language.kickoffLabel) ?? l.tr("开球时间待定","Kickoff TBC","開始時刻未定"),systemImage:"calendar")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.white)
+            }.padding(.horizontal,18).padding(.top,3).padding(.bottom,17)
+                .frame(maxWidth:.infinity)
+                .background {
+                    ZStack {
+                        LinearGradient(colors:[Ink.forest,Color(hex:"164F42"),Ink.forest],startPoint:.topLeading,endPoint:.bottomTrailing)
+                        MatchdayFieldMarkings().stroke(.white.opacity(0.10),lineWidth:1)
+                    }
+                }
+            VStack(alignment:.leading,spacing:8){
+                if case .unavailable(let message)=action {
+                    Text(l.message(message)).font(.footnote)
+                } else {
+                    FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
+                }
+                if action == .start {
+                    NavigationLink{LineupView(club:team,fixtureID:f.id)}label:{
+                        Label(l.tr("调整首发","Edit starting XI","先発を変更"),systemImage:"rectangle.3.group")
+                            .font(.subheadline.bold()).frame(maxWidth:.infinity,minHeight:44)
+                    }.buttonStyle(.plain)
+                }
+                if action == .lineup,let kickoff=f.kickoff,kickoff-l.now>86400 {
+                    Text(l.tr("模拟开放时间","Simulation opens","シミュレーション開始可能日時")+" · "+l.language.kickoffLabel(kickoff-86400))
+                        .font(.footnote).frame(maxWidth:.infinity,alignment:.leading)
+                }
+            }.padding(14).frame(maxWidth:.infinity).foregroundStyle(.white).background(Ink.forest)
+        }.clipShape(RoundedRectangle(cornerRadius:20))
+    }
+}
+
+private struct MatchdayActionStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.headline.weight(.bold)).foregroundStyle(Ink.forest)
+            .padding(.horizontal,14).padding(.vertical,6).frame(maxWidth:.infinity,minHeight:48)
+            .background(Ink.leaf,in:RoundedRectangle(cornerRadius:10))
+            .opacity(configuration.isPressed ? 0.8:1)
+    }
+}
+
+private struct MatchdayFieldMarkings: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path=Path()
+        let radius=min(rect.width*0.13,rect.height*0.24)
+        path.move(to:CGPoint(x:rect.midX,y:rect.minY));path.addLine(to:CGPoint(x:rect.midX,y:rect.maxY))
+        path.addEllipse(in:CGRect(x:rect.midX-radius,y:rect.midY-radius,width:2*radius,height:2*radius))
+        let boxWidth=rect.width*0.09,boxHeight=rect.height*0.48
+        path.addRect(CGRect(x:rect.minX-1,y:rect.midY-boxHeight/2,width:boxWidth,height:boxHeight))
+        path.addRect(CGRect(x:rect.maxX-boxWidth+1,y:rect.midY-boxHeight/2,width:boxWidth,height:boxHeight))
+        return path
     }
 }
 
@@ -510,21 +581,31 @@ private struct FixtureMatchup: View {
     private var homeLabel: String { league.tr("主队","Home","ホーム") }
     private var awayLabel: String { league.tr("客队","Away","アウェイ") }
     private var score: [Int]? { f.score.flatMap { $0.count == 2 ? $0 : nil } }
-    private var nameFont: Font { featured ? .system(.title2, design: .rounded, weight: .heavy) : .subheadline.bold() }
+    private var nameFont: Font { featured ? .system(.title3, design: .rounded, weight: .heavy) : .subheadline.bold() }
     private var secondaryColor: Color { featured ? Ink.leaf : Ink.quiet }
 
     var body: some View {
         Group {
-            if typeSize.isAccessibilitySize {
+            if typeSize >= .xxxLarge {
                 stacked
+            } else if featured {
+                HStack(alignment:.top,spacing:6){
+                    heroTeam(f.home,name:home,role:homeLabel)
+                    Text(verbatim:score.map{"\($0[0]) – \($0[1])"} ?? "VS")
+                        .font(.system(score==nil ? .headline:.title2,design:.rounded,weight:.black).monospacedDigit())
+                        .foregroundStyle(.white).fixedSize().frame(minHeight:50)
+                    heroTeam(f.away,name:away,role:awayLabel)
+                }
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .center, spacing: 10) {
                         team(home, role: homeLabel, alignment: .leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text(verbatim: score.map { "\($0[0]) – \($0[1])" } ?? "VS")
-                            .font(score == nil ? .caption.bold() : .headline.monospacedDigit())
-                            .foregroundStyle(featured ? Ink.leaf : Ink.green).fixedSize()
+                            .font(score == nil ? .caption.bold() : .headline.bold().monospacedDigit())
+                            .foregroundStyle(score == nil ? Ink.quiet : Ink.forest).fixedSize()
+                            .padding(.horizontal,7).padding(.vertical,3)
+                            .background(score == nil ? Color.clear:Ink.paper,in:RoundedRectangle(cornerRadius:5))
                         team(away, role: awayLabel, alignment: .trailing)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                     }
@@ -535,6 +616,14 @@ private struct FixtureMatchup: View {
         .foregroundStyle(featured ? Color.white : Ink.black)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(homeLabel) \(home) \(score.map { String($0[0]) } ?? ""), \(awayLabel) \(away) \(score.map { String($0[1]) } ?? "")"))
+    }
+
+    private func heroTeam(_ id:String,name:String,role:String)->some View {
+        VStack(spacing:5) {
+            if let club=league.club(id){MatchdayClubMark(club:club,size:48)}
+            Text(verbatim:name).font(nameFont).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+            Text(verbatim:role).font(.caption.weight(.semibold)).foregroundStyle(secondaryColor)
+        }.frame(maxWidth:.infinity)
     }
 
     private func team(_ name: String, role: String, alignment: HorizontalAlignment, alwaysShowRole: Bool = false) -> some View {
@@ -557,11 +646,44 @@ private struct FixtureMatchup: View {
 
     private func stackedSide(_ name: String, role: String, goals: Int?) -> some View {
         HStack {
+            if featured,let club=league.club(role==homeLabel ? f.home:f.away){MatchdayClubMark(club:club,size:38)}
             team(name, role: role, alignment: .leading, alwaysShowRole: true)
             Spacer(minLength: 6)
             if let goals {
                 Text(verbatim: String(goals)).font(.headline.monospacedDigit())
             }
+        }
+    }
+}
+
+// Original club monograms share a silhouette and use the squad's stored kit colours.
+private struct MatchdayClubMark: View {
+    let club:Club
+    let size:CGFloat
+    var body:some View {
+        ZStack {
+            Shield().fill(Color(hex:club.homeKit))
+            Color.clear.overlay(alignment:.trailing){
+                Rectangle().fill(Color(hex:club.awayKit)).frame(width:size*0.23)
+            }.clipShape(Shield())
+            Shield().stroke(.white.opacity(0.78),lineWidth:1.3)
+            Text(verbatim:club.id)
+                .font(.system(size:size*0.24,weight:.black,design:.rounded)).foregroundStyle(.white)
+                .padding(.horizontal,3).padding(.vertical,1)
+                .background(Color.black.opacity(0.8),in:RoundedRectangle(cornerRadius:3))
+        }.frame(width:size,height:size).accessibilityHidden(true)
+    }
+    private struct Shield:Shape {
+        func path(in rect:CGRect)->Path{
+            let w=rect.width,h=rect.height
+            var p=Path()
+            p.move(to:CGPoint(x:w*0.08,y:h*0.08))
+            p.addLine(to:CGPoint(x:w*0.92,y:h*0.08))
+            p.addLine(to:CGPoint(x:w*0.88,y:h*0.58))
+            p.addQuadCurve(to:CGPoint(x:w*0.50,y:h*0.95),control:CGPoint(x:w*0.83,y:h*0.79))
+            p.addQuadCurve(to:CGPoint(x:w*0.12,y:h*0.58),control:CGPoint(x:w*0.17,y:h*0.79))
+            p.closeSubpath()
+            return p
         }
     }
 }
@@ -664,37 +786,58 @@ struct MyClubView:View {
             if let club=league.club(league.clubID) {
                 if search.isEmpty {
                     Section {
-                        NavigationLink { ClubPicker() } label: {
-                            HStack(spacing:12) {
-                                Crest(club:club,size:44)
-                                VStack(alignment:.leading,spacing:3) {
-                                    Text(club.name(league.language)).font(.headline)
-                                    Text(league.tr("更换执教球队","Change managed club","担当クラブを変更"))
-                                        .font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }.padding(.vertical,3)
-                        }
-                        NavigationLink {
-                            LineupView(club:club,fixtureID:lineupFixtureID(for:club))
-                        } label: {
-                            Label(league.tr("阵型与首发","Formation & starting XI","フォーメーション・先発"),systemImage:"rectangle.3.group")
-                        }
+                        clubCard(club)
+                            .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+                            .listRowBackground(Ink.forest)
+                    }
+                    Section {
                         NavigationLink { LeagueSquadsView() } label: {
                             Label(league.tr("浏览其他球队的球员","Browse other clubs’ squads","他クラブの選手を見る"),
                                   systemImage:"person.2")
                         }
                     }
                 }
-                Section {
-                    ClubRosterRows(club:club,search:search)
-                } header: {
-                    Text(league.tr("本队球员与伤停","Squad & availability","所属選手・出場可否"))
-                }
+                ClubRosterRows(club:club,search:search)
             }
         }
         .navigationTitle(league.tr("我的球队","My Club","クラブ"))
+        .scrollContentBackground(.hidden).background(Ink.paper)
         .searchable(text:$search,prompt:league.tr("搜索本队球员","Find a squad player","所属選手を検索"))
         .onChange(of:league.clubID){_,_ in search=""}
+    }
+
+    private func clubCard(_ club:Club)->some View {
+        let squad=(league.book?.players ?? []).filter{$0.club==club.id}
+        let shape=league.draft(club.id).shape
+        return VStack(alignment:.leading,spacing:14) {
+            HStack(alignment:.center,spacing:14) {
+                Crest(club:club,size:54)
+                    .overlay(RoundedRectangle(cornerRadius:13).stroke(.white.opacity(0.32),lineWidth:1))
+                VStack(alignment:.leading,spacing:4) {
+                    Text(club.name(league.language)).font(.title2.weight(.heavy))
+                    Text(league.tr("登记球员 \(squad.count) 人","\(squad.count) registered players","登録選手 \(squad.count) 人"))
+                        .font(.subheadline).foregroundStyle(.white.opacity(0.82))
+                }
+                Spacer(minLength:0)
+            }
+            NavigationLink { ClubPicker() } label: {
+                Label(league.tr("更换执教球队","Change managed club","担当クラブを変更"),systemImage:"arrow.left.arrow.right")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Ink.leaf)
+                    .frame(minHeight:44)
+            }.buttonStyle(.plain)
+            Divider().overlay(.white.opacity(0.28))
+            NavigationLink { LineupView(club:club,fixtureID:lineupFixtureID(for:club)) } label: {
+                HStack(spacing:9) {
+                    Image(systemName:"rectangle.3.group").accessibilityHidden(true)
+                    Text(league.tr("阵型与首发","Formation & starting XI","フォーメーション・先発")).font(.headline)
+                    Spacer(minLength:4)
+                    Text(shape).font(.subheadline.bold().monospacedDigit())
+                    Image(systemName:"chevron.forward").font(.caption.bold()).accessibilityHidden(true)
+                }.foregroundStyle(.white).frame(minHeight:44)
+            }.buttonStyle(.plain)
+        }
+        .padding(.horizontal,18).padding(.vertical,14).foregroundStyle(.white)
+        .background(LinearGradient(colors:[Ink.forest,Color(hex:"205A43")],startPoint:.bottomLeading,endPoint:.topTrailing))
     }
 
     private func lineupFixtureID(for club:Club)->String? {
@@ -759,18 +902,40 @@ private struct ClubRosterRows:View {
             if search.isEmpty {Text(l.tr("本机尚无这支球队的名单。","This squad is not available on this device yet.","このクラブの名簿はまだ端末にありません。")).foregroundStyle(.secondary)}
             else {ContentUnavailableView.search(text:search)}
         }
-        ForEach(players){p in
-            NavigationLink{PlayerView(p:p)}label:{
-                HStack{
-                    Text(p.number.map(String.init) ?? "—").font(.headline.monospacedDigit()).frame(width:32)
-                    VStack(alignment:.leading){
-                        Text(p.name(l.language))
-                        Text([positionName(p.role,l:l),l.health(p.availability),p.reason].compactMap{$0}.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
-                        if let trait=selectionTrait(p,l.language){Text(trait).font(.caption).foregroundStyle(.secondary)}
+        let roles=["GK","DF","MF","FW"]+Set(players.map(\.role)).subtracting(["GK","DF","MF","FW"]).sorted()
+        ForEach(roles,id:\.self){role in
+            let group=players.filter{$0.role==role}
+            if !group.isEmpty {
+                Section {
+                    ForEach(group){p in
+                        NavigationLink{PlayerView(p:p)}label:{
+                            HStack(spacing:12){
+                                SquadNumber(number:p.number,keeper:role=="GK")
+                                VStack(alignment:.leading){
+                                    Text(p.name(l.language)).font(.body.weight(.semibold))
+                                    Text([l.health(p.availability),p.reason].compactMap{$0}.joined(separator:" · "))
+                                        .font(.caption).foregroundStyle(["out","suspended"].contains(p.availability) ? Color(hex:"92411C"):Ink.quiet)
+                                    if let trait=selectionTrait(p,l.language){Text(trait).font(.caption).foregroundStyle(.secondary)}
+                                }
+                            }.frame(minHeight:44)
+                        }
                     }
+                } header: {
+                    HStack { Text(positionName(role,l:l));Spacer();Text(group.count,format:.number).monospacedDigit() }
                 }
             }
         }
+    }
+}
+private struct SquadNumber:View {
+    let number:Int?
+    let keeper:Bool
+    @ScaledMetric(relativeTo:.body) private var badgeSize:CGFloat=36
+    var body:some View {
+        Text(number.map(String.init) ?? "–").font(.headline.weight(.heavy).monospacedDigit())
+            .foregroundStyle(keeper ? Color(hex:"674618"):Ink.forest)
+            .frame(minWidth:badgeSize,minHeight:badgeSize)
+            .background(keeper ? Color(hex:"F6E6BC"):Color(hex:"E2EFE6"),in:RoundedRectangle(cornerRadius:9))
     }
 }
 struct LineupView:View{
@@ -843,12 +1008,23 @@ struct LineupView:View{
     }
     private func lineupForm(kickoff:Double?)->some View{
         List{
-            Section{Picker(l.tr("阵型","Formation","フォーメーション"),selection:Binding(get:{draft.shape},set:{shape in
+            Section {
+                VStack(alignment:.leading,spacing:4) {
+                    HStack(alignment:.firstTextBaseline) {
+                        Text(club.name(l.language)).font(.headline.weight(.heavy))
+                        Spacer(minLength:8)
+                        Text("\(draft.ids.compactMap{$0}.count) / 11").font(.subheadline.weight(.semibold).monospacedDigit())
+                            .accessibilityLabel(l.tr("已选首发 \(draft.ids.compactMap{$0}.count) 人","\(draft.ids.compactMap{$0}.count) of 11 starters selected","先発 \(draft.ids.compactMap{$0}.count) 人選択済み"))
+                    }.foregroundStyle(.white).padding(.horizontal,14).padding(.top,14)
+                    FormationBoard(shape:draft.shape,numbers:draft.ids.map{id in people.first{$0.id==id}?.number},color:club.homeKit)
+                }.background(Ink.forest).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+                Picker(l.tr("阵型","Formation","フォーメーション"),selection:Binding(get:{draft.shape},set:{shape in
                 let roles=Dictionary(people.map{($0.id,$0.role)},uniquingKeysWith:{a,_ in a})
                 draft.ids=l.reshape(draft.shape,shape,ids:draft.ids,roles:roles)
                 draft.shape=shape
                 save()
-            })){ForEach(shapes,id:\.self){Text($0)}}} footer:{
+            })){ForEach(shapes,id:\.self){Text($0)}}.font(.headline).frame(minHeight:44)
+            } footer:{
                 if let kickoff {
                     let time=l.language.kickoffLabel(kickoff)
                     Text(l.tr("按 \(time) 开球时估计体能（0–100）。— 表示资料不足。","Estimated fitness at kickoff (\(time)), 0–100. A dash means insufficient data.","\(time) のキックオフ時点の推定体力（0–100）。資料不足は「—」で表示します。"))
@@ -856,7 +1032,6 @@ struct LineupView:View{
                     Text(l.tr("显示当前估计体能（0–100）。— 表示资料不足。","Current estimated fitness, 0–100. A dash means insufficient data.","現在の推定体力（0–100）。資料不足は「—」で表示します。"))
                 }
             }
-            FormationBoard(shape:draft.shape,numbers:draft.ids.map{id in people.first{$0.id==id}?.number},color:club.homeKit).listRowInsets(EdgeInsets())
             let lines=formationLines(draft.shape)
             ForEach(lines.indices,id:\.self){line in
                 Section(formationLineName(line,count:lines.count,l:l)){
@@ -873,15 +1048,15 @@ struct LineupView:View{
                             }
                         }
                     }label:{
-                        HStack{
-                            Text(current?.number.map{"#\($0)"} ?? "—").font(.caption.monospacedDigit()).frame(width:32)
+                        HStack(spacing:12){
+                            SquadNumber(number:current?.number,keeper:index==0)
                             VStack(alignment:.leading,spacing:2){
-                                Text(current?.name(l.language) ?? "—")
+                                Text(current?.name(l.language) ?? "—").font(.body.weight(.semibold)).foregroundStyle(Ink.black)
                                 if let current{Text(selectionDetail(current)).font(.caption.monospacedDigit()).foregroundStyle(Ink.quiet)}
                             }
                             Spacer()
-                            Image(systemName:"chevron.up.chevron.down").font(.caption2)
-                        }
+                            Image(systemName:"chevron.up.chevron.down").font(.caption).foregroundStyle(Ink.green)
+                        }.frame(minHeight:44)
                     }
                 }
                 }
@@ -903,7 +1078,7 @@ struct LineupView:View{
                 }
             }
             NavigationLink(l.tr("球员资料、特点与伤停","Player profiles, traits & availability","選手の詳細・特徴・出場可否")){RosterView(club:club)}
-        }
+        }.scrollContentBackground(.hidden).background(Ink.paper)
     }
 }
 func formationLines(_ shape:String)->[Range<Int>]{
@@ -931,41 +1106,87 @@ func formationLines(_ shape:String)->[Range<Int>]{
     if count==5{return line==2 ? l.tr("后腰线","Holding midfield","ボランチ"):l.tr("前腰线","Attacking midfield","攻撃的MF")}
     return positionName("MF",l:l)
 }
-struct FormationBoard:View{
-    @EnvironmentObject var l:LeagueStore
+struct FormationBoard:View {
+    @EnvironmentObject private var l:LeagueStore
     let shape:String
     let numbers:[Int?]
     let color:String
-    var body:some View{
-        Canvas{ctx,size in
-            let inset:CGFloat=10,field=CGRect(origin:.zero,size:size).insetBy(dx:inset,dy:inset)
-            let mx=field.midX,my=field.midY
-            ctx.stroke(Path(field),with:.color(.white.opacity(0.45)),lineWidth:1)
-            var half=Path();half.move(to:CGPoint(x:mx,y:field.minY));half.addLine(to:CGPoint(x:mx,y:field.maxY));ctx.stroke(half,with:.color(.white.opacity(0.45)))
-            ctx.stroke(Path(ellipseIn:CGRect(x:mx-18,y:my-18,width:36,height:36)),with:.color(.white.opacity(0.45)))
-            let boxWidth=field.width*0.15,boxHeight=field.height*0.58
-            for x in [field.minX,field.maxX-boxWidth]{
-                ctx.stroke(Path(CGRect(x:x,y:my-boxHeight/2,width:boxWidth,height:boxHeight)),with:.color(.white.opacity(0.4)))
-            }
-            let rows=[1]+shape.split(separator:"-").compactMap{Int($0)};var index=0
-            for (r,count) in rows.enumerated(){for j in 0..<count{
-                let x=field.minX+field.width*(0.08+0.83*CGFloat(r)/CGFloat(max(1,rows.count-1)))
-                let y=field.minY+field.height*CGFloat(j+1)/CGFloat(count+1)
-                let circle=Path(ellipseIn:CGRect(x:x-12,y:y-12,width:24,height:24))
-                let number=numbers.indices.contains(index) ? numbers[index]:nil
-                if number != nil {
-                    ctx.fill(circle,with:.color(.white))
-                    ctx.stroke(circle,with:.color(r==0 ? Color(hex:"DFAC43"):Color(hex:color)),lineWidth:3)
-                }else{
-                    ctx.stroke(circle,with:.color(.white.opacity(0.8)),style:StrokeStyle(lineWidth:1,dash:[3,2]))
+    @ScaledMetric(relativeTo:.body) private var numberFont:CGFloat=15
+
+    var body:some View {
+        Canvas { context,size in
+            let field=CGRect(origin:.zero,size:size).insetBy(dx:14,dy:13)
+            drawField(in:context,field:field)
+            let lines=formationLines(shape)
+            let depth=CGFloat(max(1,lines.count-1))
+            let spacing=field.height/CGFloat((lines.map(\.count).max() ?? 5)+1)
+            let radius=min(19,min(spacing*0.41,max(14,numberFont*0.94)))
+            for (line,slots) in lines.enumerated() {
+                let x=field.minX+field.width*(0.09+0.82*CGFloat(line)/depth)
+                for (row,slot) in slots.enumerated() {
+                    let y=field.minY+field.height*CGFloat(row+1)/CGFloat(slots.count+1)
+                    let number=numbers.indices.contains(slot) ? numbers[slot]:nil
+                    marker(number,keeper:line==0,center:CGPoint(x:x,y:y),radius:radius,in:context)
                 }
-                let text=Text(number.map(String.init) ?? "–").font(.system(size:13,weight:.heavy)).foregroundColor(number==nil ? .white:Ink.black)
-                ctx.draw(text,at:CGPoint(x:x,y:y));index+=1
-            }}
-        }.frame(height:190).background(Ink.forest)
-            .accessibilityElement(children:.ignore)
-            .accessibilityLabel(Text(l.tr("阵型图","Formation board","布陣図")))
-            .accessibilityValue(Text(shape))
+            }
+        }
+        .frame(height:min(284,max(214,numberFont*13)))
+        .background(Ink.forest)
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel(l.tr("阵型图","Formation board","布陣図"))
+        .accessibilityValue(Text(verbatim:shape+" · "+numbers.map{$0.map(String.init) ?? "–"}.joined(separator:", ")))
+    }
+
+    private func drawField(in context:GraphicsContext,field:CGRect) {
+        let stripes=8
+        let width=field.width/CGFloat(stripes)
+        for strip in 0..<stripes {
+            let rect=CGRect(x:field.minX+CGFloat(strip)*width,y:field.minY,width:width+0.2,height:field.height)
+            context.fill(Path(rect),with:.color(strip.isMultiple(of:2) ? Color(hex:"225E48"):Color(hex:"28694F")))
+        }
+        let line=GraphicsContext.Shading.color(.white.opacity(0.56))
+        context.stroke(Path(field),with:line,lineWidth:1)
+        var midline=Path()
+        midline.move(to:CGPoint(x:field.midX,y:field.minY));midline.addLine(to:CGPoint(x:field.midX,y:field.maxY))
+        context.stroke(midline,with:line,lineWidth:1)
+        let radius=field.height*0.126
+        context.stroke(Path(ellipseIn:CGRect(x:field.midX-radius,y:field.midY-radius,width:radius*2,height:radius*2)),with:line,lineWidth:1)
+        context.fill(Path(ellipseIn:CGRect(x:field.midX-2,y:field.midY-2,width:4,height:4)),with:line)
+        let areas:[(CGFloat,CGFloat)]=[(0.156,0.58),(0.055,0.27)]
+        for isHome in [true,false] {
+            for (length,height) in areas {
+                let box=CGRect(x:isHome ? field.minX:field.maxX-length*field.width,
+                               y:field.midY-height*field.height/2,width:length*field.width,height:height*field.height)
+                context.stroke(Path(box),with:line,lineWidth:1)
+            }
+        }
+    }
+
+    private func marker(_ number:Int?,keeper:Bool,center:CGPoint,radius:CGFloat,in context:GraphicsContext) {
+        let markerRect=CGRect(x:center.x-radius,y:center.y-radius,width:radius*2,height:radius*2)
+        let marker=Path(ellipseIn:markerRect)
+        let kit=keeper ? "F6D27D":color
+        if number != nil {
+            context.fill(Path(ellipseIn:markerRect.offsetBy(dx:0,dy:2)),with:.color(.black.opacity(0.36)))
+            context.fill(marker,with:.color(Color(hex:kit)))
+            context.stroke(marker,with:.color(.white),lineWidth:1.7)
+        } else {
+            context.fill(marker,with:.color(Ink.forest))
+            context.stroke(marker,with:.color(.white.opacity(0.8)),style:StrokeStyle(lineWidth:1,dash:[3,2]))
+        }
+        let ink:Color=number == nil ? .white:shirtNumberInk(kit)
+        let text=Text(verbatim:number.map(String.init) ?? "–")
+            .font(.system(size:min(numberFont,radius*1.14),weight:.heavy,design:.rounded).monospacedDigit()).foregroundColor(ink)
+        context.draw(text,at:center)
+    }
+
+    private func shirtNumberInk(_ kit:String)->Color {
+        guard let rgb=Int(kit.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16) else{return .white}
+        func linear(_ byte:Int)->Double {
+            let channel=Double(byte)/255
+            return channel<=0.04045 ? channel/12.92:pow((channel+0.055)/1.055,2.4)
+        }
+        let luminance=0.2126*linear((rgb>>16)&255)+0.7152*linear((rgb>>8)&255)+0.0722*linear(rgb&255)
+        return luminance>0.179 ? .black:.white
     }
 }
-

@@ -7,8 +7,10 @@ struct MatchRoom:View{
     @State private var confirmExit=false
     var body:some View{
         ScrollView{if let g=matchDisplay.game{VStack(alignment:.leading,spacing:15){
-            HStack{Text(g.phase=="final" ? l.tr("全场结束","FULL TIME","試合終了"):g.phase=="break" ? l.tr("中场休息","HALF TIME","ハーフタイム"):l.tr("比赛进行中","LIVE MATCH","試合中")).font(.caption.monospaced().weight(.bold)).foregroundStyle(Ink.leaf);Spacer();Text(clock(g)).font(.headline.monospacedDigit()).foregroundStyle(.white)}
-            HStack{if let c=l.club(g.teams[0].club){Crest(club:c);Text(c.id)};Spacer();Text("\(g.score[0]) : \(g.score[1])").font(.system(size:41,weight:.heavy,design:.rounded)).monospacedDigit();Spacer();if let c=l.club(g.teams[1].club){Text(c.id);Crest(club:c)}}.font(.headline).foregroundStyle(.white)
+            MatchScoreboard(home:l.club(g.teams[0].club)?.name(l.language) ?? g.teams[0].club,
+                            away:l.club(g.teams[1].club)?.name(l.language) ?? g.teams[1].club,
+                            score:g.score,clock:clock(g),
+                            state:g.phase=="final" ? l.tr("全场结束","Full time","試合終了"):g.phase=="break" ? l.tr("中场休息","Half-time","ハーフタイム"):l.tr("比赛进行中","Live match","試合中"))
             MatchPresentation(game:g)
             if g.phase=="playing",let added=g.added {
                 Label(l.tr("本半场至少补时 \(added/60) 分钟","At least \(added/60) minutes added this half","このハーフの追加時間は最低\(added/60)分"),systemImage:"timer").font(.subheadline.bold()).foregroundStyle(Ink.leaf)
@@ -19,7 +21,6 @@ struct MatchRoom:View{
                 Text(l.tr("\(team.club) 场上 \(n) 人","\(team.club) · \(n) players on the pitch","\(team.club)・現在ピッチに\(n)人"))
                     .font(.caption.bold()).foregroundStyle(Ink.leaf)
             }
-            MatchDataProvenance(game:g).font(.caption).tint(Ink.leaf).foregroundStyle(.white)
             if l.canControl(g) {
                 HStack(spacing:12){
                     Button{panel = .formation}label:{Label(l.tr("阵型","Formation","フォーメーション"),systemImage:"rectangle.3.group").frame(maxWidth:.infinity,minHeight:32)}
@@ -33,6 +34,7 @@ struct MatchRoom:View{
                 ReplayLink(id:g.fixture).foregroundStyle(Ink.leaf)
                 NavigationLink{ReportView(sim:true,id:g.fixture)}label:{Label(l.tr("赛后统计","Match report","試合記録"),systemImage:"list.bullet.rectangle").foregroundStyle(Ink.leaf)}
             }
+            MatchDataProvenance(game:g).font(.caption).tint(Ink.leaf).foregroundStyle(.white)
             Text(l.tr("文字解说","Commentary","実況")).font(.headline).foregroundStyle(.white).padding(.top,5)
             LazyVStack(alignment:.leading,spacing:12){
                 ForEach(g.events){e in HStack(alignment:.firstTextBaseline,spacing:12){Text(e.stamp).font(.caption.monospacedDigit()).foregroundStyle(Ink.leaf).frame(minWidth:44,alignment:.leading);Text(matchCommentary(e,g,l)).font(.subheadline).foregroundStyle(.white);Spacer()}.padding(.vertical,4)}
@@ -346,7 +348,7 @@ private struct SwapChoice: Identifiable {
     var payload:[String:String]{["out":off,"in":on]}
 }
 
-private struct SubstitutionView: View {
+struct SubstitutionView: View {
     @EnvironmentObject var l:LeagueStore
     @EnvironmentObject var matchDisplay:MatchDisplay
     @Environment(\.dismiss) private var dismiss

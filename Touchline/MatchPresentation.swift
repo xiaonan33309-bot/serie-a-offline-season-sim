@@ -33,6 +33,61 @@ struct MatchMomentCursor {
     }
 }
 
+struct MatchScoreboard: View {
+    @EnvironmentObject private var league: LeagueStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo:.title) private var scoreSize:CGFloat = 38
+    let home, away:String
+    let score:[Int]?
+    let clock, state:String
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack(spacing:8) {
+                Capsule().fill(Ink.leaf).frame(width:16,height:4).accessibilityHidden(true)
+                Text(state).font(.caption.weight(.bold)).foregroundStyle(Ink.leaf)
+                Spacer()
+                Text(clock).font(.headline.monospacedDigit())
+            }
+            Divider().overlay(Color.white.opacity(0.32))
+            if typeSize.isAccessibilitySize {
+                ForEach(0..<2,id:\.self){ side in
+                    HStack{
+                        team(side,align:.leading)
+                        Spacer()
+                        Text(value(side)).font(.title.bold().monospacedDigit())
+                    }
+                }
+            } else {
+                HStack(alignment:.center,spacing:7) {
+                    team(0,align:.leading).frame(maxWidth:.infinity,alignment:.leading)
+                    HStack(spacing:5){
+                        Text(value(0)); Text("–").foregroundStyle(Ink.leaf); Text(value(1))
+                    }.font(.system(size:scoreSize,weight:.heavy,design:.rounded)).monospacedDigit().fixedSize()
+                    team(1,align:.trailing).frame(maxWidth:.infinity,alignment:.trailing)
+                }
+            }
+        }.padding(15).foregroundStyle(.white)
+            .background(LinearGradient(colors:[Color(hex:"174B3C"),Color(hex:"102E29")],
+                                       startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:15))
+            .overlay{RoundedRectangle(cornerRadius:15).strokeBorder(.white.opacity(0.18),lineWidth:1)}
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel([state,clock,home,value(0),away,value(1)].joined(separator:", "))
+    }
+    private func value(_ side:Int)->String{
+        guard let score,score.indices.contains(side) else{return "—"}
+        return String(score[side])
+    }
+    private func team(_ side:Int,align:HorizontalAlignment)->some View{
+        VStack(alignment:align,spacing:4){
+            Text(side==0 ? league.tr("主队","Home","ホーム"):league.tr("客队","Away","アウェイ"))
+                .font(.caption2.weight(.semibold)).foregroundStyle(Ink.leaf)
+            Text(side==0 ? home:away).font(.headline).multilineTextAlignment(side==0 ? .leading:.trailing)
+                .fixedSize(horizontal:false,vertical:true)
+        }
+    }
+}
+
 struct MatchPresentation: View {
     let game: LiveGame
     var body: some View {

@@ -692,7 +692,7 @@ struct MyClubView:View {
                 }
             }
         }
-        .navigationTitle(league.tr("我的球队","My club","マイクラブ"))
+        .navigationTitle(league.tr("我的球队","My Club","クラブ"))
         .searchable(text:$search,prompt:league.tr("搜索本队球员","Find a squad player","所属選手を検索"))
         .onChange(of:league.clubID){_,_ in search=""}
     }
@@ -703,7 +703,9 @@ struct MyClubView:View {
         let upcoming=(league.book?.fixtures ?? []).filter { f in
             (f.home==club.id || f.away==club.id) && (f.kickoff.map{$0>now} ?? (f.day>=today))
                 && (f.status=="scheduled" || f.status=="unconfirmed")
-        }.sorted { ($0.round,$0.kickoff ?? .greatestFiniteMagnitude) < ($1.round,$1.kickoff ?? .greatestFiniteMagnitude) }
+        }.sorted {
+            ($0.day,$0.kickoff ?? .greatestFiniteMagnitude,$0.id) < ($1.day,$1.kickoff ?? .greatestFiniteMagnitude,$1.id)
+        }
         return upcoming.first { f in
             let action=fixtureAction(f,in:league)
             return action == .lineup || action == .start

@@ -1042,9 +1042,9 @@ extension DeviceTests {
             ("意甲13轮进球与预期进球对比：拉齐奥超最多，威尼斯最差", "懂球帝", "2026-12-01T21:58:00Z",
              "CBMiV0FVX3lxTE10bnZrWUFzcnhVbGt6bktiQnRlSnJCTE5lcEdfOXdjWUZUVWlUU1hFcTI4a1Zjdjk2Q1RTbGozZW1udldmcXkydnNQckpPcWxaSjAtaDNlRQ"),
             ("加斯佩里尼达成意甲执教650场，成历史第四人", "懂球帝", "2026-11-29T18:25:00Z",
-             "CBMiVkFVX3lxTE5Rd3NzUmJZMFpySFlLaHZ2Q1V0RWQ0cnlVYmpXcEM1dnNPNG4wckRnNUNxRl8yNHZrNjVuRlhubFBGbVM3NS1xOVJkMS1EQklXVTZPX0Z3"),
-            ("阿莱格里上次意甲两连胜是在三月，尚未带那不勒斯达成此成就", "懂球帝", "2026-11-29T18:12:00Z",
-             "CBMiV0FVX3lxTE1jOV9DRHZYdzN3ODBuSUNXdkpCMjNWVWJVXzc3Y1VtdTdYZ1RaYl8wNzRLMHpYME5ycUJNU29aNF9NUUhzSFpLNU5IRGswOGhmVmMtTGh1WQ")
+             "CBMiV0FVX3lxTE1qcWctUG1kNGpELUV3d2RiaE00eVEwT2h2OVYwb05OOFM4a1lFVzlqSjBmeHdCUlFQTy1ucFFHbnROMWdfaC1vODc5dzJaTmoxNWNDYXhEMA"),
+            ("意甲：穆阿尼遭直红杜维卡斯双响 尤文0-3惨败科莫", "央视网体育", "2026-11-30T00:54:45Z",
+             "CBMie0FVX3lxTFBQem94d3VlSjRMUWIzdzVNRm1JZENEZW16Y3FPbTRFU1V3VnFpRWY5d3YzQTVzT0prZUFIMDlCcVBIX1Qzck56TWJyaGJKNl9Qa0Jxbkx5cXdTSjgwMDhRTGlEVURiMU1vWUVmUFVOZHNzTnlYemZlSDY5SQ")
         ].map { title, publisher, timestamp, id in
             let link = try XCTUnwrap(URL(string: "https://news.google.com/rss/articles/\(id)?oc=5"))
             XCTAssertTrue(LeagueNewsFeed.isArticleURL(link))

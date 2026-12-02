@@ -601,10 +601,21 @@ final class LeagueStore: ObservableObject {
         }
     }
     var nextFixture: Fixture? {
-        let time=now,today=String(Date(timeIntervalSince1970:time).ISO8601Format().prefix(10))
-        return book?.fixtures.filter{
-            ($0.home==clubID || $0.away==clubID) && $0.status != "final" && ($0.kickoff.map{$0>time} ?? ($0.day>=today))
-        }.min{($0.round,$0.kickoff ?? .greatestFiniteMagnitude)<($1.round,$1.kickoff ?? .greatestFiniteMagnitude)}
+        upcomingFixtures(for:clubID,at:now).first
+    }
+    func upcomingFixtures(for team:String,at time:Double)->[Fixture] {
+        let today=String(Date(timeIntervalSince1970:time).ISO8601Format().prefix(10))
+        let matches=(book?.fixtures ?? []).filter { fixture in
+            (fixture.home==team || fixture.away==team) && fixture.status != "final"
+                && (fixture.kickoff.map{$0>time} ?? (fixture.day>=today))
+        }
+        // A rescheduled game can be played after a later round. A date-only fixture
+        // follows confirmed kickoffs on that date, without inventing a kickoff time.
+        return matches.map { fixture in
+            (fixture.kickoff.map { String(Date(timeIntervalSince1970:$0).ISO8601Format().prefix(10)) } ?? fixture.day, fixture)
+        }.sorted { a,b in
+            (a.0,a.1.kickoff ?? .infinity,a.1.round,a.1.id) < (b.0,b.1.kickoff ?? .infinity,b.1.round,b.1.id)
+        }.map { $0.1 }
     }
     func gate(_ f: Fixture)->String {
         let used=abandonedIDs.contains(f.id) || saved.contains{$0.id==f.id} || returnableMatches.contains{$0.id==f.id}

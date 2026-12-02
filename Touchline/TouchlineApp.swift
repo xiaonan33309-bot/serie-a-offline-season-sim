@@ -348,59 +348,120 @@ struct Matchday:View {
         _launchUpdateAnswered=launchUpdateAnswered
     }
     var body:some View{
-        ScrollView{VStack(alignment:.leading,spacing:12){
-            if let team=l.club(l.clubID){
+        ScrollView {
+            if let team=l.club(l.clubID) {
                 let fixtures=(l.book?.fixtures ?? []).filter{$0.home==team.id || $0.away==team.id}
                 TimelineView(.explicit(fixtureActionDates(fixtures,now:l.now))){_ in
+                    let upcoming=l.upcomingFixtures(for:team.id,at:l.now)
                     let active=l.returnableMatches.compactMap{l.fixture($0.id)}.filter{$0.home==team.id || $0.away==team.id}
-                    if let featured=active.first ?? l.nextFixture {
-                        featuredCard(featured,team:team)
-                        ForEach(active.dropFirst()){ f in
-                            NavigationLink{FixtureView(id:f.id)}label:{
-                                Label((l.club(f.home)?.name(l.language) ?? f.home)+" – "+(l.club(f.away)?.name(l.language) ?? f.away),systemImage:"play.circle")
+                    let featured=active.first ?? upcoming.first
+                    let pinned=Set(active.map(\.id)).union([featured?.id].compactMap{$0})
+                    let following=Array(upcoming.lazy.filter{!pinned.contains($0.id)}.prefix(3))
+                    let past=fixtures.filter{$0.status=="final"}.sorted{($0.day,$0.round)>($1.day,$1.round)}
+                    VStack(alignment:.leading,spacing:12) {
+                        if let featured {
+                            featuredCard(featured,team:team)
+                            ForEach(active.dropFirst()){ f in
+                                NavigationLink{FixtureView(id:f.id)}label:{
+                                    Label((l.club(f.home)?.name(l.language) ?? f.home)+" – "+(l.club(f.away)?.name(l.language) ?? f.away),systemImage:"play.circle")
+                                }
                             }
+                        } else {
+                            NavigationLink{LineupView(club:team)}label:{
+                                Label(l.tr("阵型与首发","Formation & XI","フォーメーション・先発"),systemImage:"rectangle.3.group")
+                            }.frame(minHeight:44)
                         }
-                    } else {
-                        NavigationLink{LineupView(club:team)}label:{
-                            Label(l.tr("阵型与首发","Formation & XI","フォーメーション・先発"),systemImage:"rectangle.3.group")
-                        }
+                        MatchdayNewsView(preview:true)
+                        if !following.isEmpty { upcomingList(following,team:team) }
+                        if !past.isEmpty { recentResults(past) }
+                        if following.isEmpty && past.isEmpty { squadPreview(team) }
+                        LaunchDataPrompt(answered:$launchUpdateAnswered)
+                    }.padding(.horizontal,14).padding(.vertical,6)
+                }
+            }
+        }.background(Ink.paper)
+        .navigationTitle(l.club(l.clubID)?.name(l.language) ?? l.tr("比赛日","Matchday","マッチデー")).navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func upcomingList(_ fixtures:[Fixture],team:Club)->some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text(l.tr("本队后续赛程","Upcoming fixtures","今後の日程")).font(.headline)
+            VStack(spacing:0) {
+                ForEach(fixtures) { f in
+                    if f.id != fixtures.first?.id { Divider() }
+                    let isHome=f.home==team.id
+                    let opponent=isHome ? f.away : f.home
+                    NavigationLink { FixtureView(id:f.id) } label: {
+                        HStack(spacing:10) {
+                            if let club=l.club(opponent){Crest(club:club,size:30)}
+                            VStack(alignment:.leading,spacing:2) {
+                                let venue=isHome ? l.tr("主场","Home","ホーム") : l.tr("客场","Away","アウェイ")
+                                Text(venue+" · "+(l.club(opponent)?.name(l.language) ?? opponent)).font(.subheadline.bold())
+                                Text(f.kickoff.map(l.language.kickoffLabel) ?? l.tr("开球时间待定","Kickoff TBC","開始時刻未定")).font(.caption).foregroundStyle(Ink.quiet)
+                            }
+                            Spacer(minLength:4)
+                            Text(l.tr("第 \(f.round) 轮","MD \(f.round)","第\(f.round)節")).font(.caption.monospacedDigit()).foregroundStyle(Ink.quiet)
+                            Image(systemName:"chevron.forward").font(.caption2).foregroundStyle(Ink.quiet)
+                        }.frame(minHeight:44).padding(.vertical,3).padding(.horizontal,10).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }.background(.white,in:RoundedRectangle(cornerRadius:12))
+        }.foregroundStyle(Ink.black)
+    }
+
+    @ViewBuilder private func squadPreview(_ team:Club)->some View {
+        let squad=(l.book?.players ?? []).filter{$0.club==team.id}.sorted{($0.number ?? 100,$0.id)<($1.number ?? 100,$1.id)}
+        if !squad.isEmpty {
+            VStack(alignment:.leading,spacing:4) {
+                HStack {
+                    Text(l.tr("本队名单","Squad","所属選手")).font(.headline)
+                    Spacer()
+                    NavigationLink { RosterView(club:team) } label: {
+                        Text(l.tr("全部 \(squad.count) 人","All \(squad.count)","全\(squad.count)人")).font(.subheadline).frame(minHeight:44)
                     }
                 }
-            }
-            let past=(l.book?.fixtures ?? []).filter{($0.home==l.clubID || $0.away==l.clubID) && $0.status=="final"}.sorted{($0.day,$0.round)>($1.day,$1.round)}
-            if !past.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(l.tr("近期赛果","Recent results","最近の試合結果")).font(.title3.weight(.bold)).foregroundStyle(Ink.black)
-                    VStack(spacing: 0) {
-                        ForEach(Array(past.prefix(3))) { f in
-                            if f.id != past.first?.id { Divider() }
-                            NavigationLink { ReportView(sim:false,id:f.id) } label: {
-                                VStack(alignment:.leading,spacing:6){
-                                    HStack(spacing:7){
-                                        Text(l.tr("第 \(f.round) 轮","Matchday \(f.round)","第\(f.round)節"))
-                                        if let score=f.score,score.count==2 {
-                                            let margin=(score[0]-score[1])*(f.home==l.clubID ? 1:-1)
-                                            Circle().fill(margin>0 ? Ink.green : margin<0 ? Color(hex:"A13F35"):Ink.quiet)
-                                                .frame(width:6,height:6).accessibilityHidden(true)
-                                            Text(margin>0 ? l.tr("胜","Win","勝利") : margin<0 ? l.tr("负","Loss","敗戦") : l.tr("平","Draw","引き分け"))
-                                        }
-                                    }.font(.caption.monospaced().weight(.semibold)).foregroundStyle(Ink.quiet)
-                                    FixtureMatchup(f:f)
-                                }.padding(.horizontal,14).padding(.vertical,10).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                            if l.saved.contains(where:{$0.id==f.id}){
-                                ReplayLink(id:f.id).font(.subheadline)
-                                    .frame(maxWidth:.infinity,minHeight:44,alignment:.leading).padding(.horizontal,14)
-                                    .accessibilityHint(l.tr("查看这场比赛的模拟回放","Opens the replay of your simulation","この試合のシミュレーションを再生します"))
-                            }
-                        }
-                    }.background(.white, in: RoundedRectangle(cornerRadius:16))
-                        .overlay{RoundedRectangle(cornerRadius:16).strokeBorder(Ink.line,lineWidth:1).allowsHitTesting(false)}
+                ForEach(squad.prefix(4)) { p in
+                    NavigationLink { PlayerView(p:p) } label: {
+                        HStack(spacing:10){
+                            SquadNumber(number:p.number,keeper:p.role=="GK")
+                            Text(p.name(l.language)).font(.subheadline.bold())
+                            Spacer()
+                            Text(positionName(p.role,l:l)).font(.caption).foregroundStyle(Ink.quiet)
+                        }.foregroundStyle(Ink.black).frame(minHeight:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                 }
             }
-            LaunchDataPrompt(answered:$launchUpdateAnswered)
-        }.padding(.horizontal,14).padding(.vertical,6)}.background(Ink.paper)
-        .navigationTitle(l.club(l.clubID)?.name(l.language) ?? l.tr("比赛日","Matchday","マッチデー")).navigationBarTitleDisplayMode(.inline)
+        }
+    }
+    private func recentResults(_ past:[Fixture])->some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(l.tr("近期赛果","Recent results","最近の試合結果")).font(.title3.weight(.bold)).foregroundStyle(Ink.black)
+            VStack(spacing: 0) {
+                ForEach(Array(past.prefix(3))) { f in
+                    if f.id != past.first?.id { Divider() }
+                    NavigationLink { ReportView(sim:false,id:f.id) } label: {
+                        VStack(alignment:.leading,spacing:6){
+                            HStack(spacing:7){
+                                Text(l.tr("第 \(f.round) 轮","Matchday \(f.round)","第\(f.round)節"))
+                                if let score=f.score,score.count==2 {
+                                    let margin=(score[0]-score[1])*(f.home==l.clubID ? 1:-1)
+                                    Circle().fill(margin>0 ? Ink.green : margin<0 ? Color(hex:"A13F35"):Ink.quiet)
+                                        .frame(width:6,height:6).accessibilityHidden(true)
+                                    Text(margin>0 ? l.tr("胜","Win","勝利") : margin<0 ? l.tr("负","Loss","敗戦") : l.tr("平","Draw","引き分け"))
+                                }
+                            }.font(.caption.monospaced().weight(.semibold)).foregroundStyle(Ink.quiet)
+                            FixtureMatchup(f:f)
+                        }.padding(.horizontal,14).padding(.vertical,10).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    if l.saved.contains(where:{$0.id==f.id}){
+                        ReplayLink(id:f.id).font(.subheadline)
+                            .frame(maxWidth:.infinity,minHeight:44,alignment:.leading).padding(.horizontal,14)
+                            .accessibilityHint(l.tr("查看这场比赛的模拟回放","Opens the replay of your simulation","この試合のシミュレーションを再生します"))
+                    }
+                }
+            }.background(.white, in: RoundedRectangle(cornerRadius:16))
+                .overlay{RoundedRectangle(cornerRadius:16).strokeBorder(Ink.line,lineWidth:1).allowsHitTesting(false)}
+        }
     }
 
     private func featuredCard(_ f:Fixture,team:Club)->some View {

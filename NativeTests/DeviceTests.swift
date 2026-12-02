@@ -693,13 +693,139 @@ final class DeviceTests:XCTestCase {
 }
 
 extension DeviceTests {
+    @MainActor func testClubCalendarUsesRescheduledKickoffBeforeOriginalMatchdayAndUndatedTime() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = LeagueStore(databaseURL: file)
+        store.boot()
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-06T12:00:00Z")).timeIntervalSince1970
+        let matches = try XCTUnwrap(store.book?.fixtures.filter { $0.home == "MIL" || $0.away == "MIL" }.sorted { $0.round < $1.round })
+        var delayed = matches[0], first = matches[1], dateOnly = matches[2], started = matches[3], finished = matches[4]
+        delayed.status = "scheduled"; delayed.kickoff = now + 86_400
+        first.status = "scheduled"; first.kickoff = now + 3_600
+        dateOnly.status = "unconfirmed"; dateOnly.day = "2026-12-06"; dateOnly.kickoff = nil
+        started.status = "scheduled"; started.kickoff = now
+        finished.status = "final"; finished.kickoff = now + 600
+        var other = try XCTUnwrap(store.book?.fixtures.first { $0.home != "MIL" && $0.away != "MIL" })
+        other.status = "scheduled"; other.kickoff = now + 60
+        store.book?.fixtures = [delayed, started, dateOnly, other, finished, first]
+        XCTAssertEqual(store.upcomingFixtures(for: "MIL", at: now).map(\.id), [first.id, dateOnly.id, delayed.id])
+    }
+
+    @MainActor func testNewsPreviewAndFullListShareAnEditionCacheThroughAnOfflineRefresh() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let articles = try publishedHeadlines()
+        var calls = 0
+        let store = LeagueNewsStore(defaults: defaults, load: { edition in
+            calls += 1
+            XCTAssertEqual(edition, .zh)
+            guard calls == 1 else { throw URLError(.notConnectedToInternet) }
+            return articles
+        })
+        let home = try await store.headlines(for: .zh)
+        let full = try await store.headlines(for: .zh)
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(home.map(\.link), full.map(\.link))
+        do {
+            _ = try await store.headlines(for: .zh, force: true)
+            XCTFail("The simulated offline refresh should fail.")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .notConnectedToInternet)
+        }
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(store.cached(for: .zh).map(\.title), articles.map(\.title))
+        XCTAssertTrue(store.cached(for: .ja).isEmpty)
+    }
+
+    @MainActor func testMatchdayNewsInTheFullSeasonAndOfflineHome() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+        let suite = UUID().uuidString
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            preferences.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: file)
+        }
+        let db = try Database(url: file)
+        let uptime = MatchClock.continuous
+        let decemberFirst = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-01T07:30:00Z")).timeIntervalSince1970
+        try db.set("clock", [decemberFirst, uptime, Date().timeIntervalSince1970 - uptime])
+        let milan = LeagueStore(databaseURL: file)
+        milan.boot()
+        milan.clubID = "MIL"
+        milan.language = .zh
+        XCTAssertEqual(milan.book?.fixtures.count, 380)
+        let parma = try XCTUnwrap(milan.nextFixture)
+        XCTAssertEqual(parma.id, "26-MIL-PAR")
+        XCTAssertEqual(milan.gate(parma), "early")
+        XCTAssertEqual(milan.fixture("26-CAG-MIL")?.score, [0,1])
+
+        let articles = try publishedHeadlines()
+        // Old cache plus an offline refresh exercises the same feed fallback as the device.
+        preferences.set(try JSONEncoder().encode(articles), forKey: "league-news-v1-" + Language.zh.rawValue)
+        let offline = LeagueNewsStore(defaults: preferences, load: { _ in throw URLError(.notConnectedToInternet) })
+        let phone = CGSize(width: 375, height: 812)
+        try await captureStoreScreen("Home-News-375", view: RootView(), store: milan, display: milan.display,
+                                     viewport: phone, embedsNavigation: false, news: offline, preferences: preferences)
+
+        let sixHoursBefore = try XCTUnwrap(parma.kickoff) - 21_600
+        let pregameUptime = MatchClock.continuous
+        try db.set("clock", [sixHoursBefore, pregameUptime, Date().timeIntervalSince1970 - pregameUptime])
+        let pregame = LeagueStore(databaseURL: file)
+        pregame.boot()
+        pregame.clubID = "MIL"
+        pregame.language = .zh
+        XCTAssertEqual(pregame.book?.fixtures.count, 380)
+        XCTAssertEqual(pregame.nextFixture?.id, parma.id)
+        XCTAssertEqual(pregame.gate(parma), "open")
+        preferences.removeObject(forKey: "league-news-v1-" + Language.zh.rawValue)
+        let online = LeagueNewsStore(defaults: preferences, load: { _ in articles })
+        let savedHeadlines = try await online.headlines(for: .zh)
+        XCTAssertEqual(savedHeadlines.map(\.link), articles.map(\.link))
+        try await captureStoreScreen("Home-Open-News-375", view: RootView(), store: pregame, display: pregame.display,
+                                     viewport: phone, embedsNavigation: false, news: online, preferences: preferences)
+        try await captureStoreScreen("Season-News-375", view: RootView(initialTab: .season, initialSeasonSection: .news),
+                                     store: pregame, display: pregame.display, viewport: phone, embedsNavigation: false,
+                                     news: online, preferences: preferences)
+
+        preferences.set(false, forKey: "showMatchdayNews")
+        pregame.book?.fixtures = [parma]
+        let disabled = LeagueNewsStore(defaults: preferences, load: { _ in
+            XCTFail("The news switch must prevent feed downloads.")
+            return []
+        })
+        try await captureStoreScreen("Home-Sparse-NewsOff-375", view: RootView(), store: pregame, display: pregame.display,
+                                     viewport: phone, embedsNavigation: false, news: disabled, preferences: preferences)
+    }
+
+    // Exact headlines, dates and RSS links captured from the supported Chinese edition.
+    // Screenshots stay deterministic on CI and never depend on publisher availability.
+    private func publishedHeadlines() throws -> [LeagueHeadline] {
+        let records = [
+            ("意甲综合：AC米兰客场告捷 各项赛事四连胜", "新华网", "2026-12-01T06:53:26Z",
+             "CBMigAFBVV95cUxQTUZQdkpManJMVXdzNlVTUzJCUktUbk5UMGFybklLUE9PZTFkSkEyQkpBWnpiWHM4bUJwMkw4cWR2Y3BLU0xXTmZMN1B2Z012ZC1lM2UwdWdjT2xfQzNybmN0Y3FpMDA0TVZ1a2FwWWx5RDZRUjdPYlRjQWR0YTk3SA"),
+            ("[图]意甲：拉比奥制胜球 AC米兰1-0胜卡利亚里", "央视网体育", "2026-11-30T23:57:00Z",
+             "CBMie0FVX3lxTE1mbVRfdzZLVlJ3TFhtZTVwbzI3RUtHd29hMnM1QUxFMDkwdDhTUnhyYW9MX3ZBaWdPLUx4Rk1zZ3ZtVnhsaDBFQzdfQU0yLVdNTmtpY1YxT0Q2dHBUblotaUhLeHNrLTg3X2hRV08zS0RJd1Nvc1hKYVpMZw"),
+            ("意甲综合：科莫三球完胜尤文", "新华网", "2026-11-30T09:20:47Z",
+             "CBMihwFBVV95cUxQdktrdm5tMXV0SllrM0t1Tng4Zmc2YmNtazNMUUJOeThzbmtEODBOQS1Ua2h6UDJ6dFNXVHNxRzhXdUd4Mjd2Z0JQbWhldGNCM1JKUWpob2xjMjM5TEdMRnh5eXdxMk41b3VSTy1lQUxkV2QtR3ZPdVRWUkJkMU45Ukhqc3daZDg")
+        ]
+        let dates = ISO8601DateFormatter()
+        return try records.map { title, publisher, timestamp, article in
+            let link = try XCTUnwrap(URL(string: "https://news.google.com/rss/articles/\(article)?oc=5"))
+            XCTAssertTrue(LeagueNewsFeed.isArticleURL(link))
+            return LeagueHeadline(title: title, publisher: publisher, published: try XCTUnwrap(dates.date(from: timestamp)), link: link)
+        }
+    }
+
     @MainActor func testStoreScreenCapturesUseActualMatchViews() async throws {
         let vm = try Runtime()
         var season = try JSONDecoder().decode(Season.self, from: Data(Runtime.resource("season", "json").utf8))
         let index = try XCTUnwrap(season.fixtures.firstIndex { $0.home == "INT" && $0.away == "MIL" })
         var fixture = season.fixtures[index]
-        let start: Double = 1_800_000_000
-        let kickoff = start + 21_600
+        // Assign an exact kickoff to the bundled derby on its own matchday.
+        let kickoff = try XCTUnwrap(ISO8601DateFormatter().date(from: fixture.day + "T14:00:00Z")).timeIntervalSince1970
+        let start = kickoff - 21_600
         fixture.status = "scheduled"
         fixture.kickoff = kickoff
         fixture.score = nil
@@ -740,8 +866,8 @@ extension DeviceTests {
         try await captureStoreScreen("Flow-01-Club",view:RootView(),store:beforeKickoff,display:beforeKickoff.display,
                                      viewport:phone, embedsNavigation:false)
         beforeKickoff.clubID = fixture.home
-        // Keep this walkthrough on one local fixture; the engine, views and saved states are the same ones used on device.
-        beforeKickoff.book?.fixtures = [fixture]
+        XCTAssertEqual(beforeKickoff.book?.fixtures.count, 380)
+        XCTAssertEqual(beforeKickoff.nextFixture?.id, fixture.id)
         XCTAssertEqual(beforeKickoff.gate(fixture),"open")
         try await captureStoreScreen("Flow-02-Matchday",view:RootView(),store:beforeKickoff,display:beforeKickoff.display,
                                      viewport:phone, embedsNavigation:false)
@@ -861,7 +987,7 @@ extension DeviceTests {
 
     @MainActor private func captureStoreScreen<Screen: View>(
         _ name: String, view: Screen, store: LeagueStore, display: MatchDisplay, requiresPitch: Bool = false,
-        viewport: CGSize? = nil, embedsNavigation: Bool = true
+        viewport: CGSize? = nil, embedsNavigation: Bool = true, news: LeagueNewsStore? = nil, preferences: UserDefaults? = nil
     ) async throws {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = try XCTUnwrap(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
@@ -869,11 +995,21 @@ extension DeviceTests {
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
         window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(preferences ?? UserDefaults(suiteName: suite))
+        defer { if preferences == nil { defaults.removePersistentDomain(forName: suite) } }
+        let headlines = try publishedHeadlines()
+        let feed = news ?? LeagueNewsStore(defaults: defaults, load: { $0 == .zh ? headlines : [] })
+        if news == nil, store.language.resolved == .zh {
+            _ = try await feed.headlines(for: .zh)
+        }
         let content = Group {
             if embedsNavigation { NavigationStack { view } } else { view }
         }
             .environmentObject(store).environmentObject(display)
             .environment(\.locale, store.language.locale)
+            .environment(\.leagueNewsStore, feed)
+            .defaultAppStorage(defaults)
             .preferredColorScheme(.light).tint(Ink.green)
         let host = UIHostingController(rootView: content)
         let drawingView: UIView

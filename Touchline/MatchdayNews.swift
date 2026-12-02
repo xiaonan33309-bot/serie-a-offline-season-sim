@@ -104,70 +104,172 @@ final class HeadlineParser: NSObject, XMLParserDelegate {
     }
 }
 
+final class LeagueNewsStore {
+    private struct Request {
+        let task: Task<[LeagueHeadline], Error>
+        var readers: Set<UUID>
+    }
+
+    private let defaults: UserDefaults
+    private let load: (Language) async throws -> [LeagueHeadline]
+    @MainActor private var requests: [Language: Request] = [:]
+
+    init(defaults: UserDefaults = .standard,
+         load: @escaping (Language) async throws -> [LeagueHeadline] = LeagueNewsFeed.load(for:)) {
+        self.defaults = defaults
+        self.load = load
+    }
+
+    private func key(for edition: Language) -> String { "league-news-v1-" + edition.rawValue }
+
+    func cached(for edition: Language) -> [LeagueHeadline] {
+        guard let data = defaults.data(forKey: key(for: edition)),
+              let saved = try? JSONDecoder().decode([LeagueHeadline].self, from: data) else { return [] }
+        return saved.filter { LeagueNewsFeed.isArticleURL($0.link) }
+    }
+
+    @MainActor func headlines(for edition: Language, force: Bool = false) async throws -> [LeagueHeadline] {
+        try Task.checkCancellation()
+        let key = key(for: edition)
+        if !force, let updated = defaults.object(forKey: key + "-updated") as? Date,
+           (0..<1800.0).contains(-updated.timeIntervalSinceNow) {
+            let saved = cached(for: edition)
+            if !saved.isEmpty { return saved }
+        }
+
+        let reader = UUID()
+        let task: Task<[LeagueHeadline], Error>
+        if let pending = requests[edition] {
+            task = pending.task
+            requests[edition]?.readers.insert(reader)
+        } else {
+            task = Task { try await load(edition) }
+            requests[edition] = Request(task: task, readers: [reader])
+        }
+        defer { release(reader, edition: edition) }
+        return try await withTaskCancellationHandler {
+            let fresh = try await task.value
+            try Task.checkCancellation()
+            guard !fresh.isEmpty else { throw URLError(.resourceUnavailable) }
+            defaults.set(try JSONEncoder().encode(fresh), forKey: key)
+            defaults.set(Date(), forKey: key + "-updated")
+            return fresh
+        } onCancel: {
+            Task { @MainActor in self.release(reader, edition: edition) }
+        }
+    }
+
+    @MainActor private func release(_ reader: UUID, edition: Language) {
+        guard requests[edition]?.readers.remove(reader) != nil,
+              let request = requests[edition], request.readers.isEmpty else { return }
+        requests[edition] = nil
+        request.task.cancel()
+    }
+}
+
+private enum LeagueNewsStoreKey: EnvironmentKey {
+    static let defaultValue = LeagueNewsStore()
+}
+
+extension EnvironmentValues {
+    var leagueNewsStore: LeagueNewsStore {
+        get { self[LeagueNewsStoreKey.self] }
+        set { self[LeagueNewsStoreKey.self] = newValue }
+    }
+}
+
 struct MatchdayNewsView: View {
     @EnvironmentObject private var league: LeagueStore
-    @Environment(\.scenePhase) private var phase
     @AppStorage("showMatchdayNews") private var enabled = true
-    @State private var headlines: [LeagueHeadline] = []
-    @State private var loading = false
-    @State private var failed = false
-    @State private var retry = 0
-    @State private var selectedArticle: LeagueHeadline?
-
-    private var edition: Language { league.language.resolved }
-    private var refreshKey: String { "\(edition.rawValue)-\(phase == .active)-\(enabled)-\(retry)" }
+    var preview = false
 
     var body: some View {
-        Group {
-            if enabled {
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(headlines) { item in
-                        Button {
-                            selectedArticle = item
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: item.title).font(.subheadline.weight(.semibold)).foregroundStyle(Ink.black)
-                                HStack {
-                                    Text(verbatim: item.publisher)
-                                    Text(item.published, format: .dateTime.month().day())
-                                    Image(systemName: "chevron.forward").accessibilityHidden(true)
-                                }.font(.caption).foregroundStyle(Ink.quiet)
-                            }.frame(maxWidth: .infinity, minHeight:44, alignment: .leading).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint(league.tr("在应用内阅读新闻","Read article in the app","アプリ内で記事を開きます"))
-                    }
-                    if failed || (headlines.isEmpty && !loading) {
-                        Text(failed && !headlines.isEmpty
-                             ? league.tr("上次保存的新闻","Showing saved headlines","保存済みのニュース")
-                             : league.tr("暂时没有可用新闻","No headlines available right now","現在取得できるニュースはありません"))
-                            .font(.caption).foregroundStyle(.secondary)
-                        Button(league.tr("刷新新闻","Refresh news","ニュースを更新")) { retry += 1 }.font(.footnote)
-                    } else if loading && headlines.isEmpty { ProgressView() }
-                }.padding(.horizontal,16).padding(.vertical,4)
+        if enabled {
+            LeagueNewsList(edition: league.language.resolved, preview: preview)
+                .id(league.language.resolved)
+        }
+    }
+}
+
+private struct LeagueNewsList: View {
+    @EnvironmentObject private var league: LeagueStore
+    @Environment(\.leagueNewsStore) private var news
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var textSize
+    let edition: Language
+    let preview: Bool
+    @State private var headlines: [LeagueHeadline] = []
+    @State private var failed = false
+    @State private var retry = 0
+    @State private var lastRetry = 0
+    @State private var selectedArticle: LeagueHeadline?
+
+    private var heading: String { league.tr("意甲新闻", "Serie A news", "セリエAニュース") }
+    private var rows: ArraySlice<LeagueHeadline> { headlines.prefix(preview ? 2 : headlines.count) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if preview {
+                HStack {
+                    Text(heading).font(.title3.bold()).foregroundStyle(Ink.black)
+                    Spacer()
+                    NavigationLink {
+                        ScrollView { MatchdayNewsView() }
+                            .navigationTitle(heading).navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(league.tr("全部", "See all", "すべて"))
+                            Image(systemName: "chevron.forward").font(.caption2.bold())
+                        }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    }.accessibilityLabel(league.tr("查看全部意甲新闻", "See all Serie A news", "セリエAニュースをすべて見る"))
+                }
             }
-        }.fullScreenCover(item: $selectedArticle) { article in
-            MatchdayArticleReader(url: article.link) { selectedArticle = nil }
-                .ignoresSafeArea()
-        }.task(id: refreshKey) {
-            guard enabled, phase == .active else { return }
-            let language = edition
-            let key = "league-news-v1-" + language.rawValue
-            let saved = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([LeagueHeadline].self, from: $0) } ?? []
-            headlines = saved.filter { LeagueNewsFeed.isArticleURL($0.link) }
-            loading = true
+            ForEach(rows) { item in
+                Button { selectedArticle = item } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: item.title).font(.subheadline.weight(.semibold)).foregroundStyle(Ink.black)
+                            .lineLimit(preview && !textSize.isAccessibilitySize ? 2 : nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 8) {
+                            Text(verbatim: item.publisher)
+                            Text(item.published, format: .dateTime.month().day())
+                        }.font(.caption).foregroundStyle(Ink.quiet)
+                    }.padding(.vertical, 5)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityHint(league.tr("在应用内阅读新闻", "Read article in the app", "アプリ内で記事を開きます"))
+                if item.id != rows.last?.id { Divider() }
+            }
+            if failed {
+                HStack {
+                    Text(headlines.isEmpty ? league.tr("暂时没有可用新闻", "No headlines available", "現在ニュースを取得できません")
+                                           : league.tr("上次保存的新闻", "Showing saved headlines", "保存済みのニュース"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(league.tr("重试", "Retry", "再試行")) { retry += 1 }
+                        .font(.subheadline).frame(minHeight: 44)
+                }
+            } else if headlines.isEmpty {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityLabel(league.tr("正在载入新闻", "Loading headlines", "ニュースを読み込み中"))
+            }
+        }
+        .padding(.horizontal, preview ? 0 : 16)
+        .fullScreenCover(item: $selectedArticle) { article in
+            MatchdayArticleReader(url: article.link) { selectedArticle = nil }.ignoresSafeArea()
+        }
+        .task(id: "\(phase == .active)-\(retry)") {
+            headlines = news.cached(for: edition)
+            guard phase == .active else { return }
+            let force = retry != lastRetry
+            lastRetry = retry
             failed = false
             do {
-                let fresh = try await LeagueNewsFeed.load(for: language)
-                try Task.checkCancellation()
-                guard !fresh.isEmpty else { throw URLError(.resourceUnavailable) }
-                headlines = fresh
-                UserDefaults.standard.set(try JSONEncoder().encode(fresh), forKey: key)
+                headlines = try await news.headlines(for: edition, force: force)
             } catch {
-                guard !Task.isCancelled else { return }
-                failed = true
+                if !Task.isCancelled { failed = true }
             }
-            loading = false
         }
     }
 }

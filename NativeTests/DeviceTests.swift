@@ -929,6 +929,26 @@ extension DeviceTests {
         XCTAssertTrue(store.cached(for: .ja).isEmpty)
     }
 
+    @MainActor func testPartialNewsRefreshFillsTheFullListFromRecentSavedStories() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let now = Date()
+        func story(_ id: Int, age: TimeInterval) throws -> LeagueHeadline {
+            LeagueHeadline(title: "Serie A report \(id)", publisher: "Get Italian Football News",
+                           published: now.addingTimeInterval(-age),
+                           link: try XCTUnwrap(URL(string: "https://www.getfootballnewsitaly.com/reports/\(id)/")))
+        }
+        let previous = try (0..<24).map { try story($0, age: Double($0 + 1) * 3600) }
+        let expired = try story(90, age: 16 * 86_400)
+        defaults.set(try JSONEncoder().encode(previous + [expired]), forKey: "league-news-v1-" + Language.en.rawValue)
+        let latest = try story(99, age: 0)
+        let store = LeagueNewsStore(defaults: defaults, load: { _ in [latest, previous[0]] })
+        let result = try await store.headlines(for: .en, force: true)
+        XCTAssertEqual(result.map(\.id), [latest.id] + previous.prefix(19).map(\.id))
+        XCTAssertEqual(store.cached(for: .en).map(\.id), result.map(\.id))
+    }
+
     @MainActor func testEachForegroundVisitRefreshesEvenAWarmDirectPublisherCacheOnlyOnce() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -1007,9 +1027,35 @@ extension DeviceTests {
                            published: try XCTUnwrap(ISO8601DateFormatter().date(from: timestamp)),
                            link: try XCTUnwrap(URL(string: "https://n.dongqiudi.com/webapp/news.html?articleId=\(id)&from=tab_4")))
         }
-        let online = LeagueNewsStore(defaults: preferences, load: { _ in direct + articles })
+        // Google News zh-CN, captured December 2, 2026. Dates are the feeds' original UTC times.
+        let indexed = try [
+            ("意甲：罗马胜蒙扎", "新华网", "2026-11-30T06:38:45Z",
+             "CBMif0FVX3lxTE5LODR6Z25FQ2w0X0szTDlDWVJSb1RlVTVYQk82ZWFsLTQtMHpjalBtX0Y1LU1wR2NldjdMRE5zODhQbmhWSHJEb053V2V5NzNTQjBTbVUyUnlnNHh4djd0ZkdKMmxrUWRLdEZ3RHU0cmQzWktFRVljbXF1QkVlVlU"),
+            ("意甲-劳塔罗传射图拉姆双响 国米4-0大胜热那亚", "央视网体育", "2026-11-28T23:44:35Z",
+             "CBMie0FVX3lxTE9UQzE4dk5CbHhCSDVyc3FYakFGYWxaX3JyaG1fZ1dsRHdwelh2bFd6dC1nWU5CODFHZFhGOEZtOG81aEFVVjZZaFRRazJUSUtqQi1qWVJqLTZmZEJRT1JkbE1abDNxM2FMRGFMcFJSRU9JblJlYWtZbHhncw"),
+            ("拉齐奥不败续领跑意甲 国米大胜热那亚紧追其后", "联合早报", "2026-11-29T09:36:39Z",
+             "CBMibEFVX3lxTE1PSTd3REJJYnU0VUMwNGY1cFlxSDVKdlpKWndvdlBFMzR1TExkWXltakdfLUZmcjBkSTNPdGY3NXdKVFNNZlBrRTFDX3BwekNpY1JNb0VnTV94SUhWdEtmcjc5NlFZa2xDN1Mydg"),
+            ("官方：利维奥-马里内利执法意甲第14轮弗罗西诺内对阵国米", "懂球帝", "2026-12-02T12:47:00Z",
+             "CBMiV0FVX3lxTE9xOGJpeno2dE5yTFhnaHZfMmQ4eW5SRUdJR0EydS1lQlVsaHVEYVNkc0hOa3Jhb1FrbFBlV2VudkRLbkUtSE1RMTREcnFGV3NjTDMyczEzMA"),
+            ("意甲本赛季前12轮场均3.16球，比上赛季同期多100球", "懂球帝", "2026-12-02T01:46:00Z",
+             "CBMiV0FVX3lxTE5OenVjY2k1Y0M2X2k2REE4dF96NEFKalRpcmpvZHBlOVBXY0lMT3lFTXBzMmJPazl3V3VBeDFKNndvNDRWd21hSFRFWExYalZQdUktV1V2dw"),
+            ("意甲13轮进球与预期进球对比：拉齐奥超最多，威尼斯最差", "懂球帝", "2026-12-01T21:58:00Z",
+             "CBMiV0FVX3lxTE10bnZrWUFzcnhVbGt6bktiQnRlSnJCTE5lcEdfOXdjWUZUVWlUU1hFcTI4a1Zjdjk2Q1RTbGozZW1udldmcXkydnNQckpPcWxaSjAtaDNlRQ"),
+            ("加斯佩里尼达成意甲执教650场，成历史第四人", "懂球帝", "2026-11-29T18:25:00Z",
+             "CBMiVkFVX3lxTE5Rd3NzUmJZMFpySFlLaHZ2Q1V0RWQ0cnlVYmpXcEM1dnNPNG4wckRnNUNxRl8yNHZrNjVuRlhubFBGbVM3NS1xOVJkMS1EQklXVTZPX0Z3"),
+            ("阿莱格里上次意甲两连胜是在三月，尚未带那不勒斯达成此成就", "懂球帝", "2026-11-29T18:12:00Z",
+             "CBMiV0FVX3lxTE1jOV9DRHZYdzN3ODBuSUNXdkpCMjNWVWJVXzc3Y1VtdTdYZ1RaYl8wNzRLMHpYME5ycUJNU29aNF9NUUhzSFpLNU5IRGswOGhmVmMtTGh1WQ")
+        ].map { title, publisher, timestamp, id in
+            let link = try XCTUnwrap(URL(string: "https://news.google.com/rss/articles/\(id)?oc=5"))
+            XCTAssertTrue(LeagueNewsFeed.isArticleURL(link))
+            return LeagueHeadline(title: title, publisher: publisher,
+                                  published: try XCTUnwrap(ISO8601DateFormatter().date(from: timestamp)), link: link)
+        }
+        let online = LeagueNewsStore(defaults: preferences, load: { _ in direct + articles + indexed })
         let savedHeadlines = try await online.headlines(for: .zh)
-        XCTAssertEqual(savedHeadlines.count, 5)
+        XCTAssertEqual(savedHeadlines.count, 13)
+        XCTAssertEqual(Set(savedHeadlines.map(\.link)).count, savedHeadlines.count)
+        XCTAssertEqual(Set(savedHeadlines.map(\.publisher)), ["懂球帝", "新华网", "央视网体育", "联合早报"])
         XCTAssertEqual(savedHeadlines.prefix(3).map(\.publisher), ["懂球帝", "新华网", "央视网体育"])
         try await captureStoreScreen("Home-Open-News-375", view: RootView(), store: pregame, display: pregame.display,
                                      viewport: phone, embedsNavigation: false, news: online, preferences: preferences)

@@ -45,6 +45,7 @@ enum NewsSource: Hashable {
 }
 
 enum LeagueNewsFeed {
+    static let headlineLimit = 20
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
@@ -169,7 +170,7 @@ enum LeagueNewsFeed {
             .filter { publishers.insert($0.publisher.lowercased()).inserted }
         let firstPerOutlet = Array(differentOutlets.prefix(5))
         let selected = Set(firstPerOutlet.map(\.id))
-        return Array((firstPerOutlet + distinct.filter { !selected.contains($0.id) }).prefix(5))
+        return Array((firstPerOutlet + distinct.filter { !selected.contains($0.id) }).prefix(headlineLimit))
     }
 
     private static func readDongqiudi(_ data: Data) throws -> [LeagueHeadline] {

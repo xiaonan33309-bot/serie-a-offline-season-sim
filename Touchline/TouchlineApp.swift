@@ -27,12 +27,21 @@ struct TouchlineApp: App {
 enum Ink {
     static let green=Color(hex:"147454"),forest=Color(hex:"10392F"),leaf=Color(hex:"CEF17C"),paper=Color(hex:"F6F5EF"),line=Color(hex:"D5DAD1"),quiet=Color(hex:"52635A"),black=Color(hex:"182E23")
 }
+enum LeagueTab: Hashable { case matchday, club, season, replays }
+
 struct RootView: View {
     @EnvironmentObject var l:LeagueStore
-    @State private var tab=0
+    @State private var tab:LeagueTab
+    private let initialSeasonSection:SeasonSection
     @Environment(\.scenePhase) var phase
     @State private var selectedGame: String?
     @State private var launchUpdateAnswered=false
+
+    init(initialTab:LeagueTab = .matchday, initialSeasonSection:SeasonSection = .fixtures) {
+        _tab=State(initialValue:initialTab)
+        self.initialSeasonSection=initialSeasonSection
+    }
+
     var body: some View {
         Group {
             if l.book == nil {
@@ -43,10 +52,10 @@ struct RootView: View {
                     NavigationStack{
                         Matchday(launchUpdateAnswered:$launchUpdateAnswered)
                             .toolbar { ToolbarItem(placement:.topBarTrailing){settingsLink} }
-                    }.tabItem{Label(l.tr("比赛日","Matchday","マッチデー"),systemImage:"sportscourt")}.tag(0)
-                    NavigationStack{MyClubView()}.tabItem{Label(l.tr("我的球队","My Club","クラブ"),systemImage:"person.3")}.tag(1)
-                    NavigationStack{SeasonView()}.tabItem{Label(l.tr("赛季","Season","シーズン"),systemImage:"calendar")}.tag(2)
-                    NavigationStack{ReplayLibrary()}.tabItem{Label(l.tr("回放","Replays","リプレイ"),systemImage:"play.rectangle")}.tag(3)
+                    }.tabItem{Label(l.tr("比赛日","Matchday","マッチデー"),systemImage:"sportscourt")}.tag(LeagueTab.matchday)
+                    NavigationStack{MyClubView()}.tabItem{Label(l.tr("我的球队","My Club","クラブ"),systemImage:"person.3")}.tag(LeagueTab.club)
+                    NavigationStack{SeasonView(initialSection:initialSeasonSection)}.tabItem{Label(l.tr("赛季","Season","シーズン"),systemImage:"calendar")}.tag(LeagueTab.season)
+                    NavigationStack{ReplayLibrary()}.tabItem{Label(l.tr("回放","Replays","リプレイ"),systemImage:"play.rectangle")}.tag(LeagueTab.replays)
                 }
             }
         }
@@ -329,17 +338,6 @@ struct DataChoiceButton<Label:View>:View {
         Button{showing=true}label:{label()}.modifier(DataChoiceSheet(isPresented:$showing,action:action))
     }
 }
-struct Crest: View {
-    let club:Club
-    var size:CGFloat=42
-    var body:some View{
-        ZStack {
-            RoundedRectangle(cornerRadius:size*0.25).fill(Color(hex:club.homeKit))
-            RoundedRectangle(cornerRadius:size*0.25).fill(.black.opacity(0.16))
-            Text(club.id).font(.system(size:size*0.29,weight:.heavy,design:.rounded)).foregroundStyle(.white)
-        }.frame(width:size,height:size).accessibilityHidden(true)
-    }
-}
 struct ClubPicker:View{
     @EnvironmentObject var l:LeagueStore
     @Environment(\.dismiss) var dismiss
@@ -348,15 +346,14 @@ struct ClubPicker:View{
         List{
             if l.clubID.isEmpty{
                 VStack(alignment:.leading,spacing:10){
-                    Text("Serie A: Offline Season Sim").font(.system(.title,design:.rounded,weight:.black)).foregroundStyle(Ink.green)
-                    Text(l.tr("选择你的意甲球队","Choose your Serie A club","指揮するクラブを選択")).font(.title2.bold())
-                    Text("SERIE A    /    2026–27").font(.caption.monospaced().weight(.semibold)).foregroundStyle(Ink.quiet)
+                    Text(verbatim:"SERIE A    /    2026–27").font(.caption.monospaced().weight(.semibold)).foregroundStyle(Ink.green)
+                    Text(l.tr("选择你的意甲球队","Choose your Serie A club","指揮するクラブを選択")).font(.system(.largeTitle,design:.rounded,weight:.black)).foregroundStyle(Ink.black)
                 }.padding(.vertical,12).listRowBackground(Ink.paper)
             }
             ForEach((l.book?.clubs ?? []).filter{$0.matchesName(filter)||$0.id.localizedCaseInsensitiveContains(filter)}){c in
                 Button{l.choose(c.id);dismiss()}label:{HStack(spacing:14){Crest(club:c,size:38);Text(c.name(l.language)).foregroundStyle(Ink.black);Spacer();if l.clubID==c.id{Image(systemName:"checkmark")}}}.padding(.vertical,2)
             }
-        }.searchable(text:$filter,prompt:l.tr("搜索球队","Search clubs","クラブを検索")).navigationTitle(l.clubID.isEmpty ? "" : l.tr("执教球队","Your club","担当クラブ")).scrollContentBackground(.hidden).background(Ink.paper)
+        }.searchable(text:$filter,prompt:l.tr("搜索球队","Search clubs","クラブを検索")).navigationTitle(l.clubID.isEmpty ? "" : l.tr("执教球队","Your club","担当クラブ")).navigationBarTitleDisplayMode(.inline).scrollContentBackground(.hidden).background(Ink.paper)
     }
 }
 struct Matchday:View {
@@ -620,7 +617,7 @@ private struct FixtureMatchup: View {
 
     private func heroTeam(_ id:String,name:String,role:String)->some View {
         VStack(spacing:5) {
-            if let club=league.club(id){MatchdayClubMark(club:club,size:48)}
+            if let club=league.club(id){Crest(club:club,size:48)}
             Text(verbatim:name).font(nameFont).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
             Text(verbatim:role).font(.caption.weight(.semibold)).foregroundStyle(secondaryColor)
         }.frame(maxWidth:.infinity)
@@ -646,7 +643,7 @@ private struct FixtureMatchup: View {
 
     private func stackedSide(_ name: String, role: String, goals: Int?) -> some View {
         HStack {
-            if featured,let club=league.club(role==homeLabel ? f.home:f.away){MatchdayClubMark(club:club,size:38)}
+            if featured,let club=league.club(role==homeLabel ? f.home:f.away){Crest(club:club,size:38)}
             team(name, role: role, alignment: .leading, alwaysShowRole: true)
             Spacer(minLength: 6)
             if let goals {
@@ -657,7 +654,7 @@ private struct FixtureMatchup: View {
 }
 
 // Original club monograms share a silhouette and use the squad's stored kit colours.
-private struct MatchdayClubMark: View {
+struct Crest: View {
     let club:Club
     let size:CGFloat
     var body:some View {
@@ -687,12 +684,17 @@ private struct MatchdayClubMark: View {
         }
     }
 }
-private enum SeasonSection:Int {case fixtures, tables, news}
+enum SeasonSection:Int {case fixtures, tables, news}
 
 private struct SeasonView:View {
     @EnvironmentObject private var l:LeagueStore
-    @State private var section=SeasonSection.fixtures
+    @State private var section:SeasonSection
     @AppStorage("showMatchdayNews") private var newsEnabled=true
+
+    init(initialSection:SeasonSection) {
+        _section=State(initialValue:initialSection)
+    }
+
     @ViewBuilder private var sectionContent:some View {
         switch section {
         case .fixtures: ScheduleView()

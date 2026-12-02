@@ -737,12 +737,14 @@ extension DeviceTests {
         beforeKickoff.language = .zh
         beforeKickoff.clubID = ""
         let phone = CGSize(width:375,height:812)
-        try await captureStoreScreen("Flow-01-Club",view:ClubPicker(),store:beforeKickoff,display:beforeKickoff.display,viewport:phone)
+        try await captureStoreScreen("Flow-01-Club",view:RootView(),store:beforeKickoff,display:beforeKickoff.display,
+                                     viewport:phone, embedsNavigation:false)
         beforeKickoff.clubID = fixture.home
         // Keep this walkthrough on one local fixture; the engine, views and saved states are the same ones used on device.
         beforeKickoff.book?.fixtures = [fixture]
         XCTAssertEqual(beforeKickoff.gate(fixture),"open")
-        try await captureStoreScreen("Flow-02-Matchday",view:Matchday(),store:beforeKickoff,display:beforeKickoff.display,viewport:phone)
+        try await captureStoreScreen("Flow-02-Matchday",view:RootView(),store:beforeKickoff,display:beforeKickoff.display,
+                                     viewport:phone, embedsNavigation:false)
         try await captureStoreScreen("Flow-03-Lineup",view:LineupView(club:clubs[0],fixtureID:fixture.id),store:beforeKickoff,display:beforeKickoff.display,viewport:phone)
         try await captureStoreScreen("Flow-04-Kickoff",view:FootballDataOptions(action:.start(fixture.id),onCancel:{},onSelect:{_ in}),store:beforeKickoff,display:beforeKickoff.display,viewport:phone)
         try db.reserve(fixture.id, at: start, kickoff: kickoff, state: initial)
@@ -813,10 +815,15 @@ extension DeviceTests {
         let cards = try XCTUnwrap(store.publicBookings(fixture)?.events)
         XCTAssertEqual(cards.map(\.minute), [12, 58, 90])
         XCTAssertEqual(cards.last?.added, 1)
-        try await captureStoreScreen("ClubHub-375", view: MyClubView(), store: store, display: store.display,
-                                     viewport: CGSize(width: 375, height: 812))
-        try await captureStoreScreen("ReplayLibrary-375", view: ReplayLibrary(), store: store, display: store.display,
-                                     viewport: CGSize(width: 375, height: 812))
+        let phone = CGSize(width: 375, height: 812)
+        try await captureStoreScreen("ClubHub-375", view: RootView(initialTab:.club), store: store, display: store.display,
+                                     viewport: phone, embedsNavigation: false)
+        XCTAssertEqual(store.standings(false).count, store.book?.clubs.count)
+        XCTAssertTrue(store.standings(false).contains { ($0.pts ?? 0) > 0 })
+        try await captureStoreScreen("SeasonTable-375", view: RootView(initialTab:.season, initialSeasonSection:.tables),
+                                     store: store, display: store.display, viewport: phone, embedsNavigation: false)
+        try await captureStoreScreen("ReplayLibrary-375", view: RootView(initialTab:.replays), store: store, display: store.display,
+                                     viewport: phone, embedsNavigation: false)
         try await captureStoreScreen("Matchday-430", view: Matchday(), store: store, display: store.display,
                                      viewport: CGSize(width: 430, height: 932))
         try await captureStoreScreen("Matchday-375", view: Matchday().dynamicTypeSize(.xxxLarge), store: store, display: store.display,
@@ -827,7 +834,7 @@ extension DeviceTests {
 
     @MainActor private func captureStoreScreen<Screen: View>(
         _ name: String, view: Screen, store: LeagueStore, display: MatchDisplay, requiresPitch: Bool = false,
-        viewport: CGSize? = nil
+        viewport: CGSize? = nil, embedsNavigation: Bool = true
     ) async throws {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = try XCTUnwrap(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
@@ -835,7 +842,9 @@ extension DeviceTests {
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
         window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
-        let content = NavigationStack { view }
+        let content = Group {
+            if embedsNavigation { NavigationStack { view } } else { view }
+        }
             .environmentObject(store).environmentObject(display)
             .environment(\.locale, store.language.locale)
             .preferredColorScheme(.light).tint(Ink.green)

@@ -40,11 +40,21 @@ struct MatchRoom:View{
                 ForEach(g.events){e in HStack(alignment:.firstTextBaseline,spacing:12){Text(e.stamp).font(.caption.monospacedDigit()).foregroundStyle(Ink.leaf).frame(minWidth:44,alignment:.leading);Text(matchCommentary(e,g,l)).font(.subheadline).foregroundStyle(.white);Spacer()}.padding(.vertical,4)}
             }
         }.padding(17)}}.background(Ink.forest).navigationTitle(l.tr("模拟比赛","Simulation","シミュレーション")).navigationBarTitleDisplayMode(.inline)
-        .toolbar{ToolbarItem(placement:.topBarLeading){
-            if let game=matchDisplay.game,l.canControl(game){
-                Button(l.tr("退出比赛","Leave match","試合を退出")){confirmExit=true}
-            }else{Button(l.tr("关闭","Close","閉じる")){l.leaveGame()}}
-        }}
+        .toolbarBackground(Ink.forest, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Group {
+                    if let game = matchDisplay.game, l.canControl(game) {
+                        Button(l.tr("退出比赛","Leave match","試合を退出")) { confirmExit = true }
+                    } else {
+                        Button(l.tr("关闭","Close","閉じる")) { l.leaveGame() }
+                    }
+                }
+                .tint(.white)
+            }
+        }
         .interactiveDismissDisabled(matchDisplay.game.map{l.canControl($0)} ?? false)
         .confirmationDialog(l.tr("退出这场模拟？","Leave this match?","試合を退出しますか？"),isPresented:$confirmExit,titleVisibility:.visible){
             Button(l.tr("退出比赛","Leave match","試合を退出"),role:.destructive){l.leaveGame()}

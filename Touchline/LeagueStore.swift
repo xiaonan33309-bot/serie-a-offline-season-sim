@@ -68,7 +68,7 @@ final class LeagueStore: ObservableObject {
     @Published private(set) var autoUpdating=false
     @Published private(set) var lastAutoUpdate: Date?
     private var autoUpdateStarted: Double = -.infinity
-    static let autoUpdatePreference="autoUpdatePublicDataOnOpen
+    static let autoUpdatePreference="autoUpdatePublicDataOnOpen"
     @Published var syncing=false
     @Published private(set) var localPlayerID: String?
     @Published var opening=false

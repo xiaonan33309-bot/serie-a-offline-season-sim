@@ -62,6 +62,13 @@ final class LeagueStore: ObservableObject {
         }
     }
     @Published var official: [Standing]=[]
+    /// Dynamic team ratings and a forecast for every fixture, rebuilt whenever results change.
+    @Published private(set) var outlook: SeasonOutlook?
+    /// True while the automatic update that runs when the app opens is in progress.
+    @Published private(set) var autoUpdating=false
+    @Published private(set) var lastAutoUpdate: Date?
+    private var autoUpdateStarted: Double = -.infinity
+    static let autoUpdatePreference="autoUpdatePublicDataOnOpen
     @Published var syncing=false
     @Published private(set) var localPlayerID: String?
     @Published var opening=false
@@ -103,8 +110,12 @@ final class LeagueStore: ObservableObject {
     private var forecastEnds:[String:Double]=[:]
     private var preferredClock: Double { anchors.map{$0.utc+MatchClock.continuous-$0.uptime} ?? Date().timeIntervalSince1970 }
     var now: Double { preferredClock }
-    init(databaseURL:URL?=nil,matchSources:MatchStartSources=MatchStartSources()) {
+    /// Automatic updates on open default to on for the app's own database. Test stores
+    /// with a temporary database opt in explicitly.
+    private let automaticUpdates: Bool
+    init(databaseURL:URL?=nil,matchSources:MatchStartSources=MatchStartSources(),automaticUpdates:Bool?=nil) {
         self.databaseURL=databaseURL;self.matchSources=matchSources
+        self.automaticUpdates=automaticUpdates ?? (databaseURL==nil)
     }
 #if DEBUG
     func activateForMatchTest() {boot();foreground=true;online=true}
@@ -204,6 +215,8 @@ final class LeagueStore: ObservableObject {
             let clock: [Double]?=try disk.get("clock")
             if let c=clock,c.count==3,abs((Date().timeIntervalSince1970-MatchClock.continuous)-c[2])<3 {anchors=(c[0],c[1])}
             book=current
+            lastAutoUpdate=try disk.get("auto-update")
+            recomputeOutlook()
             // A foreground cold launch cannot distinguish a force-quit from an OS termination.
             // A wake explicitly delivered by iOS can continue a background match on this boot.
             if !systemWake || anchors==nil {
@@ -258,18 +271,10 @@ final class LeagueStore: ObservableObject {
     func pathChanged(_ connected:Bool,observed:Double) {
         let previous=online
         online=connected
-        if !connected {
-            connectionEpoch+=1
-            let interruptedRoom=visibleID
-            for match in matches where match.pausedAt==nil {
-                // Following suspension the first offline sample has no trustworthy drop time.
-                let sampleTime=now-(MatchClock.continuous-observed)
-                let unobserved=previous==nil || (!foreground && sampleTime-match.savedAt>35)
-                let time=unobserved ? match.savedAt : max(match.savedAt,sampleTime)
-                do {try interrupt(match,at:time)}catch{notice=error.localizedDescription}
-            }
-            if interruptedRoom != nil && visibleID==nil {notice="interrupted"}
-        }
+        // Simulations run offline. Losing the network only ends this connection epoch;
+        // coming back online refreshes public data in the background.
+        if !connected {connectionEpoch+=1}
+        if connected && previous != true {Task{await refreshOnOpen()}}
         catchUp()
     }
     func settleInBackground() async {
@@ -545,7 +550,30 @@ final class LeagueStore: ObservableObject {
         func walk(_ nodes:[Payload]){for n in nodes {if let id=n["id"] as? Int,n["participants"] != nil,n["starting_at_timestamp"] != nil{out[id]=n["last_processed_at"] as? String ?? ""};for key in ["rounds","stages","fixtures"]{if let list=n[key] as? [Payload]{walk(list)}}}}
         walk(tree);return out
     }
-    func persist() throws {if let book {try db?.set("season-v1",book)}}
+    func persist() throws {if let book {try db?.set("season-v1",book)};recomputeOutlook()}
+    func recomputeOutlook() {
+        guard let vm,let book else{return}
+        let input:Payload=["clubs":(try? book.clubs.object()) ?? [],"fixtures":(try? book.fixtures.object()) ?? []]
+        if let value:SeasonOutlook=try? vm.call("Ratings","season",[input]),value != outlook {outlook=value}
+    }
+    func forecast(_ id:String)->MatchForecast? {outlook?.forecasts[id]}
+    func rating(_ club:String)->ClubRating? {outlook?.table.first{$0.club==club}}
+    /// Opening the app (or regaining a connection) refreshes public fixtures, scores,
+    /// kickoff times and scoring leaders, then rebuilds the ratings. Offline, the app
+    /// keeps the saved season and bundled history, so nothing is blocked.
+    func refreshOnOpen() async {
+        let enabled=UserDefaults.standard.object(forKey:Self.autoUpdatePreference) as? Bool ?? true
+        guard automaticUpdates,enabled,book != nil,foreground,online==true,!syncing,!autoUpdating,now-autoUpdateStarted>600 else{return}
+        autoUpdateStarted=now
+        autoUpdating=true;defer{autoUpdating=false}
+        await refresh(channel:.openfootball)
+        await refresh(channel:.calendar)
+        if sourceState=="public" {
+            lastAutoUpdate=Date()
+            try? db?.set("auto-update",lastAutoUpdate)
+        }
+        recomputeOutlook()
+    }
     private static func mergeBiographies(_ roster:[Player],_ evidence:HTTP.Biographies)->[Player] {
         guard !evidence.countries.isEmpty else{return roster}
         return roster.map{player in
@@ -800,22 +828,25 @@ final class LeagueStore: ObservableObject {
         if interactive{opening=true}
         defer{startingIDs.remove(id);if interactive{opening=false}}
         do {
-            guard foreground,online==true else{throw GameError.message("offline")}
-            let epoch=connectionEpoch,manager=clubID
-            try await ensureMatchClock()
-            var updated=(try? await matchSchedule(initial,channel:channel)) ?? false
+            // Any fixture can be simulated at any time, online or offline. The only
+            // limit is one attempt per fixture, enforced by the reservation below.
+            guard foreground else{throw GameError.message("offline")}
+            let manager=clubID
+            let connected=online==true
+            if connected {try? await ensureMatchClock()}
+            var updated=connected && channel != .cached ? ((try? await matchSchedule(initial,channel:channel)) ?? false) : false
             guard let f=fixture(id) else{throw GameError.message("unconfirmed")}
             try requireOpen(f)
             let wantsRoster=channel == .roster || channel == .openData
             let wantsLabels=channel == .wikidata || channel == .openData
-            let fresh=wantsRoster ? try? await fetchOpenRoster(before:now) : nil
+            let fresh=wantsRoster && connected ? try? await fetchOpenRoster(before:now) : nil
             if fresh != nil {updated=true}
-            if wantsLabels {
+            if wantsLabels && connected {
                 let ids=Array(Set((fresh?.players ?? book?.players ?? []).filter{$0.club==f.home || $0.club==f.away}.compactMap(\.qid))).sorted()
                 if await updateLabels(ids){updated=true}
             }
             var inputs:MatchInputs?
-            if channel == .sportmonks,updated,let token=matchSources.token(){
+            if channel == .sportmonks,connected,updated,let token=matchSources.token(){
                 inputs=try? await licensedInputs(f,src:FootballSource(token:token))
                 updated=inputs != nil
             }
@@ -825,11 +856,12 @@ final class LeagueStore: ObservableObject {
                 let currentRoster=try fresh ?? cachedRoster(before:now)
                 material=try cachedInputs(f,roster:currentRoster,allowLicensed:true)
             }
-            guard foreground,online==true,epoch==connectionEpoch else{throw GameError.message("offline")}
+            guard foreground else{throw GameError.message("offline")}
             guard let checked=fixture(id) else{throw GameError.message("unconfirmed")}
             try requireOpen(checked)
+            // The manager controls their own club; any other fixture is watched.
             let controller=interactive ? (manager==f.home ? 0:manager==f.away ? 1:-1):-1
-            if interactive && (controller<0 || manager != clubID){throw GameError.message("control")}
+            if interactive && manager != clubID {throw GameError.message("control")}
             if !interactive && [f.home,f.away].contains(clubID){return}
             var drafts=material.selections
             if controller>=0,let chosen:Draft=try db.get("draft-"+manager){drafts[controller]=chosen}
@@ -838,12 +870,12 @@ final class LeagueStore: ObservableObject {
             var input:Payload=["f":try checked.object(),"clubs":try [hc,ac].object(),"players":try material.teams.object(),"drafts":try drafts.object(),
                 "now":start,"verifiedAt":start,"seed":Int.random(in:1...Int(UInt32.max)),"controlled":controller,"verified":true,
                 "kits":try material.kits.object(),"teamForm":form,"dataMode":material.mode,"dataChannel":channel.rawValue,"usedCachedData":!updated]
+            if let strength=forecast(checked.id){input["strength"]=try strength.object()}
             if let date=material.rosterDate{input["rosterAsOf"]=date}
             if let observation=material.availabilityAsOf{input["availabilityAsOf"]=observation}
             let state:String=try vm.call("Device","start",[input])
             try requireOpen(checked)
-            guard let kickoff=checked.kickoff else{throw GameError.message("unconfirmed")}
-            try db.reserve(id,at:start,kickoff:kickoff,state:state)
+            try db.reserve(id,at:start,kickoff:checked.kickoff ?? start,state:state)
             let _:String=try vm.call("Device","restore",[state])
             resident.insert(id);matches=try db.drafts()
             if updated {try recordUpdate(channel)}
@@ -853,19 +885,17 @@ final class LeagueStore: ObservableObject {
     }
     func openGame(_ id:String,channel:DataUpdateChannel = .cached) async {
         guard let match=matches.first(where:{$0.id==id}) else{return}
-        guard online==true else{notice="offline";return}
         if match.pausedAt==nil{viewGame(id);return}
         guard !opening,let vm,let db,let f=fixture(id) else{return}
         opening=true;defer{opening=false}
         do {
-            guard foreground,online==true else{throw GameError.message("offline")}
-            let epoch=connectionEpoch
-            try await ensureMatchClock()
-            var updated=(try? await matchSchedule(f,channel:channel)) ?? false
-            if channel == .roster || channel == .openData {
+            guard foreground else{throw GameError.message("offline")}
+            let connected=online==true
+            var updated=connected && channel != .cached ? ((try? await matchSchedule(f,channel:channel)) ?? false) : false
+            if connected && (channel == .roster || channel == .openData) {
                 if (try? await fetchOpenRoster(before:now)) != nil{updated=true}
             }
-            if channel == .wikidata || channel == .openData {
+            if connected && (channel == .wikidata || channel == .openData) {
                 let ids=Array(Set((book?.players ?? []).filter{$0.club==f.home || $0.club==f.away}.compactMap(\.qid))).sorted()
                 if await updateLabels(ids){updated=true}
             }
@@ -873,14 +903,13 @@ final class LeagueStore: ObservableObject {
             if updated{try recordUpdate(channel);try persist()}
             try expirePaused(confirmed:[id])
             guard let paused=matches.first(where:{$0.id==id})?.pausedAt else{throw GameError.message("closed")}
-            guard foreground,online==true,epoch==connectionEpoch else{throw GameError.message("offline")}
+            guard foreground else{throw GameError.message("offline")}
             try load(id)
             // Older migrated drafts may not yet carry the pause marker inside the engine snapshot.
             let _:String=try vm.call("Device","interrupt",[id,paused])
             let t=now
             let state:String=try vm.call("Device","resume",[id,t,try checked.object()])
-            guard let kickoff=checked.kickoff,now<kickoff else{throw GameError.message("closed")}
-            try db.resume(id,at:t,kickoff:kickoff,state:state)
+            try db.resume(id,at:t,kickoff:checked.kickoff ?? match.kickoff,state:state)
             forecastEnds[id]=nil
             matches=try db.drafts()
             viewGame(id)
@@ -890,7 +919,7 @@ final class LeagueStore: ObservableObject {
         }
     }
     private func viewGame(_ id:String) {
-        guard online==true,matches.contains(where:{$0.id==id && $0.pausedAt==nil}) else{return}
+        guard matches.contains(where:{$0.id==id && $0.pausedAt==nil}) else{return}
         do {try load(id);visibleID=id;try tick(id,at:now,display:true)}catch{closeRoom(id);notice=error.localizedDescription}
     }
     func leaveGame() {
@@ -929,32 +958,14 @@ final class LeagueStore: ObservableObject {
             closeRoom(match.id)
         }catch{release(match.id);throw error}
     }
-    var returnableMatches:[MatchDraft] {
-        matches.filter{match in
-            guard match.pausedAt != nil else{return true}
-            guard let f=fixture(match.id),f.status=="scheduled",let kickoff=f.kickoff else{return false}
-            return now>=kickoff-86400 && now<kickoff
-        }
-    }
-    private func expirePaused(confirmed:Set<String>=[]) throws {
-        guard let db else{return}
-        for match in matches where match.pausedAt != nil {
-            let f=fixture(match.id)
-            let started=f?.status=="live" || f?.status=="final"
-            let unknownDate=f?.status=="postponed" || f?.status=="unconfirmed"
-            // Hide the draft at the cached deadline. Confirm the fixture before deleting it:
-            // a postponement published while this phone was offline must retain the original seed.
-            let expired=confirmed.contains(match.id) && anchors != nil && !unknownDate && now >= (f?.kickoff ?? match.kickoff)
-            if started || expired {
-                try db.discard(match.id)
-                release(match.id);closeRoom(match.id)
-                matches=try db.drafts()
-            }
-        }
-    }
+    // A started simulation stays available until it reaches full time.
+    var returnableMatches:[MatchDraft] {matches}
+    // Paused simulations no longer expire at the real kickoff: they can be resumed
+    // whenever the manager returns. Kept as a hook for the existing call sites.
+    private func expirePaused(confirmed:Set<String>=[]) throws {}
     func catchUp(force: Bool=false) {
         do {try expirePaused()}catch{notice=error.localizedDescription}
-        guard online==true,let vm else{return}
+        guard let vm else{return}
         let t=now
         var quiet:[String]=[]
         for match in matches where match.pausedAt==nil {
@@ -1022,7 +1033,6 @@ final class LeagueStore: ObservableObject {
         }
     }
     @discardableResult func command(_ kind:String,_ value:Any)->Bool {
-        guard online==true else{notice="offline";return false}
         guard let vm,let db,let state=live,canControl(state),
               let draft=matches.first(where:{$0.id==state.fixture && $0.pausedAt==nil}) else{notice="control";return false}
         let id=state.fixture,t=max(now,draft.savedAt)

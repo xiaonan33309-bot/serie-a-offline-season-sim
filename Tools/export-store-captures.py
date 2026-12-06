@@ -53,7 +53,7 @@ def main(source, destination, verification=None):
     if verification:
         verification.mkdir(parents=True, exist_ok=True)
         for name in ("Matchday-430", "Matchday-375", "RealReport-CAG-MIL", "MatchReplay-375",
-                     "Formation-375", "ClubHub-375", "SeasonTable-375", "ReplayLibrary-375", "Flow-01-Club", "Flow-02-Matchday",
+                     "Formation-375", "ClubHub-375", "SeasonTable-375", "SeasonPower-375", "ReplayLibrary-375", "Flow-01-Club", "Flow-02-Matchday",
                      "Flow-03-Lineup", "Flow-04-Kickoff", "Flow-05-Match", "Flow-07-Substitution", "Flow-08-FullTime",
                      "SeasonSchedule-375", "FixtureReal-375", "FixtureSim-375", "Roster-375", "PlayerProfile-375",
                      "Settings-375", "SimReport-375", "RealReplay-375", "SeasonTable-JA-AX-375",

@@ -105,7 +105,7 @@ final class Database {
         try execute("UPDATE match_drafts SET state=?1,saved_at=?2,paused_at=?2 WHERE fixture=?3 AND paused_at IS NULL",[state,String(time),id])
     }
     func resume(_ id: String, at time: Double, kickoff: Double, state: String) throws {
-        try execute("UPDATE match_drafts SET state=?1,saved_at=?2,kickoff=?3,paused_at=NULL WHERE fixture=?4 AND paused_at IS NOT NULL AND CAST(?2 AS REAL)<CAST(?3 AS REAL)",[state,String(time),String(kickoff),id])
+        try execute("UPDATE match_drafts SET state=?1,saved_at=?2,kickoff=?3,paused_at=NULL WHERE fixture=?4 AND paused_at IS NOT NULL",[state,String(time),String(kickoff),id])
         guard sqlite3_changes(handle)==1 else {throw GameError.message("closed")}
     }
     func discard(_ id: String) throws {

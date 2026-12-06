@@ -94,8 +94,7 @@ g.Device={
   resume(id,now,fixture){
     const s=sessions.get(id);
     if(!s||s.phase==='final'||s.phase==='abandoned'||s.pausedAt==null||fixture.id!==id)throw Error('used');
-    const gate=Engine.windowReason(fixture,now,false);
-    if(gate!=='open')throw Error(gate);
+    // A paused simulation can always be resumed; the attempt was reserved at its start.
     if(now<s.pausedAt)throw Error('clock');
     s.start+=now-s.pausedAt;
     s.realKickoff=fixture.kickoff;

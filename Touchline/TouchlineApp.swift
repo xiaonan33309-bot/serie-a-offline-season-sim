@@ -53,9 +53,9 @@ struct RootView: View {
                         Matchday(launchUpdateAnswered:$launchUpdateAnswered,isTabSelected:tab == .matchday)
                             .toolbar { ToolbarItem(placement:.topBarTrailing){settingsLink} }
                     }.tabItem{Label(l.tr("比赛日","Matchday","マッチデー"),systemImage:"sportscourt")}.tag(LeagueTab.matchday)
-                    NavigationStack{MyClubView()}.tabItem{Label(l.tr("我的球队","My Club","クラブ"),systemImage:"person.3")}.tag(LeagueTab.club)
+                    NavigationStack{SimulationCenter()}.tabItem{Label(l.tr("模拟","Simulate","シミュレーション"),systemImage:"play.rectangle.on.rectangle")}.tag(LeagueTab.replays)
                     NavigationStack{SeasonView(initialSection:initialSeasonSection)}.tabItem{Label(l.tr("赛季","Season","シーズン"),systemImage:"calendar")}.tag(LeagueTab.season)
-                    NavigationStack{ReplayLibrary()}.tabItem{Label(l.tr("回放","Replays","リプレイ"),systemImage:"play.rectangle")}.tag(LeagueTab.replays)
+                    NavigationStack{MyClubView()}.tabItem{Label(l.tr("我的球队","My Club","クラブ"),systemImage:"person.3")}.tag(LeagueTab.club)
                 }
             }
         }
@@ -93,33 +93,12 @@ private extension LeagueStore {
     }
 }
 
+/// Formerly a launch prompt. Public data now updates automatically when the app
+/// opens, so this shows the status of that update instead.
 struct LaunchDataPrompt:View {
     static let preference = "askForSeasonDataOnLaunch"
-    @EnvironmentObject private var league:LeagueStore
-    @AppStorage(LaunchDataPrompt.preference) private var enabled=true
     @Binding var answered:Bool
-    @State private var choosing=false
-    var body:some View {
-        if enabled && !answered && !league.hasReturningClubMatch {
-            ViewThatFits(in:.horizontal) {
-                HStack(spacing:12) { actions }.fixedSize(horizontal:true,vertical:false)
-                VStack(alignment:.leading,spacing:0) { actions }
-            }.font(.subheadline)
-            .frame(maxWidth:.infinity,alignment:.leading)
-            .modifier(DataChoiceSheet(isPresented:$choosing,action:.refresh,onSelection:{answered=true}))
-        }
-    }
-    @ViewBuilder private var actions:some View {
-        Button { choosing=true } label: {
-            Label(league.tr("更新赛季资料","Update season data","シーズン情報を更新"),systemImage:"arrow.triangle.2.circlepath").frame(minHeight:44)
-        }.disabled(league.syncing)
-        Button {
-            answered=true
-            Task{await league.refresh(channel:.cached)}
-        } label: {
-            Text(league.tr("这次跳过","Skip for now","今回はスキップ")).frame(minHeight:44)
-        }.foregroundStyle(.secondary)
-    }
+    var body:some View { AutoUpdateStatus() }
 }
 extension LeagueStore {
     func message(_ key:String)->String{
@@ -127,12 +106,12 @@ extension LeagueStore {
         case "abandoned":return tr("一方场上不足七人，裁判已中止比赛。本场模拟作废，双方不计积分。","One side has fewer than seven players. The referee has abandoned the match. No simulated result or points are recorded.","一方の出場選手が7人未満となり、主審が試合を打ち切りました。この試合は無効で、勝点も付きません。")
         case "connection":return tr("无法连接赛程来源，请联网后重试。","The fixture source could not be reached. Reconnect and try again.","日程の提供元に接続できませんでした。通信環境を確認して再試行してください。")
         case "access":return tr("Sportmonks 授权不可用，仍可使用公开赛程和名单。","Sportmonks access is unavailable. Public fixtures and squads are still supported.","Sportmonksを利用できません。公開日程と選手名簿は引き続き利用できます。")
-        case "early":return tr("真实开球前 24 小时开放","Opens 24 hours before kickoff","実際のキックオフ24時間前から開始できます")
-        case "offline":return tr("请联网后再进入比赛。","Reconnect before entering the match.","オンラインにしてから試合に入ってください。")
-        case "interrupted":return tr("连接已中断。真实开球前可从比赛日续赛，超过开球时间的未完赛事作废。","Connection lost. Resume from Matchday before real kickoff. Unfinished interrupted matches expire at kickoff.","接続が切れました。実際のキックオフ前にマッチデーから再開できます。再開せずに締切を過ぎた試合は無効です。")
+        case "early":return tr("现在就可以开始模拟","You can start this simulation now","今すぐシミュレーションを開始できます")
+        case "offline":return tr("请稍后再试。","Try again in a moment.","しばらくしてから再試行してください。")
+        case "interrupted":return tr("比赛已暂停，可以随时从比赛日继续。","The match is paused. Resume it from Matchday at any time.","試合は一時停止中です。マッチデーからいつでも再開できます。")
         case "clock":return tr("正在核验比赛时间，请稍后再试。","Verifying the match clock. Try again shortly.","時刻を確認しています。少し待ってから再試行してください。")
-        case "closed":return tr("新开模拟的窗口已关闭","The start window has closed","開始可能な時間を過ぎました")
-        case "used":return tr("这场比赛已在本机模拟","This fixture already has a simulation","この試合は開始済みです")
+        case "closed":return tr("这场比赛暂时无法模拟","This fixture cannot be simulated right now","この試合は現在シミュレーションできません")
+        case "used":return tr("这场比赛已经模拟过，每场只能模拟一次。","This fixture has already been simulated. Each fixture can be simulated once.","この試合はシミュレーション済みです。各試合は1回だけです。")
         case "unconfirmed":return tr("开球时间待定","Kickoff to be confirmed","キックオフ時刻未定")
         case "lineup":return tr("名单有变化，请重新确认首发。","The squad changed. Review your XI.","選手情報が更新されました。先発を再確認してください。")
         case "roster":return tr("未能核验本赛季两队的登记名单，请稍后重试。","The registered squads for this season could not be verified. Try again shortly.","今季の両クラブの登録名簿を確認できませんでした。しばらくしてから再試行してください。")
@@ -387,6 +366,7 @@ struct Matchday:View {
                     MatchdayNewsView(preview:true)
                     if !following.isEmpty { upcomingList(following,team:team) }
                     LaunchDataPrompt(answered:$launchUpdateAnswered)
+                    simulateAnyMatch
                 }.padding(.horizontal,14).padding(.vertical,6)
                 .task(id:watch) {
                     guard watch.active else { return }
@@ -405,9 +385,16 @@ struct Matchday:View {
         .navigationTitle(l.club(l.clubID)?.name(l.language) ?? l.tr("比赛日","Matchday","マッチデー")).navigationBarTitleDisplayMode(.inline)
     }
 
+    private var simulateAnyMatch:some View {
+        VStack(alignment:.leading,spacing:6) {
+            SectionTitle(title:l.tr("想先踢哪一场？","Play any fixture","好きな試合をプレイ"),systemImage:"play.rectangle.on.rectangle")
+            Text(l.tr("不用等真实开球，任何一场比赛都可以随时模拟，每场一次。打开“模拟”标签页选择比赛。","No need to wait for kickoff: every fixture can be simulated at any time, once each. Choose one in the Simulate tab.","実際のキックオフを待たずに、どの試合もいつでも1回シミュレーションできます。「シミュレーション」タブで選んでください。"))
+                .font(.caption).foregroundStyle(Ink.quiet)
+        }.card()
+    }
     private func upcomingList(_ fixtures:[Fixture],team:Club)->some View {
         VStack(alignment:.leading,spacing:4) {
-            Text(l.tr("本队后续赛程","Upcoming fixtures","今後の日程")).font(.headline)
+            SectionTitle(title:l.tr("本队后续赛程","Upcoming fixtures","今後の日程"),detail:l.tr("主胜 · 平 · 客胜","Home · Draw · Away","ホーム · 引分 · アウェイ"))
             VStack(spacing:0) {
                 ForEach(fixtures) { f in
                     if f.id != fixtures.first?.id { Divider() }
@@ -422,7 +409,7 @@ struct Matchday:View {
                                 Text(f.kickoff.map(l.language.kickoffLabel) ?? l.tr("开球时间待定","Kickoff TBC","開始時刻未定")).font(.caption).foregroundStyle(Ink.quiet)
                             }
                             Spacer(minLength:4)
-                            Text(l.tr("第 \(f.round) 轮","MD \(f.round)","第\(f.round)節")).font(.caption.monospacedDigit()).foregroundStyle(Ink.quiet)
+                            ForecastChip(fixture:f)
                             Image(systemName:"chevron.forward").font(.caption2).foregroundStyle(Ink.quiet)
                         }.frame(minHeight:44).padding(.vertical,3).padding(.horizontal,10).contentShape(Rectangle())
                     }.buttonStyle(.plain)
@@ -503,6 +490,8 @@ struct Matchday:View {
             }.font(.footnote.weight(.medium)).foregroundStyle(.white)
                 .padding(.horizontal,14).padding(.bottom,2)
             if action == .lineup || action == .start {
+                ForecastPanel(fixture:f,dark:true).padding(.horizontal,14).padding(.bottom,10)
+                Rectangle().fill(.white.opacity(0.14)).frame(height:1)
                 MatchdayMatchFacts(fixture:f,isVisible:isTabSelected).padding(.horizontal,14)
                 Rectangle().fill(.white.opacity(0.14)).frame(height:1)
                 MatchdayLineupBoard(club:team,fixture:f.id,editable:action == .start)
@@ -513,10 +502,8 @@ struct Matchday:View {
                 } else {
                     FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
                 }
-                if action == .lineup,let kickoff=f.kickoff,kickoff-l.now>86400 {
-                    Text(l.tr("模拟开放时间","Simulation opens","シミュレーション開始可能日時")+" · "+l.language.kickoffLabel(kickoff-86400))
-                        .font(.caption).frame(maxWidth:.infinity,alignment:.leading)
-                }
+                Text(l.tr("随时可以开始，每场比赛只能模拟一次。","Start any time. Each fixture can be simulated once.","いつでも開始できます。各試合のシミュレーションは1回だけです。"))
+                    .font(.caption).foregroundStyle(.white.opacity(0.72)).frame(maxWidth:.infinity,alignment:.leading)
             }.padding(.horizontal,10).padding(.bottom,10).padding(.top,3)
                 .frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white)
         }
@@ -606,12 +593,6 @@ private func fixtureBoundaries(_ fixtures:[Fixture])->[Double] {
     return Set(kickoffs.flatMap{[$0-86400,$0]}).sorted()
 }
 
-// Fixture details only need to refresh at the simulation window boundaries.
-private func fixtureActionDates(_ fixtures:[Fixture],now:Double)->[Date] {
-    let start=Date()
-    return [start]+fixtureBoundaries(fixtures).filter{$0>now}.map{start.addingTimeInterval($0-now)}
-}
-
 private enum FixtureAction:Equatable {
     case start, resume, enter, lineup, replay, realReport, unavailable(String)
 }
@@ -619,11 +600,10 @@ private enum FixtureAction:Equatable {
 @MainActor private func fixtureAction(_ f:Fixture,in l:LeagueStore)->FixtureAction {
     if l.saved.contains(where:{$0.id==f.id}) {return .replay}
     if let match=l.returnableMatches.first(where:{$0.id==f.id}) {return match.pausedAt==nil ? .enter:.resume}
-    if f.status=="final" {return .realReport}
-    guard f.home==l.clubID || f.away==l.clubID else{return .unavailable("closed")}
+    // Any fixture, before or after the real match, can be simulated once.
     let gate=l.gate(f)
     if gate=="open" {return .start}
-    if (gate=="early" || gate=="unconfirmed" || f.status=="unconfirmed"),!l.matches.contains(where:{$0.id==f.id}) {return .lineup}
+    if f.status=="final" {return .realReport}
     return .unavailable(gate)
 }
 
@@ -783,7 +763,7 @@ struct Crest: View {
         }
     }
 }
-enum SeasonSection:Int {case fixtures, tables, news}
+enum SeasonSection:Int {case fixtures, tables, news, power}
 
 private struct SeasonView:View {
     @EnvironmentObject private var l:LeagueStore
@@ -798,6 +778,7 @@ private struct SeasonView:View {
         switch section {
         case .fixtures: ScheduleView()
         case .tables: TablesView()
+        case .power: PowerRankingView()
         case .news:
             if newsEnabled {
                 ScrollView{MatchdayNewsView()}
@@ -815,6 +796,7 @@ private struct SeasonView:View {
             HStack(spacing:0) {
                 sectionTab(.fixtures, title:l.tr("赛程","Fixtures","日程"))
                 sectionTab(.tables, title:l.tr("榜单","Tables","順位表"))
+                sectionTab(.power, title:l.tr("实力榜","Power","戦力"))
                 sectionTab(.news, title:l.tr("新闻","News","ニュース"))
             }
             .padding(.horizontal,8)
@@ -855,7 +837,7 @@ struct ScheduleView:View{
         List{
             Section {
             ForEach((l.book?.fixtures ?? []).filter{$0.round==round && (!teamOnly||[$0.home,$0.away].contains(l.clubID))}){f in
-                NavigationLink{FixtureView(id:f.id)}label:{VStack(alignment:.leading){FixtureRow(f:f);if f.status != "final",let game=l.saved.first(where:{$0.id==f.id}){Text(l.tr("模拟","Sim","シミュレーション")+"  \(game.score[0]) – \(game.score[1])").font(.caption).foregroundStyle(Ink.green)}}}
+                NavigationLink{FixtureView(id:f.id)}label:{SimulationRow(fixture:f)}
             }
             } header: {
                 Menu {
@@ -879,40 +861,57 @@ struct FixtureView:View{
     @EnvironmentObject var l:LeagueStore
     let id:String
     var body:some View{
-        TimelineView(.explicit(fixtureActionDates(l.fixture(id).map{[$0]} ?? [],now:l.now))){_ in
-        List{
+        ScrollView {
             if let f=l.fixture(id){
-                Section(l.tr("真实比赛","Real fixture","実際の試合")){
-                    FixtureMatchup(f:f)
-                    if let time=f.kickoff{Text(Date(timeIntervalSince1970:time),format:.dateTime.year().month().day().hour().minute())}
-                    else{Text(l.tr("轮次参考日","Round reference date","節の基準日")+"  "+f.day).font(.footnote);Text(l.message("unconfirmed")).font(.footnote)}
-                    if f.status=="final"{FixtureActionButton(f:f,action:.realReport)}
-                }
                 let managed=f.home==l.clubID || f.away==l.clubID
-                if l.saved.contains(where:{$0.id==id}) || l.returnableMatches.contains(where:{$0.id==id}) || (managed && f.status != "final"){
-                    Section(l.tr("模拟比赛","Simulation","シミュレーション")){
-                        let action=fixtureAction(f,in:l)
-                        FixtureActionButton(f:f,action:action)
-                        if action == .lineup,let kickoff=f.kickoff,kickoff-l.now>86400 {
-                            Text(l.tr("模拟开放时间","Simulation opens","シミュレーション開始可能日時")+" · "+l.language.kickoffLabel(kickoff-86400))
-                                .font(.footnote).foregroundStyle(.secondary)
+                let action=fixtureAction(f,in:l)
+                VStack(alignment:.leading,spacing:12){
+                    VStack(alignment:.leading,spacing:10){
+                        HStack{
+                            Text(l.tr("第 \(f.round) 轮","Matchday \(f.round)","第\(f.round)節")).font(.caption.weight(.heavy)).foregroundStyle(Ink.leaf)
+                            Spacer()
+                            if f.status=="final"{Text(l.tr("真实比赛已结束","Real match played","実際の試合は終了")).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.75))}
                         }
-                        if action == .start {FixtureActionButton(f:f,action:.lineup)}
+                        FixtureMatchup(f:f,featured:true)
+                        Group{
+                            if let time=f.kickoff{Label(Date(timeIntervalSince1970:time).formatted(.dateTime.year().month().day().hour().minute().locale(l.language.locale)),systemImage:"calendar")}
+                            else{Label(l.tr("轮次参考日","Round reference date","節の基準日")+"  "+f.day,systemImage:"calendar")}
+                        }.font(.footnote).foregroundStyle(.white.opacity(0.85))
+                    }.card(dark:true)
+                    if l.forecast(f.id) != nil {
+                        ForecastPanel(fixture:f).card()
+                    }
+                    VStack(alignment:.leading,spacing:10){
+                        SectionTitle(title:l.tr("模拟比赛","Simulation","シミュレーション"),detail:managed ? l.tr("你执教","You manage","あなたが指揮") : l.tr("观战","Watch","観戦"),systemImage:"play.circle")
+                        FixtureActionButton(f:f,action:action).buttonStyle(.borderedProminent).tint(Ink.green)
+                        if action == .start && managed {FixtureActionButton(f:f,action:.lineup)}
+                        if action == .start {
+                            Text(managed ? l.tr("你执教本队，可以换人和调整阵型。每场比赛只能模拟一次。","You manage this side, with substitutions and formation changes. Each fixture can be simulated once.","あなたが指揮し、交代やフォーメーション変更ができます。各試合のシミュレーションは1回だけです。")
+                                 : l.tr("观战模式：双方由电脑执教。每场比赛只能模拟一次。","Watch mode: the computer manages both sides. Each fixture can be simulated once.","観戦モード：両チームをコンピューターが指揮します。各試合のシミュレーションは1回だけです。"))
+                                .font(.footnote).foregroundStyle(Ink.quiet)
+                        }
                         if l.saved.contains(where:{$0.id==id}){
                             NavigationLink(l.tr("模拟赛后统计","Simulated match report","シミュレーション試合記録")){ReportView(sim:true,id:id)}
                         }
+                    }.card()
+                    if f.status=="final" {
+                        VStack(alignment:.leading,spacing:8){
+                            SectionTitle(title:l.tr("真实比赛","Real fixture","実際の試合"),systemImage:"list.bullet.rectangle")
+                            FixtureActionButton(f:f,action:.realReport)
+                        }.card()
                     }
-                    if f.status=="scheduled",managed,
-                       !l.saved.contains(where:{$0.id==id}),!l.matches.contains(where:{$0.id==id}) {
+                    if f.status=="scheduled",managed,!l.saved.contains(where:{$0.id==id}),!l.matches.contains(where:{$0.id==id}) {
                         DisclosureGroup(l.tr("赛前资料","Pre-match data","試合前データ")) {
-                            Text(l.tr("可使用本机资料或选择更新来源。公开赛程和名单未核验伤病及停赛。","Use this iPhone’s data or choose a source to refresh. Public fixtures and squads do not verify injuries or suspensions.","端末にあるデータで開始するか、更新する提供元を選べます。公開日程と名簿ではけが・出場停止は未確認です。"))
-                            DataUpdateLabel().font(.footnote).foregroundStyle(.secondary)
-                        }
+                            VStack(alignment:.leading,spacing:6){
+                                Text(l.tr("可使用本机资料或选择更新来源。公开赛程和名单未核验伤病及停赛。","Use this iPhone’s data or choose a source to refresh. Public fixtures and squads do not verify injuries or suspensions.","端末にあるデータで開始するか、更新する提供元を選べます。公開日程と名簿ではけが・出場停止は未確認です。"))
+                                DataUpdateLabel()
+                            }.font(.footnote).foregroundStyle(Ink.quiet)
+                        }.card()
                     }
-                }
+                }.padding(.horizontal,14).padding(.vertical,8)
             }
-        }.listStyle(.plain)
-        }.navigationTitle(l.tr("比赛详情","Fixture","試合詳細")).navigationBarTitleDisplayMode(.inline)
+        }.background(Ink.paper)
+        .navigationTitle(l.tr("比赛详情","Fixture","試合詳細")).navigationBarTitleDisplayMode(.inline)
     }
 }
 struct MyClubView:View {

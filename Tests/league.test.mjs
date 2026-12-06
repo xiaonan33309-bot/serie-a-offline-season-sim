@@ -40,12 +40,18 @@ test('Chinese script-specific player labels survive partial source updates, matc
  assert.equal(Engine.report(JSON.parse(raw)).find(row=>row.id===p.id).zhHant,name);
  Device.release(f.id);
 });
-test('24-hour half-open window, fixture status, missing times and replay',()=>{
- for(const [offset,result] of [[-86400.1,'early'],[-86400,'open'],[-600,'open'],[-.001,'open'],[0,'closed'],[1,'closed']])assert.equal(Engine.windowReason(f,f.kickoff+offset,false),result);
- for(const status of ['final','live','postponed','unconfirmed'])assert.notEqual(Engine.windowReason({...f,status},f.kickoff-1,false),'open');
- assert.equal(Engine.windowReason({...f,kickoff:null},f.kickoff-1,false),'unconfirmed');
- assert.equal(Engine.windowReason(f,f.kickoff-1,true),'used');
- assert.throws(()=>Engine.make(game({now:f.kickoff})),/window/);
+test('any fixture can be simulated at any time, but only once',()=>{
+ for(const offset of [-30*86400,-86400.1,-600,0,1,90*86400])assert.equal(Engine.windowReason(f,f.kickoff+offset,false),'open');
+ for(const status of ['final','live','postponed','unconfirmed'])assert.equal(Engine.windowReason({...f,status},f.kickoff-1,false),'open');
+ assert.equal(Engine.windowReason({...f,kickoff:null},f.kickoff-1,false),'open');
+ for(const status of ['scheduled','final'])assert.equal(Engine.windowReason({...f,status},f.kickoff+1,true),'used');
+ assert.equal(Engine.windowReason({...f,away:f.home},f.kickoff-1,false),'closed');
+ // Before, during or long after the real match.
+ for(const now of [f.kickoff-20*86400,f.kickoff,f.kickoff+40*86400]){
+   const state=Engine.make(game({now,verifiedAt:now}));
+   assert.equal(state.phase,'playing');
+ }
+ assert.ok(Engine.make(game({f:{...f,kickoff:null,status:'roundDate'}})));
  assert.throws(()=>Engine.make(game({verified:false})),/coverage/);
 });
 test('a registered open roster can play a full match without a provider account or made-up absences',()=>{
@@ -65,8 +71,8 @@ test('a registered open roster can play a full match without a provider account 
  assert.ok(Engine.report(state).filter(p=>p.stats.minutes>0).length>=22);
  assert.throws(()=>Engine.make({...input,rosterAsOf:new Date((now+60)*1000).toISOString()}),/roster/);
  assert.throws(()=>Engine.make({...input,players:[players[1],players[0]]}),/roster/);
- assert.throws(()=>Engine.make({...input,now:fixture.kickoff}),/window/);
- assert.throws(()=>Engine.make({...input,f:{...fixture,status:'final'}}),/window/);
+ assert.ok(Engine.make({...input,now:fixture.kickoff+86400,verifiedAt:fixture.kickoff+86400}));
+ assert.ok(Engine.make({...input,f:{...fixture,status:'final'}}));
 });
 test('background deadline is non-mutating and incremental and single-wake runs reach identical full time',()=>{
  const input=game(),id=input.f.id,raw=Device.start(input);
@@ -98,10 +104,6 @@ test('offline or explicit exit freezes score, personnel, pending changes and RNG
  assert.throws(()=>Device.command(id,stop+1,1,'shape','5-3-2'),/control/);
  assert.throws(()=>Device.finishTime(id),/paused/);
  Device.release(id);Device.restore(frozen);
- for(const bad of [{...input.f,status:'live'},{...input.f,status:'final'},{...input.f,status:'postponed'}])
-   assert.throws(()=>Device.resume(id,resumed,bad),/closed/);
- assert.throws(()=>Device.resume(id,input.f.kickoff,input.f),/closed/);
- assert.throws(()=>Device.resume(id,resumed,{...input.f,kickoff:resumed+86401}),/early/);
  assert.equal(Device.save(id),frozen);
  const state=JSON.parse(Device.resume(id,resumed,input.f)),prior=JSON.parse(frozen);
  assert.equal(state.seed,prior.seed);assert.equal(state.rng,prior.rng);assert.deepEqual(state.pending,prior.pending);

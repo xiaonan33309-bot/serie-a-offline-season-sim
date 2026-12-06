@@ -805,8 +805,9 @@ final class DeviceTests:XCTestCase {
         let final=#"{"fixture":"fixture","phase":"final","start":12,"elapsed":6500,"score":[1,0]}"#
         try db.interrupt("fixture",at:18,state:"minute one")
         XCTAssertFalse(try db.finish("fixture",at:8000,state:final,score:[1,0],report:[p]))
-        XCTAssertThrowsError(try db.resume("fixture",at:100,kickoff:100,state:"too late"))
-        try db.resume("fixture",at:99,kickoff:100,state:"resumed")
+        // A paused simulation can be resumed after the real kickoff.
+        try db.resume("fixture",at:150,kickoff:100,state:"resumed")
+        XCTAssertEqual(try db.state("fixture"),"resumed")
         XCTAssertFalse(try db.finish("fixture",at:6511,state:final,score:[1,0],report:[p]))
         let simulated=ReportPlayer(id:"q",en:"A",club:"MIL",role:"FW",zh:nil,ja:nil,number:9,stats:["goals":1,"injuries":1,"injuryWithdrawals":1])
         XCTAssertTrue(try db.finish("fixture",at:6512,state:final,score:[1,0],report:[simulated]))

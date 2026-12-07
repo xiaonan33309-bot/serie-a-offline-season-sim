@@ -625,7 +625,7 @@ extension LeagueStore{
 struct SettingsView:View{
     @EnvironmentObject var l:LeagueStore
     @AppStorage("showMatchdayNews") private var showNews = true
-    @AppStorage(LaunchDataPrompt.preference) private var askOnLaunch = true
+    @AppStorage(LeagueStore.autoUpdatePreference) private var autoUpdate = true
     @State private var token=""
     @State private var edit=false
     var body:some View{
@@ -639,7 +639,8 @@ struct SettingsView:View{
                 }
             }
             Section(l.tr("数据同步","Data sync","データ同期")){
-                Toggle(l.tr("打开 App 时询问是否更新赛季资料","Offer season data updates at launch","起動時にシーズンデータの更新を確認"),isOn:$askOnLaunch)
+                Toggle(l.tr("打开 App 时自动更新公开数据","Update public data when the app opens","起動時に公開データを自動更新"),isOn:$autoUpdate)
+                AutoUpdateStatus()
                 Toggle(l.tr("查看赛季新闻时更新","Refresh news when viewing Season news","シーズンニュースを開いたときに更新"),isOn:$showNews)
                 DataChoiceButton(action:.refresh){
                     HStack { Text(l.tr("选择更新来源","Choose a data source","更新元を選ぶ")); Spacer(); if l.syncing { ProgressView() } }

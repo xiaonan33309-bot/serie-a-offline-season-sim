@@ -7,7 +7,7 @@ final class Runtime {
     init() throws {
         guard let js = JSContext() else { throw GameError.message("javascript") }
         context = js
-        for file in ["feeds", "engine", "device"] {
+        for file in ["feeds", "engine", "device", "ratings"] {
             js.evaluateScript(try Self.resource(file,"js"))
             try check()
         }
@@ -15,6 +15,10 @@ final class Runtime {
         _ = try raw("Engine","configure",[model])
         if let values=model as? Payload,let prior=values["teamModel"],let training=values["teamFormTraining"] {
             _ = try raw("Feeds","configureTeamForm",[prior,training])
+        }
+        if let values=model as? Payload,let ratings=values["ratingModel"] as? Payload,let params=ratings["params"] {
+            let history=try JSONSerialization.jsonObject(with:Data(Self.resource("ratings-history","json").utf8))
+            _ = try raw("Ratings","configure",[params,history])
         }
     }
     nonisolated static func resource(_ file: String,_ ext: String) throws -> String {

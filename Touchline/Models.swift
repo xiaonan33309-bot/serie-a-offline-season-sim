@@ -378,6 +378,25 @@ struct PublicGoal: Codable, Identifiable {
     let added: Int?
     var id: String { "\(club)|\(player)|\(minute)|\(added ?? 0)|\(kind)" }
 }
+// Pre-match forecast from the dynamic attack/defence ratings (ratings.js).
+struct MatchForecast: Codable, Equatable {
+    struct Likely: Codable, Equatable {let score:[Int];let p:Double}
+    let goals:[Double]
+    let probs:[Double]
+    var likely:[Likely]?
+    var asOf:String?
+}
+struct ClubRating: Codable, Identifiable, Equatable {
+    let club:String
+    let attack,defence,goalsFor,goalsAgainst,rating:Double
+    let games:Int
+    var id:String{club}
+}
+struct SeasonOutlook: Codable, Equatable {
+    let through:String?
+    let forecasts:[String:MatchForecast]
+    let table:[ClubRating]
+}
 struct Standing: Codable, Identifiable {
     let club: String
     let rank: Int

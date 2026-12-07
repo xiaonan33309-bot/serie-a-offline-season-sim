@@ -43,11 +43,16 @@ function reshape(oldShape,newShape,ids,players){
   for(let to=10;to>0;to--){const i=parents[mask];result[to]=ids[i+1];mask^=1<<i}
   return result;
 }
+// Any league fixture can be simulated at any time, before or after the real
+// match, exactly once. A used attempt (finished, abandoned or saved) closes it.
 function windowReason(f,now,used){
-  if(used)return 'used';if(f.status!=='scheduled')return 'closed';
-  if(!Number.isFinite(f.kickoff))return 'unconfirmed';
-  if(now>=f.kickoff)return 'closed';return now<f.kickoff-86400?'early':'open';
+  if(used)return 'used';
+  if(!f||typeof f.home!=='string'||typeof f.away!=='string'||f.home===f.away)return 'closed';
+  return 'open';
 }
+// The moment the squads are judged at: the real kickoff when it has passed or is
+// known, otherwise the start of the simulation.
+function referenceTime(f,now){return Number.isFinite(f?.kickoff)?f.kickoff:now}
 function measured(s){
   const m=Math.max(0,s.minutes||0), weight=m/(m+520);
   const shrunk=(count,prior)=>((count??(prior*m/90))*90+prior*480)/(m+480);
@@ -409,6 +414,19 @@ function venuePlan(teams,fit){
   const share=Math.tanh(edge/2);
   return {shotRate:[1+share,1-share],lateRisk:p.lateRisk};
 }
+// Turn the pre-match expected goals into the two levers the possession engine
+// uses: how often a side shoots and how well its chances are converted. Strong
+// sides get more and better chances, as in shot and xG data. The response
+// constants are calibrated by simulation (Tools/calibrate-strength.mjs) so that
+// a side's simulated goals track its expected goals with slope one.
+function strengthPlan(input,config){
+  const goals=input?.goals;
+  if(!config||!Array.isArray(goals)||goals.length!==2||!goals.every(v=>Number.isFinite(v)&&v>0))return null;
+  const ratio=goals.map(v=>clamp(v,.2,4.5)/config.reference);
+  return {version:1,goals:goals.map(v=>clamp(v,.2,4.5)),probs:Array.isArray(input.probs)?input.probs.slice(0,3):null,asOf:input.asOf??null,
+    shot:ratio.map(r=>config.shotScale*r**config.shotResponse),
+    finish:ratio.map(r=>(config.finishScale??1)*r**config.finishResponse)};
+}
 function freezeMatchContext(config,form){
   const logRate=(side,field)=>{
     const entry=form?.[side];
@@ -441,9 +459,9 @@ function make(input){
     const published=Date.parse(input.rosterAsOf)/1000;
     const valid=p=>p.source?.includes('2026-2027')&&/^\d+$/.test(p.revision||'')&&p.availability==='unknown'&&p.statsCovered===false;
     const paid=p=>input.dataMode==='mixed'&&p.statsCovered===true&&p.availability!=='unknown'&&
-      Number.isInteger(p.providerID)&&Number.isFinite(p.availabilityUpdatedAt)&&p.availabilityUpdatedAt>=f.kickoff-86400&&p.availabilityUpdatedAt<=now;
+      Number.isInteger(p.providerID)&&Number.isFinite(p.availabilityUpdatedAt)&&p.availabilityUpdatedAt<=now;
     if(!Number.isFinite(published)||!Number.isFinite(input.verifiedAt)||published>input.verifiedAt||
-       input.verifiedAt>now||input.verifiedAt>=f.kickoff||clubs[0].id!==f.home||clubs[1].id!==f.away||
+       input.verifiedAt>now||clubs[0].id!==f.home||clubs[1].id!==f.away||
        players.some((list,i)=>list.some(p=>p.club!==clubs[i].id||!p.en||!p.id||!valid(p)&&!paid(p)))||
        new Set(players.flat().map(p=>p.id)).size!==players.flat().length)throw Error('roster');
   }else if(!players.every(list=>list.every(p=>p.availability!=='unknown'&&p.statsCovered===true)))throw Error('coverage');
@@ -465,6 +483,8 @@ function make(input){
   }
   const plan=venuePlan(teams,model);
   if(plan)s.venuePlan=plan;
+  const strength=plan&&strengthPlan(input.strength,model.strengthResponse);
+  if(strength)s.strengthPlan=strength;
   if(model.matchContext?.version===1){
     s.matchContext=freezeMatchContext(model.matchContext,input.teamForm);
     for(const team of teams)for(const p of Object.values(team.squad)){
@@ -473,9 +493,9 @@ function make(input){
   }
   if(model.fitnessVersion===1){
     s.fitnessVersion=1;
-    const date=dateInLeague(f.kickoff);
+    const reference=referenceTime(f,now),date=dateInLeague(reference);
     for(const team of teams)for(const p of Object.values(team.squad)){
-      const profile=fitnessProfile(p,f.kickoff,Math.min(now,s.verifiedAt),date);
+      const profile=fitnessProfile(p,reference,Math.min(now,s.verifiedAt),date);
       const ageResponse=1+.012*clamp((profile.ageYears??27)-27,-4,12);
       p.fitness={startLoad:profile.startLoad,sustained:0,burst:0,ageResponse,historyKnown:profile.estimatedReadiness!==null};
     }
@@ -741,7 +761,10 @@ function action(s){
   const fit=s.coefficients||model,o=flip(ball,dir),tm=fit.teamModel;
   const isKeeper=s.rulesVersion===2?s.owner===t.ids[0]:holder.role==='GK';
   const plan=s.decisionVersion===3?s.venuePlan:null;
-  const h=tm.teams[t.official]||[0,0],a=tm.teams[op.official]||[0,0];const strength=Math.exp(clamp(h[0]+a[1]+(side||plan?0:tm.home),-.9,.9));
+  // A frozen strength plan carries the pre-match expected goals of both sides from
+  // the dynamic ratings. It replaces the static team model, venue share and form.
+  const sp=s.strengthPlan;
+  const h=tm.teams[t.official]||[0,0],a=tm.teams[op.official]||[0,0];const strength=sp?1:Math.exp(clamp(h[0]+a[1]+(side||plan?0:tm.home),-.9,.9));
   const run=movementFactor(holder,23500,.72,.42);let target=ball,travel=1,dead=false,offsideReceiver=null;
   const urgency=s.play>4200 ? clamp(1+.09*(s.score[other]-s.score[side]),.85,1.23):1;
   const closeChance=s.decisionVersion===3?1+.15*clamp((o.x-67)/26,0,1):1;
@@ -749,7 +772,7 @@ function action(s){
   // ends that phase immediately. Stoppage time and penalties follow the same rules.
   const levelRisk=plan && s.half===2 && s.score[0]===s.score[1]
     ? plan.lateRisk*clamp((s.inHalf-900)/900,0,1) : 0;
-  const opportunity=plan?plan.shotRate[side]*(1+levelRisk):1;
+  const opportunity=sp?sp.shot[side]*(1+levelRisk):plan?plan.shotRate[side]*(1+levelRisk):1;
   const profile=plan&&s.shotProfile;
   // A one-goal deficit changes the willingness to shoot as time runs down.
   // Both clubs use the same rule. Shooting skill, penalties and level play keep their own rules.
@@ -762,7 +785,7 @@ function action(s){
   const origin=context?shotOrigin(s.events.at(-1),side,holder.id,s.half,s.play):null;
   const deliveryZone=context?.shotDelivery[inBox?'box':'outside'];
   // receiverIDs excludes the ball holder; sending-offs already remove passing options.
-  const contextRate=context?context.shotRates[side]*manpowerRate(receiverIDs.length+1-opponents.length,context.manpower)
+  const contextRate=context?(sp?1:context.shotRates[side])*manpowerRate(receiverIDs.length+1-opponents.length,context.manpower)
     *(deliveryZone.reception[origin]??1):1;
   const shotChance=clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
   // Defenders contest the ball more cautiously inside the penalty area. Calibrated
@@ -781,7 +804,7 @@ function action(s){
     const keeperAbility=keeper.skill.keeper*(s.rulesVersion===2&&keeper.role!=='GK' ? .65 : 1);
     // Wyscout's Italy 2017/18 event file has 89 goals among 126 tagged penalty kicks.
     const baseProb=penalty?clamp(89/126+.42*(holder.skill.finish-.1)-.20*(keeperAbility-.68),.5,.92)
-      :clamp(xG(ball,dir,header,fit)*(.94+holder.skill.finish*2.0)*Math.sqrt(strength)*(1.7-keeperAbility),.009,.69);
+      :clamp(xG(ball,dir,header,fit)*(.94+holder.skill.finish*2.0)*Math.sqrt(strength)*(sp?sp.finish[side]:1)*(1.7-keeperAbility),.009,.69);
     // Space to set the ball and a central sight of goal reward a better chance.
     const clearLook=profile&&!penalty?clamp(dist(near,ball)/6,0,1)*clamp(1-Math.abs(o.y-34)/20,0,1):0;
     const oddsScale=profile&&!penalty?profile.openPlayOdds+profile.clearLookBonus*clearLook:1;

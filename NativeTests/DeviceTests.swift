@@ -355,7 +355,7 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(store.book?.clubs.count, 20)
     }
 
-    @MainActor func testUpdatedKickoffClosesThePreviousWindowWithoutSpendingTheAttempt() async throws {
+    @MainActor func testUpdatedKickoffKeepsTheFixturePlayableAndSpendsOneAttempt() async throws {
         let season = try JSONDecoder().decode(Season.self, from: Data(Runtime.resource("season", "json").utf8))
         let fixture = try XCTUnwrap(season.fixtures.first { $0.id == "26-JUV-UDI" })
         let home = try XCTUnwrap(season.clubs.first { $0.id == fixture.home })
@@ -380,11 +380,13 @@ final class DeviceTests:XCTestCase {
         store.clubID = fixture.home
         XCTAssertEqual(store.gate(fixture), "open")
         await store.start(fixture.id, channel: .openfootball)
+        // Moving the kickoff no longer closes the fixture: it is simulated now, once.
         let rescheduled = try XCTUnwrap(store.fixture(fixture.id))
-        XCTAssertEqual(store.gate(rescheduled), "early")
-        XCTAssertNil(store.live)
+        XCTAssertNotNil(store.live, store.notice)
+        XCTAssertEqual(store.gate(rescheduled), "used")
+        store.leaveGame()
         await store.start(fixture.id, channel: .cached)
-        XCTAssertTrue(try db.drafts().isEmpty)
+        XCTAssertEqual(try db.drafts().count, 1)
         XCTAssertTrue(try db.saved().isEmpty)
     }
 
@@ -687,7 +689,7 @@ final class DeviceTests:XCTestCase {
             XCTAssertTrue(injury.injuryCommentary(player:name,language:language).contains(name))
         }
     }
-    @MainActor func testContinuousBackgroundFinishesAndColdExitExpiresWithoutReports() throws {
+    @MainActor func testContinuousBackgroundFinishesAndColdExitPausesWithoutReports() throws {
         let vm=try Runtime()
         var seed=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
         let utc=Date().timeIntervalSince1970,uptime=MatchClock.continuous,start=utc-9000
@@ -715,7 +717,9 @@ final class DeviceTests:XCTestCase {
             let store=LeagueStore(databaseURL:url)
             store.boot(systemWake:systemWake);store.pathChanged(true,observed:MatchClock.continuous)
             XCTAssertTrue(store.notice.isEmpty,store.notice)
-            XCTAssertTrue(try db.drafts().isEmpty)
+            // A cold exit pauses the simulation; it can be resumed later, even after the real match.
+            XCTAssertEqual(try db.drafts().count,systemWake ? 0:1)
+            if !systemWake {XCTAssertNotNil(try db.drafts().first?.pausedAt)}
             XCTAssertEqual(try db.saved().count,systemWake ? 1:0)
             XCTAssertEqual(try db.report("sim",fixture.id).isEmpty,!systemWake)
             store.catchUp(force:true)
@@ -741,10 +745,16 @@ final class DeviceTests:XCTestCase {
         let stored=try XCTUnwrap(Database(url:url).get("season-v1",as:Season.self))
         let savedBastoni=try XCTUnwrap(stored.players.first{$0.id==bastoni.id})
         XCTAssertEqual(savedBastoni.positionEvidence?.first{$0.slot=="CB"}?.en,"Centre-back")
-        let f:Payload=["status":"scheduled","kickoff":100000.0]
-        let open:String=try vm.call("Device","eligible",[f,13600.0,false])
-        let closed:String=try vm.call("Device","eligible",[f,100000.0,false])
-        XCTAssertEqual(open,"open");XCTAssertEqual(closed,"closed")
+        let f:Payload=["home":"MIL","away":"INT","status":"scheduled","kickoff":100000.0]
+        let early:String=try vm.call("Device","eligible",[f,13600.0,false])
+        let after:String=try vm.call("Device","eligible",[f,200000.0,false])
+        let used:String=try vm.call("Device","eligible",[f,13600.0,true])
+        XCTAssertEqual(early,"open");XCTAssertEqual(after,"open");XCTAssertEqual(used,"used")
+        // The dynamic ratings load with the runtime and forecast every fixture.
+        XCTAssertEqual(store.outlook?.table.count,20)
+        let forecast=try XCTUnwrap(store.forecast("26-INT-VEN"))
+        XCTAssertEqual(forecast.probs.reduce(0,+),1,accuracy:0.002)
+        XCTAssertGreaterThan(forecast.probs[0],forecast.probs[2])
     }
     @MainActor func testNativeDisplayFrameMergeMatchesFullGameThroughTacticsAndFullTime() throws {
         let vm=try Runtime()
@@ -795,8 +805,9 @@ final class DeviceTests:XCTestCase {
         let final=#"{"fixture":"fixture","phase":"final","start":12,"elapsed":6500,"score":[1,0]}"#
         try db.interrupt("fixture",at:18,state:"minute one")
         XCTAssertFalse(try db.finish("fixture",at:8000,state:final,score:[1,0],report:[p]))
-        XCTAssertThrowsError(try db.resume("fixture",at:100,kickoff:100,state:"too late"))
-        try db.resume("fixture",at:99,kickoff:100,state:"resumed")
+        // A paused simulation can be resumed after the real kickoff.
+        try db.resume("fixture",at:150,kickoff:100,state:"resumed")
+        XCTAssertEqual(try db.state("fixture"),"resumed")
         XCTAssertFalse(try db.finish("fixture",at:6511,state:final,score:[1,0],report:[p]))
         let simulated=ReportPlayer(id:"q",en:"A",club:"MIL",role:"FW",zh:nil,ja:nil,number:9,stats:["goals":1,"injuries":1,"injuryWithdrawals":1])
         XCTAssertTrue(try db.finish("fixture",at:6512,state:final,score:[1,0],report:[simulated]))
@@ -1108,7 +1119,7 @@ extension DeviceTests {
         XCTAssertEqual(milan.book?.fixtures.count, 380)
         let parma = try XCTUnwrap(milan.nextFixture)
         XCTAssertEqual(parma.id, "26-MIL-PAR")
-        XCTAssertEqual(milan.gate(parma), "early")
+        XCTAssertEqual(milan.gate(parma), "open")
         XCTAssertEqual(milan.fixture("26-CAG-MIL")?.score, [0,1])
 
         let articles = try publishedHeadlines()
@@ -1369,6 +1380,9 @@ extension DeviceTests {
                                      store: store, display: store.display, viewport: phone, embedsNavigation: false)
         try await captureStoreScreen("ReplayLibrary-375", view: RootView(initialTab:.replays), store: store, display: store.display,
                                      viewport: phone, embedsNavigation: false)
+        XCTAssertEqual(store.outlook?.table.count, 20)
+        try await captureStoreScreen("SeasonPower-375", view: RootView(initialTab:.season, initialSeasonSection:.power),
+                                     store: store, display: store.display, viewport: phone, embedsNavigation: false)
         try await captureStoreScreen("Matchday-430", view: Matchday(), store: store, display: store.display,
                                      viewport: CGSize(width: 430, height: 932))
         try await captureStoreScreen("Matchday-375", view: Matchday().dynamicTypeSize(.xxxLarge), store: store, display: store.display,

@@ -7,6 +7,7 @@ The Wyscout-derived portions of model.json are attributed and made available und
 TOUCHLINE / DATA & OPEN SOURCE
 
 Fixtures and results: openfootball/football.json (public domain, CC0). https://github.com/openfootball/football.json
+Team ratings history: Serie A and Serie B results 2017/18 to 2025/26 from openfootball/football.json (CC0), bundled in ratings-history.json.
 
 Supplementary match dates and scores: Italian Wikipedia contributors, Serie A 2026-2027, CC BY-SA 4.0. Calendar rows converted into local device times. https://it.wikipedia.org/wiki/Serie_A_2026-2027?action=history
 

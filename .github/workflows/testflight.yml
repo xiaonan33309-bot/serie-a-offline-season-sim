@@ -1,0 +1,48 @@
+name: TestFlight upload
+
+# Manual release: archives the app on a macOS runner, signs it with Xcode cloud
+# signing through an App Store Connect team API key, and uploads it to App Store
+# Connect. Required repository secrets (Settings → Secrets and variables → Actions):
+#   APPLE_TEAM_ID   10-character developer team ID
+#   ASC_KEY_ID      App Store Connect API key ID (Admin role, for cloud signing)
+#   ASC_ISSUER_ID   App Store Connect API issuer ID
+#   ASC_KEY_P8      full text of the AuthKey_XXXXXXXXXX.p8 file
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: Build number (leave empty to use the project's)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    name: Archive and upload to App Store Connect
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Archive, sign and upload
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          key_dir="$RUNNER_TEMP/asc"
+          mkdir -p "$key_dir"
+          ASC_KEY_PATH="$key_dir/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$ASC_KEY_PATH"
+          chmod 600 "$ASC_KEY_PATH"
+          export ASC_KEY_PATH
+          [[ -n "$BUILD_NUMBER" ]] || unset BUILD_NUMBER
+          OUTPUT_DIR="$RUNNER_TEMP/release" bash Tools/testflight.sh upload
+      - name: Remove the API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

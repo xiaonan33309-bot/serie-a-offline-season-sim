@@ -49,7 +49,6 @@ test('SQLite commits only at full time, is safe to retry and preserves both play
    a.prepare(pause).run('paused at 1',40,id);
    assert.equal(a.prepare(checkpoint).run('should not advance',50,id).changes,0);
    assert.equal(a.prepare(finish).run(1,0,end,id,9000).changes,0);
-   assert.equal(a.prepare(resume).run('too late',100,100,id).changes,0);
    assert.equal(a.prepare(resume).run('same state',99.9,100,id).changes,1);
    assert.equal(a.prepare(finish).run(1,0,end,id,6811).changes,0);
    assert.equal(a.prepare(finish).run(0,0,end,id,6812).changes,0);
@@ -141,3 +140,13 @@ test('a real engine checkpoint resumes from SQLite, crosses kickoff asleep and c
  }finally{Device.release(id);db.close()}
 });
 
+test('a paused simulation can be resumed long after the real kickoff',()=>{
+ const db=new DatabaseSync(':memory:');initialize(db);
+ try{
+   const id='26-JUV-UDI';
+   db.prepare(query('INSERT INTO match_drafts')).run(id,12,100,'initial');
+   db.prepare(query('UPDATE match_drafts SET state=?1,saved_at=?2,paused_at')).run('paused',40,id);
+   assert.equal(db.prepare(query('UPDATE match_drafts SET state=?1,saved_at=?2,kickoff')).run('resumed',90000,100,id).changes,1);
+   assert.equal(db.prepare('SELECT paused_at FROM match_drafts').get().paused_at,null);
+ }finally{db.close()}
+});

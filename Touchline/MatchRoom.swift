@@ -24,6 +24,10 @@ struct MatchRoom:View{
                 HStack(spacing:10){
                     Button{panel = .formation}label:{Label(l.tr("阵型","Formation","フォーメーション"),systemImage:"rectangle.3.group").frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())}
                         .accessibilityIdentifier("match.tactics")
+                    if g.teams[g.controlled].instructions != nil {
+                        Button{panel = .instructions}label:{Label(l.tr("战术","Instructions","戦術"),systemImage:"slider.horizontal.3").frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())}
+                            .accessibilityIdentifier("match.instructions")
+                    }
                     Button{panel = .substitutions}label:{Label(l.tr("换人","Substitute","選手交代"),systemImage:"arrow.left.arrow.right").frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())}
                         .accessibilityIdentifier("match.substitutions")
                 }.font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(Ink.leaf)
@@ -77,6 +81,7 @@ struct MatchRoom:View{
                 NavigationStack{
                     switch entry {
                     case .formation: MatchFormationView(fixture:g.fixture)
+                    case .instructions: MatchInstructionsView(fixture:g.fixture)
                     case .substitutions: SubstitutionView(fixture:g.fixture)
                     case .details:
                         List {
@@ -238,7 +243,7 @@ struct ArchiveCommentary:View{
     }
 }
 private enum MatchPanel: String, Identifiable {
-    case formation, substitutions, details
+    case formation, instructions, substitutions, details
     var id: String {rawValue}
 }
 
@@ -520,3 +525,94 @@ struct SubstitutionView: View {
     }
 }
 
+
+/// Team instructions with their football trade-offs spelled out, as in a
+/// manager game: every choice gains something and gives something up.
+struct MatchInstructionsView: View {
+    @EnvironmentObject var l: LeagueStore
+    @EnvironmentObject var matchDisplay: MatchDisplay
+    @Environment(\.dismiss) private var dismiss
+    let fixture: String
+    @State private var draft: TeamInstructions?
+    @State private var error = ""
+
+    private var team: ActiveTeam? {
+        guard let g=matchDisplay.game, g.fixture==fixture, g.teams.indices.contains(g.controlled) else {return nil}
+        return g.teams[g.controlled]
+    }
+    private var opponent: ActiveTeam? {
+        guard let g=matchDisplay.game, g.fixture==fixture, g.teams.indices.contains(1-g.controlled) else {return nil}
+        return g.teams[1-g.controlled]
+    }
+    var body: some View {
+        let current=draft ?? team?.instructions ?? TeamInstructions()
+        List {
+            ForEach(TeamInstructions.keys, id:\.self) { key in
+                Section {
+                    Picker(title(key), selection: Binding(get:{current[key]}, set:{ value in
+                        var next=current; next[key]=value; draft=next
+                    })) {
+                        ForEach([-1,0,1], id:\.self) { value in Text(option(key,value)).tag(value) }
+                    }.pickerStyle(.segmented)
+                        .accessibilityIdentifier("instructions."+key)
+                } header: { Text(title(key)) } footer: { Text(effect(key,current[key])) }
+            }
+            if let other=opponent?.instructions {
+                Section(l.tr("对手当前打法","Opponent's approach","相手の戦い方")) {
+                    Text(TeamInstructions.keys.filter{other[$0] != 0}.map{option($0,other[$0])}.joined(separator:" · ").ifEmpty(l.tr("均衡","Balanced","バランス")))
+                }
+            }
+        }
+        .safeAreaInset(edge:.bottom,spacing:0){
+            if !error.isEmpty {Text(error).foregroundStyle(.red).font(.footnote).padding(8).background(.bar)}
+        }
+        .navigationTitle(l.tr("球队战术","Team instructions","チーム戦術"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}
+            ToolbarItem(placement:.confirmationAction){
+                Button(l.tr("应用","Apply","適用")){
+                    if l.command("instructions",current.payload){dismiss()}else{error=l.message(l.notice)}
+                }.disabled(draft==nil || draft==team?.instructions)
+                    .accessibilityIdentifier("instructions.apply")
+            }
+        }
+    }
+    private func title(_ key:String)->String {
+        switch key {
+        case "mentality": l.tr("心态","Mentality","メンタリティ")
+        case "pressing": l.tr("逼抢","Pressing","プレス")
+        case "tempo": l.tr("节奏","Tempo","テンポ")
+        default: l.tr("宽度","Width","幅")
+        }
+    }
+    private func option(_ key:String,_ value:Int)->String {
+        switch (key,value) {
+        case ("mentality",-1): l.tr("防守","Defensive","守備的")
+        case ("mentality",1): l.tr("进攻","Attacking","攻撃的")
+        case ("pressing",-1): l.tr("低位防守","Low block","リトリート")
+        case ("pressing",1): l.tr("高位逼抢","High press","ハイプレス")
+        case ("tempo",-1): l.tr("耐心控球","Patient","ゆっくり")
+        case ("tempo",1): l.tr("快速推进","Fast","速い")
+        case ("width",-1): l.tr("收窄","Narrow","狭く")
+        case ("width",1): l.tr("拉宽","Wide","広く")
+        default: l.tr("均衡","Balanced","標準")
+        }
+    }
+    private func effect(_ key:String,_ value:Int)->String {
+        switch (key,value) {
+        case ("mentality",-1): l.tr("对手机会更少、质量更低，但自己也很难创造机会。适合弱队守住比分。","Fewer and poorer chances for the opponent, but fewer for you too. Suits an underdog or protecting a lead.","相手の決定機は減るが、自分たちのチャンスも減る。格下や逃げ切りに向く。")
+        case ("mentality",1): l.tr("射门更多，但身后空当更大，对手反击质量更高。适合强队或落后时追分。","More shots, but more space behind and better counter-attacks against you. Suits a favourite or chasing a goal.","シュートは増えるが背後のスペースが広がり、カウンターの質が上がる。格上や追う展開に向く。")
+        case ("pressing",-1): l.tr("体能消耗小，对手出球更轻松，但难以打穿你的防线。","Saves energy. The opponent builds up freely but finds little space behind.","体力を温存。相手は楽に組み立てるが、背後のスペースは少ない。")
+        case ("pressing",1): l.tr("对手传球失误更多、在前场丢球，但犯规增多、体能下降更快，被打穿时机会更好。","More forced errors high up, but more fouls, faster fatigue and better chances against you when the press is beaten.","高い位置でミスを誘うが、ファウルと疲労が増え、かわされると大きなチャンスを与える。")
+        case ("tempo",-1): l.tr("传球更稳、体能更省，进攻回合变少。","Safer passing and less fatigue, with fewer attacks.","パスが安定し疲労も少ないが、攻撃回数は減る。")
+        case ("tempo",1): l.tr("回合更多、射门更多，但传球失误和体能消耗增加。","More attacks and shots, but more misplaced passes and fatigue.","攻撃回数とシュートが増えるが、パスミスと疲労も増える。")
+        case ("width",-1): l.tr("多走中路短传，少传中。","More central passing, fewer crosses.","中央で短くつなぎ、クロスは減る。")
+        case ("width",1): l.tr("多用边路和传中，头球机会更多。","More wing play and crosses, with more headed chances.","サイドとクロスを多用し、ヘディングの機会が増える。")
+        default: l.tr("不做额外调整。","No adjustment.","調整なし。")
+        }
+    }
+}
+private extension String {
+    func ifEmpty(_ fallback:String)->String { isEmpty ? fallback : self }
+}

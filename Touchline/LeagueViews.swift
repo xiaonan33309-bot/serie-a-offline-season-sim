@@ -625,7 +625,6 @@ extension LeagueStore{
 struct SettingsView:View{
     @EnvironmentObject var l:LeagueStore
     @AppStorage("showMatchdayNews") private var showNews = true
-    @AppStorage(LeagueStore.autoUpdatePreference) private var autoUpdate = true
     @State private var token=""
     @State private var edit=false
     var body:some View{
@@ -638,13 +637,12 @@ struct SettingsView:View{
                     Text("English").tag(Language.en);Text("日本語").tag(Language.ja)
                 }
             }
-            Section(l.tr("数据同步","Data sync","データ同期")){
-                Toggle(l.tr("打开 App 时自动更新公开数据","Update public data when the app opens","起動時に公開データを自動更新"),isOn:$autoUpdate)
+            Section{
                 AutoUpdateStatus()
                 Toggle(l.tr("查看赛季新闻时更新","Refresh news when viewing Season news","シーズンニュースを開いたときに更新"),isOn:$showNews)
                 DataChoiceButton(action:.refresh){
-                    HStack { Text(l.tr("选择更新来源","Choose a data source","更新元を選ぶ")); Spacer(); if l.syncing { ProgressView() } }
-                }.disabled(l.syncing)
+                    HStack { Text(l.tr("立即更新","Update now","今すぐ更新")); Spacer(); if l.syncing || l.autoUpdating { ProgressView() } }
+                }.disabled(l.syncing || l.autoUpdating)
                 DisclosureGroup(l.tr("同步记录","Sync details","同期履歴")) {
                     Text(l.sourceLabel())
                     if let channel=l.lastUpdateChannel {
@@ -652,6 +650,8 @@ struct SettingsView:View{
                     }
                     DataUpdateLabel()
                 }
+            }header:{Text(l.tr("数据同步","Data sync","データ同期"))}footer:{
+                Text(l.tr("App 每次打开时自动更新：比分和赛程最多每 10 分钟一次，名单和球员资料每天一次。","The app updates itself whenever it opens: scores and fixtures at most every 10 minutes, squads and player profiles once a day.","起動するたびに自動更新します。スコアと日程は最短10分ごと、名簿と選手情報は1日1回です。"))
             }
             Section{
                 Button(l.hasProvider ? l.tr("更换 Sportmonks 令牌","Change Sportmonks token","Sportmonksトークンを変更"):l.tr("连接 Sportmonks","Connect Sportmonks","Sportmonksに接続")){edit=true}

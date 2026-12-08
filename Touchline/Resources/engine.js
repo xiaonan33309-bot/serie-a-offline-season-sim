@@ -233,7 +233,9 @@ function recordExertion(s,dt){
     if(!f)continue;
     const squaredSpeed=marker.vx*marker.vx+marker.vy*marker.vy;
     const high=waiting?0:clamp(((squaredSpeed||0)-20.25)/28.75,0,1)*f.ageResponse;
-    if(!waiting)f.sustained=Math.min(.53,f.sustained+dt/5400*((marker.keeper ? .075 : .27)+.24*high));
+    const ins=s.instructionVersion===1&&s.instructionEffects?s.teams[marker.side].instructions:null;
+    const load=ins&&!marker.keeper?1+s.instructionEffects.pressLoad*ins.pressing+s.instructionEffects.tempoLoad*ins.tempo:1;
+    if(!waiting)f.sustained=Math.min(.53,f.sustained+dt/5400*((marker.keeper ? .075 : .27)+.24*high)*load);
     f.burst+=smoothing*(.11*high-f.burst);
   }
 }
@@ -451,6 +453,42 @@ function manpowerRate(difference,params){
   // Multiple dismissals are sparse in the reference season. Limit extrapolation.
   return clamp(factor**Math.min(2,Math.abs(difference)),.68,1.48);
 }
+// Team instructions are FM-style levers with football trade-offs. Each value is
+// -1, 0 or 1; all zero reproduces the calibrated engine exactly. Effect sizes live
+// in model.instructionEffects and are checked by Tools/calibrate-instructions.mjs.
+const instructionKeys=['mentality','pressing','tempo','width'];
+function neutralInstructions(){return {mentality:0,pressing:0,tempo:0,width:0}}
+function normalizeInstructions(value){
+  const out=neutralInstructions();
+  if(value&&typeof value==='object')for(const k of instructionKeys){
+    const v=value[k];
+    if(v!==undefined&&![-1,0,1].includes(v))throw Error('control');
+    if(v!==undefined)out[k]=v;
+  }
+  return out;
+}
+function instructionPair(s,side){
+  if(s.instructionVersion!==1||!s.instructionEffects)return null;
+  return {own:s.teams[side].instructions||neutralInstructions(),opp:s.teams[1-side].instructions||neutralInstructions(),e:s.instructionEffects};
+}
+// The opposing manager reacts to the human manager's match. A clear underdog
+// sits deeper, a clear favourite presses, and late on a trailing side goes for
+// it while a leading side protects the result. Watch-mode matches keep both
+// sides balanced so league-wide results stay calibrated.
+function aiInstructions(s){
+  if(s.instructionVersion!==1||![0,1].includes(s.controlled))return;
+  const side=1-s.controlled,t=s.teams[side],probs=s.strengthPlan?.probs;
+  const win=probs?probs[side===0?0:2]:null,lose=probs?probs[side===0?2:0]:null;
+  const next={mentality:0,pressing:0,tempo:0,width:t.instructions?.width??0};
+  if(win!==null&&lose!==null){
+    if(win<.25&&lose>.5){next.mentality=-1}
+    else if(win>.55){next.pressing=1}
+  }
+  const gap=s.score[side]-s.score[1-side],minute=s.half===2?45+s.inHalf/60:s.inHalf/60;
+  if(gap<0&&minute>=70){next.mentality=1;next.tempo=1;next.pressing=Math.max(next.pressing,0)}
+  else if(gap>0&&minute>=80){next.mentality=-1;next.tempo=-1;next.pressing=0}
+  t.instructions=next;
+}
 function make(input){
   const {f,clubs,players,drafts,now,seed,kits}=input;
   if(windowReason(f,now,false)!=='open')throw Error('window');
@@ -485,6 +523,11 @@ function make(input){
   if(plan)s.venuePlan=plan;
   const strength=plan&&strengthPlan(input.strength,model.strengthResponse);
   if(strength)s.strengthPlan=strength;
+  if(strength&&model.instructionEffects){
+    s.instructionVersion=1;s.instructionEffects={...model.instructionEffects};delete s.instructionEffects.calibration;
+    teams.forEach((t,i)=>{t.instructions=normalizeInstructions(input.instructions?.[i]??drafts?.[i]?.instructions)});
+    aiInstructions(s);
+  }
   if(model.matchContext?.version===1){
     s.matchContext=freezeMatchContext(model.matchContext,input.teamForm);
     for(const team of teams)for(const p of Object.values(team.squad)){
@@ -570,6 +613,13 @@ function tactics(s,side,kind,value,now=s.start+s.elapsed){
       }
     }
     t.shape=value;return;
+  }
+  if(kind==='instructions'){
+    if(s.instructionVersion!==1)throw Error('control');
+    normalizeInstructions(value);
+    const next={...(t.instructions||neutralInstructions())};
+    for(const k of instructionKeys)if(Object.hasOwn(value,k))next[k]=value[k];
+    t.instructions=next;return;
   }
   if(kind!=='sub')throw Error('control');validatePairs(s,side,value);
   if(s.rulesVersion===2&&s.pending[side]&&s.phase!=='break')throw Error('windows');
@@ -727,7 +777,11 @@ function sampleInjuries(s,dt){
 }
 function action(s){
   const start=s.elapsed,indirectSetup=s.restart==='indirect';
+  aiInstructions(s);
   let duration=3+Math.floor(random(s)*5);
+  const tp=instructionPair(s,s.side);
+  // A higher tempo releases the ball sooner; a patient side keeps it longer.
+  if(tp&&tp.own.tempo)duration=Math.max(2,Math.round(duration*(1-tp.e.tempoTime*tp.own.tempo)));
   if(indirectSetup){
     const taker=s.teams[s.side].squad[s.owner],marker=s.motion.to.find(p=>p.id===s.owner);
     const speed=(5.6+taker.skill.work*2.4)*movementFactor(taker,33000,.8,.28);
@@ -772,7 +826,11 @@ function action(s){
   // ends that phase immediately. Stoppage time and penalties follow the same rules.
   const levelRisk=plan && s.half===2 && s.score[0]===s.score[1]
     ? plan.lateRisk*clamp((s.inHalf-900)/900,0,1) : 0;
-  const opportunity=sp?sp.shot[side]*(1+levelRisk):plan?plan.shotRate[side]*(1+levelRisk):1;
+  const ip=instructionPair(s,side),I=ip?.own,J=ip?.opp,E=ip?.e;
+  // Attacking sides create more but also leave more space; the opponent's mentality
+  // opens or closes the game for this side.
+  const instructionShots=ip?Math.exp(E.shotOwn*I.mentality+E.shotAllowed*J.mentality+E.tempoShots*I.tempo+E.pressShots*J.pressing):1;
+  const opportunity=(sp?sp.shot[side]*(1+levelRisk):plan?plan.shotRate[side]*(1+levelRisk):1)*instructionShots;
   const profile=plan&&s.shotProfile;
   // A one-goal deficit changes the willingness to shoot as time runs down.
   // Both clubs use the same rule. Shooting skill, penalties and level play keep their own rules.
@@ -792,7 +850,7 @@ function action(s){
   // against 9,994 fouls and 126 penalty kicks in Wyscout's 380-match Italian sample.
   const challengeRate=op.squad[near.id].stats.yellow>0 ? .50 : 1;
   const challenge=s.decisionVersion===3 ? (inBox ? .0025 : .0325) : (inBox ? .00122 : .035);
-  const foulChance=s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1);
+  const foulChance=(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1);
   const shot=random(s);const last=s.owner,delivery=s.passRestart;
   if(delivery)delete s.passRestart;
   if(penalty||(!s.restart&&!delivery&&shot<shotChance&&!isKeeper)){
@@ -804,7 +862,7 @@ function action(s){
     const keeperAbility=keeper.skill.keeper*(s.rulesVersion===2&&keeper.role!=='GK' ? .65 : 1);
     // Wyscout's Italy 2017/18 event file has 89 goals among 126 tagged penalty kicks.
     const baseProb=penalty?clamp(89/126+.42*(holder.skill.finish-.1)-.20*(keeperAbility-.68),.5,.92)
-      :clamp(xG(ball,dir,header,fit)*(.94+holder.skill.finish*2.0)*Math.sqrt(strength)*(sp?sp.finish[side]:1)*(1.7-keeperAbility),.009,.69);
+      :clamp(xG(ball,dir,header,fit)*(.94+holder.skill.finish*2.0)*Math.sqrt(strength)*(sp?sp.finish[side]:1)*(ip?Math.exp(-E.finishOwn*I.mentality+E.finishAllowed*J.mentality+E.pressSpace*J.pressing):1)*(1.7-keeperAbility),.009,.69);
     // Space to set the ball and a central sight of goal reward a better chance.
     const clearLook=profile&&!penalty?clamp(dist(near,ball)/6,0,1)*clamp(1-Math.abs(o.y-34)/20,0,1):0;
     const oddsScale=profile&&!penalty?profile.openPlayOdds+profile.clearLookBonus*clearLook:1;
@@ -883,19 +941,24 @@ function action(s){
       const cross=s.traitVersion===1&&o.x>=65&&Math.abs(o.y-34)>=18&&endX>=88.5&&Math.abs(rel.y-34)<=14;
       const recipient=t.squad[id].playingTraits;
       let preference=.55*(recipient?.passInvolvement??0);
+      if(ip){
+        if(cross)preference+=E.cross*I.width;
+        preference+=E.wide*I.width*clamp((Math.abs(rel.y-34)-14)/14,-1,1);
+      }
       if(style){
         preference+=(style.longDistribution??0)*.85*clamp((length-22)/15,-1,1);
         if(cross)preference+=(style.crossing??0)*1.1;
         // A chance creator favours a teammate in a threatening position with a viable lane.
         preference+=(style.chanceCreation??0)*.85*clamp((endX-72)/18,0,1)*clamp(1-Math.abs(rel.y-34)/28,0,1)*(1-risk);
       }
-      const weight=Math.exp(clamp(advance*.052+gain*13-length*.026-risk*2.4+support+preference,-5,4));
+      const direct=ip?1+E.direct*(I.mentality+I.tempo)/2:1,caution=ip?1-E.caution*I.mentality:1;
+      const weight=Math.exp(clamp(advance*.052*direct+gain*13-length*.026-risk*2.4*caution+support+preference,-5,4));
       return {id,dest,risk,beyond,cross,length,weight:beyond?weight*.028:weight}});
     const pick=weighted(s,options,x=>x.weight);target=pick.dest;travel=dist(ball,target)/15;holder.stats.passes++;
     const long=s.traitVersion===1&&pick.length>=30;
     if(long)holder.stats.longPasses++;
     if(pick.cross)holder.stats.crosses++;
-    const success=clamp(holder.skill.pass+.13-pick.risk*.31-(dist(ball,target)/270)*.28,.48,.975);
+    const success=clamp(holder.skill.pass+.13-pick.risk*.31-(dist(ball,target)/270)*.28-(ip?E.pressPass*J.pressing+E.tempoPass*I.tempo:0),.48,.975);
     if(random(s)<success){
       if(pick.beyond){
         const receiver=t.squad[pick.id],where=old.get(pick.id)||loc(pick.id);
@@ -1053,6 +1116,6 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
   }
   return row;
 }))}
-g.Engine={configure:m=>{model=m},formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report};
+g.Engine={configure:m=>{model=m},formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys};
 })(globalThis);
 

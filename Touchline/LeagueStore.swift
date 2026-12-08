@@ -68,7 +68,12 @@ final class LeagueStore: ObservableObject {
     @Published private(set) var autoUpdating=false
     @Published private(set) var lastAutoUpdate: Date?
     private var autoUpdateStarted: Double = -.infinity
-    static let autoUpdatePreference="autoUpdatePublicDataOnOpen"
+    private var lastFullUpdate: Date?
+    /// Sync policy, not a user setting: scores and kickoff times on every open
+    /// (at most every 10 minutes), squads and player profiles once a day, and the
+    /// optional Sportmonks account alongside the daily pass when connected.
+    static let quickUpdateInterval: Double = 600
+    static let fullUpdateInterval: Double = 86_400
     @Published var syncing=false
     @Published private(set) var localPlayerID: String?
     @Published var opening=false
@@ -216,6 +221,7 @@ final class LeagueStore: ObservableObject {
             if let c=clock,c.count==3,abs((Date().timeIntervalSince1970-MatchClock.continuous)-c[2])<3 {anchors=(c[0],c[1])}
             book=current
             lastAutoUpdate=try disk.get("auto-update")
+            lastFullUpdate=try? disk.get("full-update")
             recomputeOutlook()
             // A foreground cold launch cannot distinguish a force-quit from an OS termination.
             // A wake explicitly delivered by iOS can continue a background match on this boot.
@@ -561,14 +567,25 @@ final class LeagueStore: ObservableObject {
     /// Opening the app (or regaining a connection) refreshes public fixtures, scores,
     /// kickoff times and scoring leaders, then rebuilds the ratings. Offline, the app
     /// keeps the saved season and bundled history, so nothing is blocked.
-    func refreshOnOpen() async {
-        let enabled=UserDefaults.standard.object(forKey:Self.autoUpdatePreference) as? Bool ?? true
-        guard automaticUpdates,enabled,book != nil,foreground,online==true,!syncing,!autoUpdating,now-autoUpdateStarted>600 else{return}
+    func refreshOnOpen(force:Bool=false) async {
+        guard automaticUpdates,book != nil,foreground,online==true,!syncing,!autoUpdating,
+              force || now-autoUpdateStarted>Self.quickUpdateInterval else{return}
         autoUpdateStarted=now
         autoUpdating=true;defer{autoUpdating=false}
-        await refresh(channel:.openfootball)
-        await refresh(channel:.calendar)
-        if sourceState=="public" {
+        let full=force || lastFullUpdate.map{Date().timeIntervalSince($0)>Self.fullUpdateInterval} ?? true
+        if full {
+            await refresh(channel:.openData)
+            if sourceState=="public" {
+                lastFullUpdate=Date()
+                try? db?.set("full-update",lastFullUpdate)
+            }
+        } else {
+            await refresh(channel:.openfootball)
+            await refresh(channel:.calendar)
+        }
+        let publicOK=sourceState=="public"
+        if full && hasProvider {await refresh(channel:.sportmonks)}
+        if publicOK {
             lastAutoUpdate=Date()
             try? db?.set("auto-update",lastAutoUpdate)
         }

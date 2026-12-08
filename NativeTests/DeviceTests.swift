@@ -1279,6 +1279,7 @@ extension DeviceTests {
         try await captureStoreScreen("Flow-02-Matchday",view:RootView(),store:beforeKickoff,display:beforeKickoff.display,
                                      viewport:phone, embedsNavigation:false)
         try await captureStoreScreen("Flow-03-Lineup",view:LineupView(club:clubs[0],fixtureID:fixture.id),store:beforeKickoff,display:beforeKickoff.display,viewport:phone)
+        try await captureStoreScreen("Flow-04-Kickoff",view:FixtureView(id:fixture.id),store:beforeKickoff,display:beforeKickoff.display,viewport:phone)
         try db.reserve(fixture.id, at: start, kickoff: kickoff, state: initial)
         XCTAssertTrue(try db.finish(fixture.id, at: finish, state: state, score: final.score, report: rows))
         let store = LeagueStore(databaseURL: url)

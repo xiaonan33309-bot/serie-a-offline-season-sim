@@ -54,10 +54,11 @@ function windowReason(f,now,used){
 // known, otherwise the start of the simulation.
 function referenceTime(f,now){return Number.isFinite(f?.kickoff)?f.kickoff:now}
 // Free public statistics stand in for licensed ones. Counts the source records
-// (minutes, goals, shots, key passes, cards) are used as observed; abilities it
-// does not measure become estimates centred on the engine's defaults: passing
-// from expected-goal build-up involvement, overall rating from expected-goal
-// chain involvement and keeping from goals prevented against expected goals.
+// (appearances, goals, assists, cards; shots and expected goals where a source
+// has them) are used as observed; abilities it does not measure become
+// estimates centred on the engine's defaults, so a league-average player plays
+// exactly as before. Missing measures keep the defaults.
+const goalRate={DF:.04,MF:.1,FW:.32};
 function publicEstimate(ps){
   if(!ps||!Number.isFinite(ps.minutes)||ps.minutes<=0)return null;
   const c=v=>Number.isFinite(v)?v:null,inv=c(ps.involvement)??0,build=c(ps.buildUp)??0;
@@ -67,8 +68,13 @@ function publicEstimate(ps){
   // Shot locations already carry the chance quality, so finishing is goals
   // against expected goals, shrunk towards the league norm the engine uses.
   if(Number.isFinite(ps.goals)&&Number.isFinite(ps.npxG)&&Number.isFinite(ps.xG)){
-    const nonPenalty=Math.max(0,ps.goals-(ps.xG-ps.npxG)/.79*.79);
+    const nonPenalty=Math.max(0,ps.goals-(ps.xG-ps.npxG));
     out.finishEstimate=clamp(.1*(nonPenalty+6)/(ps.npxG+6),.06,.16);
+  }else if(Number.isFinite(ps.goals)&&ps.role&&goalRate[ps.role]){
+    // Without shot data, goals against the positional norm for the minutes
+    // played; heavily shrunk because goals also reflect chance volume.
+    const expected=goalRate[ps.role]*ps.minutes/90;
+    out.finishEstimate=clamp(.1*(ps.goals+4)/(expected+4),.08,.13);
   }
   if(out.goals!==null&&out.shots!==null&&out.goals>out.shots)out.goals=out.shots;
   if(Number.isFinite(ps.goalsPrevented)&&Number.isFinite(ps.expectedAgainst))
@@ -78,7 +84,7 @@ function publicEstimate(ps){
 function statsOf(p){
   // Licensed statistics win; a licensed player without a record falls back to public data.
   if(p?.statsCovered===true&&Number.isFinite(p.stats?.minutes))return p.stats;
-  return publicEstimate(p?.publicStats)||p?.stats||{};
+  return publicEstimate(p?.publicStats&&{...p.publicStats,role:p.role})||p?.stats||{};
 }
 function measured(s){
   const m=Math.max(0,s.minutes||0), weight=m/(m+520);
@@ -180,7 +186,7 @@ function applyTraitReferences(roster,pool=roster){
   });
 }
 function playerProfile(p){
-  const s=p.stats||{},r=p.recent||{},skill=ability(p),est=p.statsCovered===true&&Number.isFinite(p.stats?.minutes)?null:publicEstimate(p.publicStats);
+  const s=p.stats||{},r=p.recent||{},skill=ability(p),est=p.statsCovered===true&&Number.isFinite(p.stats?.minutes)?null:publicEstimate(p.publicStats&&{...p.publicStats,role:p.role});
   const valid=n=>Number.isFinite(n)&&n>=0;
   const supported=(count,total)=>valid(count)&&Number.isFinite(total)&&total>0;
   const score=value=>Math.round(clamp(value,0,1)*100);
@@ -518,14 +524,16 @@ function aiInstructions(s){
   t.instructions=next;
 }
 // How much the chosen eleven changes a club's expected goals. A side's attack is
-// the sum of its outfield players' expected goal contributions per 90 (npxG+xA),
+// the sum of its outfield players' goal contributions per 90 (npxG+xA, or goals
+// plus assists),
 // shrunk towards a positional prior; its defence follows how regularly the
 // back line and keeper play. Both compare with the side's strongest available
 // eleven, so a full-strength lineup leaves the calibrated forecast unchanged.
 const contributionPrior={GK:0,DF:.08,MF:.2,FW:.42};
 function contribution(p){
   const ps=p.publicStats,prior=contributionPrior[p.role]??.15,m=Number.isFinite(ps?.minutes)?ps.minutes:0;
-  const value=Number.isFinite(ps?.npxG)&&Number.isFinite(ps?.xA)?ps.npxG+ps.xA:0;
+  // Expected goal contributions where the source has them, else goals and assists.
+  const value=Number.isFinite(ps?.npxG)&&Number.isFinite(ps?.xA)?ps.npxG+ps.xA:(ps?.goals||0)+(ps?.assists||0);
   return (value*90+prior*600)/(m+600);
 }
 function lineupProfile(players,ids){

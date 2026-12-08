@@ -331,14 +331,14 @@ struct Player: Codable, Identifiable, Named {
     var recentAppearanceScope: String?
     var publicStats: PublicPlayerStats?
 }
-/// Season totals from a free public source (Understat), downloaded on the device.
+/// Season totals from public Wikipedia season articles, refreshed on the device.
 struct PublicPlayerStats: Codable, Equatable {
     var source: String
     var season: Int?
     var minutes: Double
-    var games, goals, shots, xG, npxG, xA, assists, keyPasses, yellow, red, xGChain, xGBuildup: Double?
-    var involvement, buildUp, goalsPrevented, expectedAgainst: Double?
-    var position: String?
+    var minutesEstimated: Bool?
+    var games, starts, goals, assists, conceded, yellow, red: Double?
+    var involvement: Double?
 }
 struct Fixture: Codable, Identifiable {
     let id, home, away: String

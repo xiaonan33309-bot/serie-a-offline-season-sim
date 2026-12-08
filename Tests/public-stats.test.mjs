@@ -5,53 +5,56 @@ import '../Touchline/Resources/feeds.js';
 import '../Touchline/Resources/engine.js';
 const read=name=>JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/'+name+'.json',import.meta.url)));
 const seed=read('season'),model=read('model');Engine.configure(model);
-const strip=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'');
-// Understat-shaped rows for two clubs, with a few naming quirks.
 const squad=id=>seed.players.filter(p=>p.club===id);
-const row=(p,i,title,extra={})=>({id:String(1000+i),player_name:strip(p.en),team_title:title,games:'12',time:String(400+i*60),
-  goals:p.role==='FW'?'5':'1',shots:p.role==='FW'?'30':'6',xG:p.role==='FW'?'4.4':'0.7',npxG:p.role==='FW'?'3.6':'0.7',xA:'1.2',assists:'1',
-  key_passes:'9',yellow_cards:'2',red_cards:'0',xGChain:String(1+i%5),xGBuildup:String(1+i%3),position:'M',...extra});
-const rows=[...squad('MIL').map((p,i)=>row(p,i,'AC Milan')),...squad('INT').map((p,i)=>row(p,i,'Inter'))];
-const teams={'89':{title:'AC Milan',history:[{xGA:'1.4',missed:'1'},{xGA:'0.9',missed:'2'}]}};
+const page=(title,text,revid=1)=>({title,revisions:[{revid,timestamp:'2026-12-07T07:41:00Z',slots:{main:{content:text}}}]});
+const sortname=p=>{const [first,...rest]=p.en.split(' ');return `{{Sortname|${first[0]}.|${rest.join(' ')||first}|${p.en}}}`};
+const milan=squad('MIL');
+const italianText=`== Statistiche ==
+=== Statistiche dei giocatori ===
+{{Statistiche dei giocatori
+|Competizione1 = Serie A
+|Competizione2 = Coppa Italia
+${milan.map((p,i)=>`| ${sortname(p)} {{Sommastat|${p.role==='GK'?'14|-14|0|0':`${i%14+1}|${p.role==='FW'?6:i%2}|${i%3}|0`} |0|0|0|0}}`).join('\n')}
+}}`;
+const englishText=`===Appearances and goals===
+{{Extended football squad start|Serie A|Coppa Italia}}
+${milan.map((p,i)=>`{{Extended football squad player|no=${p.number}|name=[[${p.en}]]|pos=${p.role}|nat=ITA |${Math.max(0,i%14-2)}+2 |0 |0 |0}}`).join('\n')}
+===Goalscorers===`;
+const italian={query:{pages:[page('Associazione Calcio Milan 2026-2027',italianText)]}};
+const english={query:{pages:[page('2026–27 AC Milan season',englishText)]}};
 
-test('Understat season totals match registered players by club and name',()=>{
-  const result=Feeds.publicPlayerStats(seed.clubs,seed.players,{players:rows,teams},2026);
-  assert.equal(result.matched,squad('MIL').length+squad('INT').length);
-  const p=squad('MIL').find(p=>p.role==='FW');
-  const stats=result.players[p.id];
-  assert.equal(stats.source,'understat');assert.equal(stats.goals,5);assert.equal(stats.keyPasses,9);
-  assert.ok(Number.isFinite(stats.involvement));
-  const keeper=squad('MIL').find(p=>p.role==='GK');
-  assert.ok(Number.isFinite(result.players[keeper.id].goalsPrevented));
-  // The legacy page format embeds the same rows as an escaped script literal.
-  const literal=JSON.stringify(rows).replace(/[^A-Za-z0-9 ]/g,c=>'\\x'+c.charCodeAt(0).toString(16).padStart(2,'0'));
-  const html=`<script>var playersData = JSON.parse('${literal}');</script>`;
-  assert.equal(Feeds.publicPlayerStats(seed.clubs,seed.players,{html},2026).matched,result.matched);
-  assert.throws(()=>Feeds.publicPlayerStats(seed.clubs,seed.players,{players:[]},2026),/source/);
-});
-
-test('a moved player is credited to the current club and unknown names are skipped',()=>{
-  const p=squad('INT')[3];
-  const result=Feeds.publicPlayerStats(seed.clubs,seed.players,{players:[
-    row(p,1,'AC Milan,Inter'),{...row(p,2,'Inter'),player_name:'Nobody Known'}]},2026);
-  assert.equal(result.matched,1);assert.ok(result.players[p.id]);
+test('Wikipedia season tables become per-player statistics with estimated minutes',()=>{
+  const fw=milan.find(p=>p.role==='FW'),gk=milan.find(p=>p.role==='GK');
+  const leaders={assists:{rows:[{id:fw.id,count:4}]}};
+  const result=Feeds.publicPlayerStats(seed.clubs,seed.players,italian,english,leaders,2026);
+  assert.equal(result.matched,milan.length);
+  const s=result.players[fw.id];
+  assert.equal(s.source,'wikipedia');assert.equal(s.goals,6);assert.equal(s.assists,4);
+  assert.ok(s.minutesEstimated&&s.minutes>0&&Number.isFinite(s.starts));
+  assert.equal(result.players[gk.id].conceded,14);assert.equal(result.players[gk.id].goals,0);
+  assert.ok(Number.isFinite(s.involvement));
+  // Italian table alone still works; minutes then come from appearances.
+  const only=Feeds.publicPlayerStats(seed.clubs,seed.players,italian,null,null,2026);
+  assert.equal(only.players[fw.id].starts,undefined);assert.equal(only.players[fw.id].minutes,only.players[fw.id].games*72);
+  assert.throws(()=>Feeds.publicPlayerStats(seed.clubs,seed.players,{query:{pages:[]}},null,null,2026),/source/);
 });
 
 test('public statistics become marked estimates centred on the engine defaults',()=>{
-  const average=Engine.publicEstimate({source:'understat',minutes:900,goals:2,xG:2,npxG:2,shots:20,involvement:0,buildUp:0});
+  const average=Engine.publicEstimate({source:'wikipedia',minutes:900,goals:2,xG:2,npxG:2,shots:20,involvement:0,buildUp:0});
   assert.equal(average.rating,6.7);assert.equal(average.passEstimate,.8);assert.ok(Math.abs(average.finishEstimate-.1)<1e-9);
-  const sharp=Engine.publicEstimate({source:'understat',minutes:2000,goals:14,xG:8,npxG:8,shots:60,involvement:2,buildUp:1});
+  assert.ok(Math.abs(Engine.publicEstimate({source:'wikipedia',minutes:900,goals:3.2,role:'FW'}).finishEstimate-.1)<1e-9);
+  const sharp=Engine.publicEstimate({source:'wikipedia',minutes:2000,goals:14,xG:8,npxG:8,shots:60,involvement:2,buildUp:1});
   assert.ok(sharp.finishEstimate>.12&&sharp.rating>7);
-  const p={...squad('MIL')[0],publicStats:{source:'understat',minutes:2000,goals:14,xG:8,npxG:8,shots:60,involvement:2,buildUp:1}};
+  const p={...squad('MIL')[0],publicStats:{source:'wikipedia',minutes:2000,goals:14,xG:8,npxG:8,shots:60,involvement:2,buildUp:1}};
   const profile=Engine.playerProfile(p);
-  assert.equal(profile.estimatedFrom,'understat');assert.ok(profile.attributes.finishing>0&&profile.attributes.passing>0);
+  assert.equal(profile.estimatedFrom,'wikipedia');assert.ok(profile.attributes.finishing>0&&profile.attributes.passing>0);
   assert.equal(profile.attributes.ballWinning,null);
   // Licensed statistics always take precedence over public estimates.
   assert.equal(Engine.ability({...p,statsCovered:true,stats:{minutes:900}}).finish,.1);
 });
 
 const withStats=(club,boost=1)=>squad(club).map((p,i)=>({...p,statsCovered:false,availability:'unknown',
-  publicStats:{source:'understat',minutes:p.number<=25?2200-30*i:300,npxG:{FW:6,MF:2,DF:.6,GK:0}[p.role]*boost*(p.number<=25?1:.3),xA:{FW:2,MF:2.5,DF:1,GK:0}[p.role]*(p.number<=25?1:.3),
+  publicStats:{source:'wikipedia',minutes:p.number<=25?2200-30*i:300,npxG:{FW:6,MF:2,DF:.6,GK:0}[p.role]*boost*(p.number<=25?1:.3),xA:{FW:2,MF:2.5,DF:1,GK:0}[p.role]*(p.number<=25?1:.3),
     goals:3,xG:3,shots:20,involvement:0,buildUp:0}}));
 
 test('the strongest eleven keeps the forecast and a weakened eleven lowers it',()=>{

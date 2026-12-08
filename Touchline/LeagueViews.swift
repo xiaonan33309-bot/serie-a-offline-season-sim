@@ -771,7 +771,7 @@ struct PlayerView:View{
                     Text(l.tr("模拟能力估计 · 0–100","Estimated abilities · 0–100","推定能力 · 0–100"))
                 } footer: {
                     if profile?.estimatedFrom != nil {
-                        Text(l.tr("根据 Understat 公开数据估算：终结看进球与预期进球之差，传球看组织参与度，守门看少丢的球。抢断数据暂缺。","Estimated from Understat public data: finishing from goals against expected goals, passing from build-up involvement, goalkeeping from goals prevented. Tackling data is not available.","Understatの公開データから推定。決定力は得点と期待得点の差、パスはビルドアップ関与、GKは防いだ失点から。ボール奪取は未収録。"))
+                        Text(l.tr("根据维基百科公开数据估算：终结看进球与同位置平均水平之比，状态评分看进球和助攻参与。传球、抢断和扑救没有免费数据，使用平均值。","Estimated from Wikipedia public data: finishing from goals against the positional norm, rating from goal involvement. Passing, tackling and saves have no free source and use league averages.","Wikipediaの公開データから推定。決定力は同ポジション平均との得点比、評価は得点・アシスト関与から。パス・ボール奪取・セーブは無料データがなく平均値です。"))
                     } else {
                         Text(l.tr("由本机根据真实比赛记录估算。","Estimated on this device from real match records.","実際の試合記録から端末で推定します。"))
                     }
@@ -959,23 +959,20 @@ extension PlayerView {
     @ViewBuilder func publicSeason(_ ps:PublicPlayerStats)->some View {
         Section {
             let rows:[(String,Double?,Int)]=[
-                (l.tr("出场","Appearances","出場"),ps.games,0),(l.tr("出场分钟","Minutes","出場時間"),ps.minutes,0),
-                (l.tr("进球","Goals","得点"),ps.goals,0),(l.tr("预期进球 xG","Expected goals (xG)","期待得点 xG"),ps.xG,2),
-                (l.tr("助攻","Assists","アシスト"),ps.assists,0),(l.tr("预期助攻 xA","Expected assists (xA)","期待アシスト xA"),ps.xA,2),
-                (l.tr("射门","Shots","シュート"),ps.shots,0),(l.tr("关键传球","Key passes","キーパス"),ps.keyPasses,0),
+                (l.tr("出场","Appearances","出場"),ps.games,0),(l.tr("首发","Starts","先発"),ps.starts,0),
+                (l.tr("估计出场分钟","Estimated minutes","推定出場時間"),ps.minutes,0),
+                (l.tr("进球","Goals","得点"),ps.conceded != nil ? nil:ps.goals,0),(l.tr("助攻","Assists","アシスト"),ps.assists,0),
+                (l.tr("失球","Goals conceded","失点"),ps.conceded,0),
                 (l.tr("黄牌","Yellow cards","警告"),ps.yellow,0),(l.tr("红牌","Red cards","退場"),ps.red,0)]
             ForEach(rows.indices,id:\.self){i in
                 if let value=rows[i].1 {
                     LabeledContent(rows[i].0,value:value.formatted(.number.precision(.fractionLength(rows[i].2))))
                 }
             }
-            if let prevented=ps.goalsPrevented {
-                LabeledContent(l.tr("比预期少丢球","Goals prevented","防いだ失点"),value:prevented.formatted(.number.precision(.fractionLength(1)).sign(strategy:.always())))
-            }
         } header: {
             Text(l.tr("本赛季公开数据","Season data from public sources","今季の公開データ"))
         } footer: {
-            Text(l.tr("来源：Understat，App 打开时自动更新。","Source: Understat, updated automatically when the app opens.","出典：Understat。アプリ起動時に自動更新。"))
+            Text(l.tr("来源：维基百科各俱乐部赛季条目（CC BY-SA），App 打开时自动更新。分钟数按首发和替补次数估算。","Source: Wikipedia club season articles (CC BY-SA), updated automatically when the app opens. Minutes are estimated from starts and substitute appearances.","出典：Wikipedia各クラブのシーズン記事（CC BY-SA）。起動時に自動更新。出場時間は先発・途中出場回数から推定。"))
         }
     }
 }

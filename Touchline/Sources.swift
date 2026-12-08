@@ -11,7 +11,6 @@ struct MatchStartSources {
     var download: (URL) async throws -> Data = { try await HTTP.fetch($0).data }
     var clock: () async throws -> Date = HTTP.trustedTime
     var labels: ([String]) async throws -> Payload = HTTP.labels
-    var playerStats: (Int) async throws -> Payload = HTTP.understat
     var biographies: ([String]) async -> HTTP.Biographies = HTTP.playerBiographies
     var token: () -> String? = { Credential.read() }
     var licensedFixture: (FootballSource, Int) async throws -> (Payload, Date?) = { try await $0.fixture($1) }
@@ -26,9 +25,8 @@ struct Response {
     }
 }
 struct HTTP {
-    static func fetch(_ url: URL, token: String? = nil, head:Bool=false, headers:[String:String]=[:]) async throws -> Response {
+    static func fetch(_ url: URL, token: String? = nil, head:Bool=false) async throws -> Response {
         var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:head ? 8:25)
-        for (field,value) in headers {request.setValue(value,forHTTPHeaderField:field)}
         if head {request.httpMethod="HEAD";request.setValue("no-cache",forHTTPHeaderField:"Cache-Control")}
         request.setValue("TouchlineFootball/0.1 (iOS; Serie A)",forHTTPHeaderField:"User-Agent")
         if let token {
@@ -66,16 +64,6 @@ struct HTTP {
             }
         }
         throw GameError.message("clock")
-    }
-    /// Understat season player totals. The site serves them to its own pages as
-    /// JSON; older page versions embed them in the HTML instead.
-    static func understat(_ season:Int) async throws -> Payload {
-        if let reply=try? await fetch(URL(string:"https://understat.com/getLeagueData/Serie_A/\(season)")!,
-                                      headers:["X-Requested-With":"XMLHttpRequest"]).json(),
-           reply["players"] != nil {return reply}
-        let page=try await fetch(URL(string:"https://understat.com/league/Serie_A/\(season)")!)
-        guard let html=String(data:page.data,encoding:.utf8) else {throw GameError.message("source")}
-        return ["html":html]
     }
     static func fixtures() async throws -> Payload {
         try await fetch(URL(string:"https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/it.1.json")!).json()

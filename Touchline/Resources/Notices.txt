@@ -25,7 +25,7 @@ Team strengths: local implementation of time-weighted Dixon–Coles score modeli
 
 Venue, shooting and scoreline calibration: Football-Data.co.uk, Italian Serie A results, shots and shots on target over the 2021/22 through 2024/25 regular seasons. Historical match odds used in offline evaluation only. https://football-data.co.uk/italym.php
 
-Player season statistics: Understat (https://understat.com). Downloaded on the device when the app updates and not redistributed with the app. Expected goals, expected assists and related measures are Understat's.
+Player season statistics: Italian Wikipedia contributors to the 2026-2027 club season articles ("Statistiche dei giocatori": appearances, goals, goals conceded and cards) and English Wikipedia contributors to the 2026–27 club season articles ("Appearances and goals": starts and substitute appearances), with the published assist leaders. Read on the device when the app updates; adapted values are distributed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Minutes and ability values derived from them are estimates.
 
 Optional source: Sportmonks Football API v3, subject to the account coverage and provider terms. https://docs.sportmonks.com/v3/
 

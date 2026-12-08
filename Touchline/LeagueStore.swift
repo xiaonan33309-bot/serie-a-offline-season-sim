@@ -391,12 +391,15 @@ final class LeagueStore: ObservableObject {
         book?.players=Self.mergeBiographies(people,evidence)
         return labels != nil || !evidence.countries.isEmpty
     }
-    private func updatePublicPlayerStats() async {
-        guard let vm,let current=book,let year=Int(current.season.prefix(4)) else{return}
+    /// Player season statistics come from the same Wikipedia pages as the match
+    /// reports. They are optional: without them the engine keeps its defaults,
+    /// so a failure here does not mark the public sync failed.
+    private func updatePublicPlayerStats(italian:Payload?,english:Payload?) {
+        guard let vm,let current=book,let year=Int(current.season.prefix(4)),let italian else{return}
         do {
-            let raw=try await matchSources.playerStats(year)
             struct Result: Decodable {let players:[String:PublicPlayerStats];let matched:Int}
-            let result:Result=try vm.call("Feeds","publicPlayerStats",[try current.clubs.object(),try current.players.object(),raw,year])
+            let result:Result=try vm.call("Feeds","publicPlayerStats",[try current.clubs.object(),try current.players.object(),
+                italian,english as Any? ?? NSNull(),try (current.leaderboards ?? [:]).object(),year])
             guard result.matched>=150 else{return}
             book?.players=(book?.players ?? []).map{player in
                 var updated=player
@@ -448,10 +451,12 @@ final class LeagueStore: ObservableObject {
         if channel == .calendar || channel == .openData {
             let englishTitles: [String] = (try? vm.call("Feeds","bookingPages",[])) ?? []
             async let bookingPage = try? matchSources.bookings(englishTitles)
+            var italianPages:Payload?,englishPages:Payload?
             do {
                 guard let season=book else { throw GameError.message("season") }
                 let titles=Array(Set(season.players.compactMap(\.source)))
                 let pages=try await matchSources.clubMatchReports(titles)
+                italianPages=pages
                 let reports:[String:PublicMatchReport]=try vm.call("Feeds","publicMatchReports",
                     [try clubList.object(),try season.fixtures.object(),try season.players.object(),pages])
                 guard !reports.isEmpty else { throw GameError.message("source") }
@@ -463,6 +468,7 @@ final class LeagueStore: ObservableObject {
             } catch { publicOK=false }
             do {
                 guard let season = book, let page = await bookingPage else { throw GameError.message("source") }
+                englishPages=page
                 let reports: [String:PublicBookingReport] = try vm.call("Feeds","publicBookings",
                     [try clubList.object(),try season.players.object(),try season.fixtures.object(),page])
                 guard !reports.isEmpty else { throw GameError.message("source") }
@@ -473,6 +479,7 @@ final class LeagueStore: ObservableObject {
                 }
                 book?.publicBookings = merged
             } catch { publicOK=false }
+            updatePublicPlayerStats(italian:italianPages,english:englishPages)
         }
         if channel == .roster || channel == .openData {do {
             let roster=try await fetchOpenRoster(before:now)
@@ -497,9 +504,6 @@ final class LeagueStore: ObservableObject {
             let ids=Array(Set((book?.players ?? []).compactMap(\.qid))).sorted()
             let updated=await updateLabels(ids);publicOK=publicOK && updated
         }
-        // Player season statistics are optional: without them the engine keeps
-        // its defaults, so a failure here does not mark the public sync failed.
-        if channel == .openData {await updatePublicPlayerStats()}
         if channel == .sportmonks {
             publicOK=false
             guard let token=matchSources.token() else{sourceState="access";return}

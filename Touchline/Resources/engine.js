@@ -948,7 +948,7 @@ function action(s){
   const contextRate=context?(sp?1:context.shotRates[side])*manpowerRate(receiverIDs.length+1-opponents.length,context.manpower)
     *(P?1:deliveryZone.reception[origin]??1):1;
   // The learned model already knows how location and delivery change the shot rate.
-  const shotChance=P?Math.min(.95,choice.shot*P.engine.shotScale*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate)
+  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate)
     :clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
   // Defenders contest the ball more cautiously inside the penalty area. Calibrated
   // against 9,994 fouls and 126 penalty kicks in Wyscout's 380-match Italian sample.
@@ -1059,7 +1059,7 @@ function action(s){
       const direct=ip?1+E.direct*(I.mentality+I.tempo)/2:1,caution=ip?1-E.caution*I.mentality:1;
       const features=P?passFeatures(o,flip(dest,dir),fit):null;
       // The learned destination model replaces the hand-set forward, threat and length terms.
-      const weight=P?Math.exp(clamp(dot(P.destination.coef,features)+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution+support+preference,-8,6))
+      const weight=P?Math.exp(clamp(dot(P.destination.coef,features)+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution+support+preference,-8,6))
         :Math.exp(clamp(advance*.052*direct+gain*13-length*.026-risk*2.4*caution+support+preference,-5,4));
       return {id,dest,risk,beyond,cross:P?features[8]===1:cross,length,features,weight:beyond?weight*(P?P.engine.offsideWeight:.028):weight}});
     const pick=weighted(s,options,x=>x.weight);target=pick.dest;travel=dist(ball,target)/15;holder.stats.passes++;

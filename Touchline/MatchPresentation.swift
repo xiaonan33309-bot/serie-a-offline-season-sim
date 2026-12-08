@@ -87,7 +87,7 @@ struct MatchPresentation: View {
     let game: LiveGame
     var body: some View {
         VStack(spacing: 0) {
-            PitchView(game:game)
+            PitchView(game:game,rate:game.speed ?? 1)
             MatchMomentStrip(game:game).id(game.fixture)
         }
     }

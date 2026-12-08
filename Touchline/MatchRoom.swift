@@ -12,6 +12,9 @@ struct MatchRoom:View{
                             score:g.score,clock:clock(g),
                             state:g.phase=="final" ? l.tr("全场结束","Full time","試合終了"):g.phase=="break" ? l.tr("中场休息","Half-time","ハーフタイム"):l.tr("比赛进行中","Live match","試合中"))
             MatchPresentation(game:g)
+            if g.phase=="playing" || g.phase=="break" {
+                MatchSpeedControl(speed:Int(g.speed ?? 1))
+            }
             if g.phase=="playing",let added=g.added {
                 Label(l.tr("本半场至少补时 \(added/60) 分钟","At least \(added/60) minutes added this half","このハーフの追加時間は最低\(added/60)分"),systemImage:"timer").font(.subheadline.bold()).foregroundStyle(Ink.leaf)
             }
@@ -240,6 +243,21 @@ struct ArchiveCommentary:View{
             ForEach(events){e in HStack(alignment:.firstTextBaseline){Text(e.stamp).font(.caption.monospacedDigit()).frame(width:45);Text(matchCommentary(e,state,l)).font(.subheadline)}}
         }}
             .navigationTitle(l.tr("全场文字记录","Full commentary","全実況")).onAppear{do{let archive=try l.archived(id);state=archive.0;events=archive.1}catch{l.notice=error.localizedDescription}}
+    }
+}
+/// 1× follows the real clock; 4× finishes 90 minutes in about 25 minutes.
+private struct MatchSpeedControl: View {
+    @EnvironmentObject private var l: LeagueStore
+    let speed: Int
+    var body: some View {
+        HStack(spacing:10) {
+            Label(l.tr("速度","Speed","速度"),systemImage:"forward").font(.subheadline.weight(.semibold)).foregroundStyle(Ink.leaf)
+            Picker(l.tr("比赛速度","Match speed","試合速度"),selection:Binding(get:{speed},set:{l.setSpeed($0)})) {
+                ForEach(LeagueStore.matchSpeeds,id:\.self) { Text("\($0)×").tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("match.speed")
+        }
     }
 }
 private enum MatchPanel: String, Identifiable {

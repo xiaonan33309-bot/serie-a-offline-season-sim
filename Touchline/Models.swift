@@ -532,6 +532,8 @@ struct LiveGame: Codable {
     var half: Int
     let controlled: Int
     var clock,interval: Int
+    /// Match seconds per real second; nil for matches started before speed control.
+    var speed: Double?
     var added: Int?
     var score: [Int]
     let confirmed: Bool
@@ -581,12 +583,14 @@ struct DisplayFrame: Decodable {
     let revision: String
     let elapsed: Double
     let clock,interval: Int
+    let speed: Double?
     let game: LiveGame?
     let update: Update?
 
     func applying(to previous:LiveGame?, fixture:String) throws -> LiveGame {
         guard var state=game ?? previous, state.fixture==fixture else{throw GameError.message("missing")}
         state.elapsed=elapsed; state.clock=clock; state.interval=interval
+        if let speed {state.speed=speed}
         if let update {
             state.half=update.half; state.phase=update.phase; state.added=update.added; state.score=update.score
             if let motion=update.motion {state.motion=motion}

@@ -5,16 +5,25 @@ const commands=new WeakMap(), deadlines=new WeakMap();
 const displays=new WeakMap();
 let nextDisplayRevision=0;
 function visible(s,time){return s.phase==='playing'&&s.reveal&&time<s.reveal.at?s.reveal:{score:s.score,count:s.events.length}}
+// Match speed. The engine runs on match seconds counted from s.start; s.pace maps the
+// device clock onto them. A change of speed re-anchors the mapping at the current moment,
+// so the match never jumps. Without s.pace one match second is one real second.
+const speeds=[1,2,4,8,16];
+function matchTime(s,wall){const p=s.pace;return p?p.sim+(wall-p.wall)*p.speed:wall}
+function deviceTime(s,sim){const p=s.pace;return p?p.wall+(sim-p.sim)/p.speed:sim}
 function sessionAt(id,time){
   const s=sessions.get(id);
   if(!s)throw Error('missing');
-  const at=s.pausedAt??time;
-  return [Engine.advance(s,at),at];
+  const at=s.pausedAt??matchTime(s,time);
+  Engine.advance(s,at);
+  // Settlement compares the device clock with the moment the match ended.
+  if(s.pace&&s.endedAt==null&&(s.phase==='final'||s.phase==='abandoned'))s.endedAt=deviceTime(s,s.start+s.elapsed);
+  return [s,at];
 }
 function clock(s,now){
   const time=Math.min(s.next,Math.max(s.elapsed,now-s.start));
   const inHalf=s.inHalf+(s.phase==='playing'?time-s.elapsed:0);
-  return {elapsed:time,clock:Math.floor(inHalf),interval:s.phase==='break'?Math.max(0,Math.ceil(s.next-time)):0};
+  return {elapsed:time,clock:Math.floor(inHalf),interval:s.phase==='break'?Math.max(0,Math.ceil(s.next-time)):0,speed:s.pace?.speed??1};
 }
 function rosterPlayer(p){
   const standout=p.playingTraits&&Object.entries(p.playingTraits)
@@ -46,11 +55,12 @@ function forecast(raw){
   delete copy.replayPitch;
   Engine.advance(copy,copy.start+3*60*60);
   if(copy.phase!=='final'&&copy.phase!=='abandoned')throw Error('clock');
-  return copy.start+copy.elapsed;
+  return deviceTime(copy,copy.start+copy.elapsed);
 }
 g.Device={
   start(input){
     const state=Engine.make(input);
+    if(speeds.includes(input.speed)&&input.speed!==1)state.pace={speed:input.speed,wall:state.start,sim:state.start};
     state.replayPitch={version:1,players:state.teams.flatMap(team=>Object.keys(team.squad)),frames:[]};
     return JSON.stringify(state);
   },
@@ -88,15 +98,17 @@ g.Device={
   },
   interrupt(id,now){
     const [s,at]=sessionAt(id,now);
-    if(s.phase!=='final'&&s.phase!=='abandoned')s.pausedAt=at;
+    if(s.phase!=='final'&&s.phase!=='abandoned'){s.pausedAt=at;if(s.pace)s.pausedWall=now}
     return JSON.stringify(s);
   },
   resume(id,now,fixture){
     const s=sessions.get(id);
     if(!s||s.phase==='final'||s.phase==='abandoned'||s.pausedAt==null||fixture.id!==id)throw Error('used');
     // A paused simulation can always be resumed; the attempt was reserved at its start.
-    if(now<s.pausedAt)throw Error('clock');
-    s.start+=now-s.pausedAt;
+    if(now<(s.pausedWall??s.pausedAt))throw Error('clock');
+    if(s.pace)s.pace={speed:s.pace.speed,wall:now,sim:s.pausedAt};
+    else s.start+=now-s.pausedAt;
+    delete s.pausedWall;
     s.realKickoff=fixture.kickoff;
     delete s.pausedAt;
     deadlines.delete(s);
@@ -119,6 +131,14 @@ g.Device={
     commands.set(s,(commands.get(s)||0)+1);deadlines.delete(s);
     return brief(s,at);
   },
+  speed(id,now,value){
+    const [s,at]=sessionAt(id,now);
+    if(s.pausedAt!=null||!speeds.includes(value)||s.phase==='final'||s.phase==='abandoned')throw Error('control');
+    s.pace={speed:value,wall:now,sim:at};
+    commands.set(s,(commands.get(s)||0)+1);deadlines.delete(s);
+    return brief(s,at);
+  },
+  speeds:()=>speeds,
   save(id){return JSON.stringify(sessions.get(id))},report(id){return Engine.report(sessions.get(id))},log(id){return sessions.get(id).events.slice().reverse()},
   finalView(id){
     const s=sessions.get(id);

@@ -42,6 +42,9 @@ final class LeagueStore: ObservableObject {
     @Published var book: Season? { didSet { tableCache.removeAll();leaderCache.removeAll() } }
     @Published var clubID = UserDefaults.standard.string(forKey:"club") ?? ""
     @Published var language = Language.preference(stored:UserDefaults.standard.string(forKey:"language"))
+    /// Match speed for new simulations, and the last speed chosen in a match.
+    @Published var matchSpeed = { let v=UserDefaults.standard.integer(forKey:"matchSpeed"); return LeagueStore.matchSpeeds.contains(v) ? v:4 }()
+    static let matchSpeeds=[1,2,4,8,16]
     @Published var saved: [SavedMatch]=[] { didSet { tableCache[true]=nil;leaderCache.removeAll() } }
     private var tableCache:[Bool:[Standing]]=[:]
     private var abandonedIDs=Set<String>()
@@ -908,7 +911,8 @@ final class LeagueStore: ObservableObject {
             let form:[[String:Double]]=try vm.call("Feeds","teamForm",[try checked.object(),try (book?.fixtures ?? []).object(),try (book?.clubs ?? []).object(),start,book?.season ?? ""])
             var input:Payload=["f":try checked.object(),"clubs":try [hc,ac].object(),"players":try material.teams.object(),"drafts":try drafts.object(),
                 "now":start,"verifiedAt":start,"seed":Int.random(in:1...Int(UInt32.max)),"controlled":controller,"verified":true,
-                "kits":try material.kits.object(),"teamForm":form,"dataMode":material.mode,"dataChannel":channel.rawValue,"usedCachedData":!updated]
+                "kits":try material.kits.object(),"teamForm":form,"dataMode":material.mode,"dataChannel":channel.rawValue,"usedCachedData":!updated,
+                "speed":matchSpeed]
             if let strength=forecast(checked.id){input["strength"]=try strength.object()}
             if let date=material.rosterDate{input["rosterAsOf"]=date}
             if let observation=material.availabilityAsOf{input["availabilityAsOf"]=observation}
@@ -1083,6 +1087,25 @@ final class LeagueStore: ObservableObject {
             return true
         }catch {
             // Rebuild from the committed draft, including any commands that succeeded before this one.
+            release(id);displayRevision=""
+            do {try load(id);try tick(id,at:t,display:true)}catch{closeRoom(id)}
+            notice=error.localizedDescription;return false
+        }
+    }
+    /// Watched and managed matches can both change speed. The checkpoint keeps the new pace.
+    @discardableResult func setSpeed(_ value:Int)->Bool {
+        guard Self.matchSpeeds.contains(value) else{return false}
+        matchSpeed=value;UserDefaults.standard.set(value,forKey:"matchSpeed")
+        guard let vm,let db,let state=live,state.phase=="playing" || state.phase=="break",
+              let draft=matches.first(where:{$0.id==state.fixture && $0.pausedAt==nil}) else{return false}
+        let id=state.fixture,t=max(now,draft.savedAt)
+        do {
+            let view:LiveGame=try vm.call("Device","speed",[id,t,value])
+            let raw:String=try vm.call("Device","save",[id])
+            guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
+            forecastEnds[id]=nil;live=view;displayRevision="";recordedCheckpoint(id,at:t)
+            return true
+        }catch {
             release(id);displayRevision=""
             do {try load(id);try tick(id,at:t,display:true)}catch{closeRoom(id)}
             notice=error.localizedDescription;return false

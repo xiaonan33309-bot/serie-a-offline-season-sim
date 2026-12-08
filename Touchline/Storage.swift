@@ -120,7 +120,7 @@ final class Database {
                 INSERT OR IGNORE INTO abandoned_matches(fixture)
                 SELECT fixture FROM match_drafts WHERE fixture=?1 AND paused_at IS NULL
                     AND json_extract(?2,'$.fixture')=fixture AND json_extract(?2,'$.phase')='abandoned'
-                    AND json_extract(?2,'$.start')+json_extract(?2,'$.elapsed')<=CAST(?3 AS REAL)
+                    AND COALESCE(json_extract(?2,'$.endedAt'),json_extract(?2,'$.start')+json_extract(?2,'$.elapsed'))<=CAST(?3 AS REAL)
                 """,[id,state,String(time)])
             if sqlite3_changes(handle)==1 {try discard(id)}
         }
@@ -137,7 +137,7 @@ final class Database {
                     AND json_extract(?3,'$.phase')='final'
                     AND json_extract(?3,'$.score[0]')=CAST(?1 AS INTEGER)
                     AND json_extract(?3,'$.score[1]')=CAST(?2 AS INTEGER)
-                    AND json_extract(?3,'$.start')+json_extract(?3,'$.elapsed')<=CAST(?5 AS REAL)
+                    AND COALESCE(json_extract(?3,'$.endedAt'),json_extract(?3,'$.start')+json_extract(?3,'$.elapsed'))<=CAST(?5 AS REAL)
                 ON CONFLICT(fixture) DO NOTHING
                 """,[String(score[0]),String(score[1]),state,id,String(time)])
             guard sqlite3_changes(handle)==1 else{return}

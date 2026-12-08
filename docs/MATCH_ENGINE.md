@@ -141,17 +141,23 @@ A few engine-side scales (`processModel.engine`) translate the learned rates to 
 
 | | Previous engine | Learned engine | Real Serie A (held out) |
 | --- | --- | --- | --- |
-| Passes | 374.74 | 429.18 | 432.94 |
-| Pass completion | 80.0% | 83.5% | 83.5% |
-| Crosses | 22.9 | 16.34 | 15.78 |
-| Long passes (≥ 30 m) | 84.61 | 72.09 | 72.01 |
-| Carries and take-ons | 115.18 | 37.6 | 36.41 |
-| Shots | 13.06 | 11.72 | 11.26 |
-| Headed shots | 0.48 | 1.53 | 1.73 |
-| Offsides | 2.07 | 2.07 | 1.99 |
-| Fouls | 13 | 14.09 | 13.04 |
+| Passes | 374.74 | 429.99 | 432.94 |
+| Pass completion | 80.0% | 83.6% | 83.5% |
+| Crosses | 22.9 | 16.41 | 15.78 |
+| Long passes (≥ 30 m) | 84.61 | 70.05 | 72.01 |
+| Carries and take-ons | 115.18 | 36.36 | 36.41 |
+| Shots | 13.06 | 11.7 | 11.26 |
+| Headed shots | 0.48 | 1.93 | 1.73 |
+| Offsides | 2.07 | 1.93 | 1.99 |
+| Fouls | 13 | 14.31 | 13.04 |
 
-Results still come from the dynamic ratings. After the process change the strength plan was recalibrated (`shotResponse` 1.35, `finishResponse` 0.78, `finishScale` 0.9): on 1,520 matches simulated goals follow forecast goals with slope 1.02 (2.837 against 2.858 per match), home/draw/away rates are 42.0/25.8/32.2% against forecasts of 41.4/25.4/33.3%, and the ranked probability score against the forecasts is 0.1931 (0.1952 before). Pressing and tempo effects were retuned so that no instruction set wins points for free. Checkpoints saved with decision version 3 replay with the earlier rules.
+Results still come from the dynamic ratings. After the process change the strength plan was recalibrated (`shotResponse` 1.6, `finishResponse` 0.9, `finishScale` 0.95): on 1,520 matches simulated goals follow forecast goals with slope 0.946 (2.873 against 2.858 per match), home/draw/away rates are 40.5/24.8/34.7% against forecasts of 41.4/25.4/33.3%, and the ranked probability score against the forecasts is 0.1943 (0.1952 before). Pressing and tempo effects were retuned so that no instruction set wins points for free. Checkpoints saved with decision version 3 replay with the earlier rules.
+
+**Shooting when the chance is there.** The learned shot share is used as it is inside the penalty area (`boxShotScale` 1): a player in the central box shoots on about 71% of touches, against 73% in the real data. Only shots from outside the box are scaled to the engine's geometry (`shotScale`), and passes into the box that are not crosses carry a small penalty (`boxBias`), so the total number of shots stays at the real level instead of players passing around in front of goal.
+
+## Match speed
+
+A match can run at 1×, 2×, 4×, 8× or 16× the real clock; 4× is the default and plays 90 minutes in about 25. The speed changes only how fast the match clock moves, never the football. [device.js](../Touchline/Resources/device.js) keeps `pace = {speed, wall, sim}` in the checkpoint and maps the device clock onto match seconds; a change of speed re-anchors the mapping at the current moment, so the clock never jumps. A paused match resumes at the same match second and speed. The forecast full-time used for background wakes and `endedAt`, which settlement compares with the device clock, are in real time. Matches without `pace` run at 1×.
 
 ## Fitting and evaluating changes
 

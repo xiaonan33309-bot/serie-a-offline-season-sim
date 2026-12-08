@@ -216,6 +216,7 @@ struct PositionCatalog: Decodable {
 }
 struct PlayerProfile: Codable {
     struct Attributes: Codable { let passing, finishing, ballWinning, goalkeeping: Double? }
+    var estimatedFrom: String?
     struct Dynamic: Codable { let form, workload: Double? }
     struct Style: Codable { let shooting, discipline: Double? }
     struct Personality: Codable { let shotSelection, challenges: String? }
@@ -328,6 +329,16 @@ struct Player: Codable, Identifiable, Named {
     var recentAppearances: [RecordedAppearance]?
     var recentAppearanceFixtures: Int?
     var recentAppearanceScope: String?
+    var publicStats: PublicPlayerStats?
+}
+/// Season totals from a free public source (Understat), downloaded on the device.
+struct PublicPlayerStats: Codable, Equatable {
+    var source: String
+    var season: Int?
+    var minutes: Double
+    var games, goals, shots, xG, npxG, xA, assists, keyPasses, yellow, red, xGChain, xGBuildup: Double?
+    var involvement, buildUp, goalsPrevented, expectedAgainst: Double?
+    var position: String?
 }
 struct Fixture: Codable, Identifiable {
     let id, home, away: String
@@ -362,6 +373,7 @@ struct Season: Codable {
     var players: [Player]
     var leaderboards: [String:PublicLeaderboard]?
     var publicReports: [String:PublicMatchReport]?
+    var publicStatsUpdated: Date?
 }
 struct PublicMatchReport: Codable {
     let score: [Int]

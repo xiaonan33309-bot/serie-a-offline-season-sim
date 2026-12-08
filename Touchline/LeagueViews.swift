@@ -741,6 +741,7 @@ struct PlayerView:View{
                     }
                 }
             }
+            if let ps=p.publicStats { publicSeason(ps) }
             biography(p,age:fitness?.ageYears)
             if p.stats["minutes"] != nil || !(profile?.traits ?? []).isEmpty {
                 playingTraits(profile,role:p.role,minutes:p.stats["minutes"])
@@ -769,7 +770,11 @@ struct PlayerView:View{
                 } header: {
                     Text(l.tr("模拟能力估计 · 0–100","Estimated abilities · 0–100","推定能力 · 0–100"))
                 } footer: {
-                    Text(l.tr("由本机根据真实比赛记录估算。","Estimated on this device from real match records.","実際の試合記録から端末で推定します。"))
+                    if profile?.estimatedFrom != nil {
+                        Text(l.tr("根据 Understat 公开数据估算：终结看进球与预期进球之差，传球看组织参与度，守门看少丢的球。抢断数据暂缺。","Estimated from Understat public data: finishing from goals against expected goals, passing from build-up involvement, goalkeeping from goals prevented. Tackling data is not available.","Understatの公開データから推定。決定力は得点と期待得点の差、パスはビルドアップ関与、GKは防いだ失点から。ボール奪取は未収録。"))
+                    } else {
+                        Text(l.tr("由本机根据真实比赛记录估算。","Estimated on this device from real match records.","実際の試合記録から端末で推定します。"))
+                    }
                 }
             }
             if let profile,[profile.dynamic.form,profile.dynamic.workload,profile.style.shooting,profile.style.discipline].contains(where:{$0 != nil}) {
@@ -946,6 +951,31 @@ struct PlayerView:View{
     @ViewBuilder private func metric(_ title:String,_ value:Double?,digits:Int=0)->some View {
         if let value {
             LabeledContent(title,value:value.formatted(.number.precision(.fractionLength(digits)).locale(l.language.locale)))
+        }
+    }
+}
+
+extension PlayerView {
+    @ViewBuilder func publicSeason(_ ps:PublicPlayerStats)->some View {
+        Section {
+            let rows:[(String,Double?,Int)]=[
+                (l.tr("出场","Appearances","出場"),ps.games,0),(l.tr("出场分钟","Minutes","出場時間"),ps.minutes,0),
+                (l.tr("进球","Goals","得点"),ps.goals,0),(l.tr("预期进球 xG","Expected goals (xG)","期待得点 xG"),ps.xG,2),
+                (l.tr("助攻","Assists","アシスト"),ps.assists,0),(l.tr("预期助攻 xA","Expected assists (xA)","期待アシスト xA"),ps.xA,2),
+                (l.tr("射门","Shots","シュート"),ps.shots,0),(l.tr("关键传球","Key passes","キーパス"),ps.keyPasses,0),
+                (l.tr("黄牌","Yellow cards","警告"),ps.yellow,0),(l.tr("红牌","Red cards","退場"),ps.red,0)]
+            ForEach(rows.indices,id:\.self){i in
+                if let value=rows[i].1 {
+                    LabeledContent(rows[i].0,value:value.formatted(.number.precision(.fractionLength(rows[i].2))))
+                }
+            }
+            if let prevented=ps.goalsPrevented {
+                LabeledContent(l.tr("比预期少丢球","Goals prevented","防いだ失点"),value:prevented.formatted(.number.precision(.fractionLength(1)).sign(strategy:.always())))
+            }
+        } header: {
+            Text(l.tr("本赛季公开数据","Season data from public sources","今季の公開データ"))
+        } footer: {
+            Text(l.tr("来源：Understat，App 打开时自动更新。","Source: Understat, updated automatically when the app opens.","出典：Understat。アプリ起動時に自動更新。"))
         }
     }
 }

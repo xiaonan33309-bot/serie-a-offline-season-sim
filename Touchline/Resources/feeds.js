@@ -597,7 +597,96 @@ function teamForm(f,fixtures,clubs,asOf,season){
     return {attack:adjust(gf,expectedFor),defence:adjust(ga,expectedAgainst),games};
   });
 }
-g.Feeds={norm,clubID,localized,publicPlayers,publicFixtures,openPlayers,openFixture,openSchedule,publicLeaders,publicMatchReports,communityCalendar,fixture,schedule,squad,report,form,matchProfiles,selection,officialTable,kits,stats,configureTeamForm,teamForm};
+// Season player statistics from Understat (expected goals, assists, shots, key
+// passes, minutes, cards and expected-goal chain/build-up involvement). The app
+// downloads them on the device; they are never bundled. Players are matched to
+// the registered squads by club and name. Values the source does not measure
+// (passing accuracy, tackles, saves) are estimated later from these inputs and
+// marked as estimates. raw is the AJAX reply {players,teams} or {html}.
+function decodeUnderstatScript(html,name){
+  const m=new RegExp('var\\s+'+name+"\\s*=\\s*JSON\\.parse\\('([^']*)'\\)").exec(String(html||''));
+  if(!m)return null;
+  const text=m[1].replace(/\\x([0-9a-fA-F]{2})/g,(_,h)=>String.fromCharCode(parseInt(h,16)));
+  try{return JSON.parse(text)}catch{return null}
+}
+const nameTokens=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase()
+  .replace(/ø/g,'o').replace(/ß/g,'ss').replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(Boolean);
+function matchPlayer(row,candidates){
+  const tokens=nameTokens(row.player_name),full=tokens.join('');
+  if(!tokens.length)return null;
+  const names=p=>[p.en,p.original].filter(Boolean).map(nameTokens);
+  const unique=list=>list.length===1?list[0]:null;
+  const exact=candidates.filter(p=>names(p).some(t=>t.join('')===full));
+  if(exact.length)return unique(exact);
+  // First and last token, or a single-name player matched by surname alone.
+  const ends=candidates.filter(p=>names(p).some(t=>t.length&&t.at(-1)===tokens.at(-1)&&(tokens.length===1||t.length===1||t[0]===tokens[0]||t[0][0]===tokens[0][0])));
+  if(ends.length)return unique(ends);
+  const overlap=candidates.map(p=>({p,score:Math.max(...names(p).map(t=>{const set=new Set(t);const hit=tokens.filter(x=>set.has(x)&&x.length>2).length;return hit/Math.max(tokens.length,t.length)}))}))
+    .filter(x=>x.score>=.5).sort((a,b)=>b.score-a.score);
+  return overlap.length&&(overlap.length===1||overlap[0].score>overlap[1].score)?overlap[0].p:null;
+}
+function publicPlayerStats(clubs,players,raw,season){
+  const rows=Array.isArray(raw?.players)?raw.players:raw?.html?decodeUnderstatScript(raw.html,'playersData'):null;
+  if(!Array.isArray(rows)||!rows.length)throw Error('source');
+  const teams=raw?.teams&&typeof raw.teams==='object'?raw.teams:raw?.html?decodeUnderstatScript(raw.html,'teamsData'):null;
+  const num=v=>{const n=Number(v);return Number.isFinite(n)&&n>=0?n:null};
+  const byClub=new Map(clubs.map(c=>[c.id,players.filter(p=>p.club===c.id)]));
+  const matched=new Map();
+  for(const row of rows){
+    // A player who moved during the season is listed under both clubs; the current club comes last.
+    const titles=String(row.team_title||'').split(',').map(t=>t.trim()).reverse();
+    for(const title of titles){
+      const club=clubID(clubs,title);
+      if(!club)continue;
+      const p=matchPlayer(row,byClub.get(club)||[]);
+      const minutes=num(row.time);
+      if(!p||minutes===null||matched.has(p.id))continue;
+      matched.set(p.id,{source:'understat',id:num(row.id),season,minutes,games:num(row.games),goals:num(row.goals),
+        shots:num(row.shots),xG:num(row.xG),npxG:num(row.npxG),xA:num(row.xA),assists:num(row.assists),
+        keyPasses:num(row.key_passes),yellow:num(row.yellow_cards),red:num(row.red_cards),
+        xGChain:num(row.xGChain),xGBuildup:num(row.xGBuildup),position:String(row.position||'')});
+      break;
+    }
+  }
+  // League role baselines (per 90, minutes-weighted) turn raw involvement into
+  // comparable ratings, so a league-average player keeps the engine's defaults.
+  const role=new Map(players.map(p=>[p.id,p.role]));
+  const groups={};
+  for(const [id,r] of matched){
+    if(r.minutes<450)continue;
+    const g=groups[role.get(id)]??={minutes:0,chain:0,build:0,chainSq:0,buildSq:0,n:0};
+    const chain=90*(r.xGChain??0)/r.minutes,build=90*(r.xGBuildup??0)/r.minutes;
+    g.minutes+=r.minutes;g.chain+=chain*r.minutes;g.build+=build*r.minutes;g.chainSq+=chain*chain*r.minutes;g.buildSq+=build*build*r.minutes;g.n++;
+  }
+  const base={};
+  for(const [k,g] of Object.entries(groups)){
+    const m=x=>x/g.minutes,sd=(sum,sq)=>Math.sqrt(Math.max(1e-6,m(sq)-m(sum)**2));
+    base[k]={chain:m(g.chain),build:m(g.build),chainSD:sd(g.chain,g.chainSq),buildSD:sd(g.build,g.buildSq),players:g.n};
+  }
+  // Goalkeeper shot-stopping: goals prevented against expected goals for the club,
+  // credited to keepers by their share of league minutes.
+  const prevented={};
+  if(teams)for(const t of Object.values(teams)){
+    const club=clubID(clubs,t?.title);
+    if(!club||!Array.isArray(t.history))continue;
+    let xga=0,ga=0;for(const h of t.history){xga+=num(h.xGA)??0;ga+=num(h.missed)??0}
+    prevented[club]={xGA:xga,conceded:ga,games:t.history.length};
+  }
+  const out={};
+  for(const [id,r] of matched){
+    const b=base[role.get(id)],z=(v,mu,sd)=>b&&r.minutes>0?Math.max(-3,Math.min(3,(90*v/r.minutes-mu)/sd)):0;
+    const entry={...r,involvement:+z(r.xGChain??0,b?.chain,b?.chainSD).toFixed(3),buildUp:+z(r.xGBuildup??0,b?.build,b?.buildSD).toFixed(3)};
+    const club=players.find(p=>p.id===id)?.club,team=prevented[club];
+    if(role.get(id)==='GK'&&team&&team.games>0){
+      const share=Math.min(1,r.minutes/(90*team.games));
+      entry.goalsPrevented=+((team.xGA-team.conceded)*share).toFixed(2);
+      entry.expectedAgainst=+(team.xGA*share).toFixed(2);
+    }
+    out[id]=entry;
+  }
+  return {season,players:out,matched:matched.size,rows:rows.length};
+}
+g.Feeds={publicPlayerStats,norm,clubID,localized,publicPlayers,publicFixtures,openPlayers,openFixture,openSchedule,publicLeaders,publicMatchReports,communityCalendar,fixture,schedule,squad,report,form,matchProfiles,selection,officialTable,kits,stats,configureTeamForm,teamForm};
 })(globalThis);
 
 // The English club season articles publish individually timed, partial booking lists.

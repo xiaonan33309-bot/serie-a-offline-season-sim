@@ -391,6 +391,21 @@ final class LeagueStore: ObservableObject {
         book?.players=Self.mergeBiographies(people,evidence)
         return labels != nil || !evidence.countries.isEmpty
     }
+    private func updatePublicPlayerStats() async {
+        guard let vm,let current=book,let year=Int(current.season.prefix(4)) else{return}
+        do {
+            let raw=try await matchSources.playerStats(year)
+            struct Result: Decodable {let players:[String:PublicPlayerStats];let matched:Int}
+            let result:Result=try vm.call("Feeds","publicPlayerStats",[try current.clubs.object(),try current.players.object(),raw,year])
+            guard result.matched>=150 else{return}
+            book?.players=(book?.players ?? []).map{player in
+                var updated=player
+                updated.publicStats=result.players[player.id]
+                return updated
+            }
+            book?.publicStatsUpdated=Date()
+        } catch {}
+    }
     private func recordUpdate(_ channel:DataUpdateChannel)throws {
         lastSync=Date();lastUpdateChannel=channel
         try db?.set("last-sync",lastSync);try db?.set("last-update-channel",channel.rawValue)
@@ -482,6 +497,9 @@ final class LeagueStore: ObservableObject {
             let ids=Array(Set((book?.players ?? []).compactMap(\.qid))).sorted()
             let updated=await updateLabels(ids);publicOK=publicOK && updated
         }
+        // Player season statistics are optional: without them the engine keeps
+        // its defaults, so a failure here does not mark the public sync failed.
+        if channel == .openData {await updatePublicPlayerStats()}
         if channel == .sportmonks {
             publicOK=false
             guard let token=matchSources.token() else{sourceState="access";return}

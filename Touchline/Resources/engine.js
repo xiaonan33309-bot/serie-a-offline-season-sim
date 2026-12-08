@@ -53,21 +53,48 @@ function windowReason(f,now,used){
 // The moment the squads are judged at: the real kickoff when it has passed or is
 // known, otherwise the start of the simulation.
 function referenceTime(f,now){return Number.isFinite(f?.kickoff)?f.kickoff:now}
+// Free public statistics stand in for licensed ones. Counts the source records
+// (minutes, goals, shots, key passes, cards) are used as observed; abilities it
+// does not measure become estimates centred on the engine's defaults: passing
+// from expected-goal build-up involvement, overall rating from expected-goal
+// chain involvement and keeping from goals prevented against expected goals.
+function publicEstimate(ps){
+  if(!ps||!Number.isFinite(ps.minutes)||ps.minutes<=0)return null;
+  const c=v=>Number.isFinite(v)?v:null,inv=c(ps.involvement)??0,build=c(ps.buildUp)??0;
+  const out={minutes:ps.minutes,goals:c(ps.goals),shots:c(ps.shots),keyPasses:c(ps.keyPasses),assists:c(ps.assists),
+    yellow:c(ps.yellow),red:c(ps.red),estimated:true,
+    rating:clamp(6.7+.35*inv,5.9,7.6),passEstimate:clamp(.8+.03*build,.72,.88)};
+  // Shot locations already carry the chance quality, so finishing is goals
+  // against expected goals, shrunk towards the league norm the engine uses.
+  if(Number.isFinite(ps.goals)&&Number.isFinite(ps.npxG)&&Number.isFinite(ps.xG)){
+    const nonPenalty=Math.max(0,ps.goals-(ps.xG-ps.npxG)/.79*.79);
+    out.finishEstimate=clamp(.1*(nonPenalty+6)/(ps.npxG+6),.06,.16);
+  }
+  if(out.goals!==null&&out.shots!==null&&out.goals>out.shots)out.goals=out.shots;
+  if(Number.isFinite(ps.goalsPrevented)&&Number.isFinite(ps.expectedAgainst))
+    out.keeperEstimate=clamp(.7+.6*ps.goalsPrevented/(ps.expectedAgainst+12),.6,.8);
+  return out;
+}
+function statsOf(p){
+  // Licensed statistics win; a licensed player without a record falls back to public data.
+  if(p?.statsCovered===true&&Number.isFinite(p.stats?.minutes))return p.stats;
+  return publicEstimate(p?.publicStats)||p?.stats||{};
+}
 function measured(s){
   const m=Math.max(0,s.minutes||0), weight=m/(m+520);
   const shrunk=(count,prior)=>((count??(prior*m/90))*90+prior*480)/(m+480);
-  const pass=observedRate(s.completed,s.passes)?clamp((s.completed+48)/(s.passes+60),.5,.96):.8;
-  const finish=observedRate(s.goals,s.shots)?clamp((s.goals+2)/(s.shots+20),.04,.32):.1;
+  const pass=observedRate(s.completed,s.passes)?clamp((s.completed+48)/(s.passes+60),.5,.96):Number.isFinite(s.passEstimate)?s.passEstimate:.8;
+  const finish=Number.isFinite(s.finishEstimate)?s.finishEstimate:observedRate(s.goals,s.shots)?clamp((s.goals+2)/(s.shots+20),.04,.32):.1;
   const rating=clamp(.5+weight*((s.rating||6.7)-6.7)*.18+Math.min(.1,m/15000),.25,.9);
   const keeper=Number.isFinite(s.saves)&&s.saves>=0&&Number.isFinite(s.conceded)&&s.conceded>=0?
-    clamp((s.saves+21)/(s.saves+s.conceded+30),.5,.89):.7;
+    clamp((s.saves+21)/(s.saves+s.conceded+30),.5,.89):Number.isFinite(s.keeperEstimate)?s.keeperEstimate:.7;
   return {pass,finish,work:clamp(.48+.09*shrunk(s.tackles,1.6)+.11*rating,.4,.9),rating,keeper};
 }
 function observedRate(count,total){
   return Number.isFinite(count)&&count>=0&&Number.isFinite(total)&&total>0&&count<=total;
 }
 function ability(p){
-  const year=measured(p.stats||{}),recent=measured(p.recent||{});
+  const year=measured(statsOf(p)),recent=measured(p.recent||{});
   const weight=.38*(p.recent?.minutes||0)/((p.recent?.minutes||0)+120);
   for(const k of Object.keys(year))year[k]=year[k]*(1-weight)+recent[k]*weight;
   return year;
@@ -153,7 +180,7 @@ function applyTraitReferences(roster,pool=roster){
   });
 }
 function playerProfile(p){
-  const s=p.stats||{},r=p.recent||{},skill=ability(p);
+  const s=p.stats||{},r=p.recent||{},skill=ability(p),est=p.statsCovered===true&&Number.isFinite(p.stats?.minutes)?null:publicEstimate(p.publicStats);
   const valid=n=>Number.isFinite(n)&&n>=0;
   const supported=(count,total)=>valid(count)&&Number.isFinite(total)&&total>0;
   const score=value=>Math.round(clamp(value,0,1)*100);
@@ -163,11 +190,12 @@ function playerProfile(p){
   return {
     traits:playingTraits(p.role,s,p.traitReference).map(({strength,...observed})=>observed),
     attributes:{
-      passing:observedRate(s.completed,s.passes)?score(skill.pass):null,
-      finishing:observedRate(s.goals,s.shots)?score(skill.finish):null,
+      passing:observedRate(s.completed,s.passes)||est?.passEstimate!=null?score(skill.pass):null,
+      finishing:observedRate(s.goals,s.shots)||est?.finishEstimate!=null?score(skill.finish):null,
       ballWinning:supported(s.tackles,s.minutes)?score(skill.work):null,
-      goalkeeping:p.role==='GK'&&valid(s.conceded)&&valid(s.saves)&&s.saves+s.conceded>0?score(skill.keeper):null
+      goalkeeping:p.role==='GK'&&(valid(s.conceded)&&valid(s.saves)&&s.saves+s.conceded>0||est?.keeperEstimate!=null)?score(skill.keeper):null
     },
+    estimatedFrom:est?p.publicStats.source:undefined,
     dynamic:{form:r.minutes>0&&valid(r.rating)&&r.rating<=10?r.rating:null,
       workload:valid(r.workloadMinutes)?r.workloadMinutes:null,availability:p.availability||'unknown'},
     style:{shooting:per90(s.shots,s.minutes),discipline:per90(s.fouls,s.minutes)},
@@ -257,7 +285,7 @@ function preferredPositions(shape){
 const formationPositions=Object.fromEntries(Object.keys(formations).map(s=>[s,preferredPositions(s)]));
 function lineup(players,shape,draft){
   const available=players.filter(selectable),ratings=new Map(available.map(p=>[p.id,ability(p).rating]));
-  available.sort((a,b)=>ratings.get(b.id)-ratings.get(a.id)||(b.stats?.minutes||0)-(a.stats?.minutes||0)||a.number-b.number);
+  available.sort((a,b)=>ratings.get(b.id)-ratings.get(a.id)||(statsOf(b).minutes||0)-(statsOf(a).minutes||0)||a.number-b.number);
   const picks=[],seen=new Set(),usedNumbers=new Set();
   const preferences=formationPositions[shape]||formationPositions['4-3-3'];
   const positions=new Map();
@@ -358,7 +386,7 @@ function makeSide(club,players,shape,draft,kit,benchDraft){
   const bench=[];
   for(const p of ordered){if(p&&!numbers.has(p.number)&&bench.length<15){bench.push(p.id);numbers.add(p.number)}}
   if(benchDraft&&bench.length!==benchDraft.length)throw Error('lineup');
-  const squad=Object.fromEntries(players.map(p=>[p.id,{...p,pregameStats:p.stats||{},skill:ability(p),played:0,stats:blank(),started:ids.includes(p.id),appeared:ids.includes(p.id),entered:ids.includes(p.id)?0:null,exited:null}]));
+  const squad=Object.fromEntries(players.map(p=>[p.id,{...p,pregameStats:statsOf(p),skill:ability(p),played:0,stats:blank(),started:ids.includes(p.id),appeared:ids.includes(p.id),entered:ids.includes(p.id)?0:null,exited:null}]));
   return {club:club.id,official:club.official,shape,kit,ids,bench,squad,used:[],subs:0,windows:0,autoStep:0};
 }
 function kitPair(h,a,match){
@@ -489,6 +517,32 @@ function aiInstructions(s){
   else if(gap>0&&minute>=80){next.mentality=-1;next.tempo=-1;next.pressing=0}
   t.instructions=next;
 }
+// How much the chosen eleven changes a club's expected goals. A side's attack is
+// the sum of its outfield players' expected goal contributions per 90 (npxG+xA),
+// shrunk towards a positional prior; its defence follows how regularly the
+// back line and keeper play. Both compare with the side's strongest available
+// eleven, so a full-strength lineup leaves the calibrated forecast unchanged.
+const contributionPrior={GK:0,DF:.08,MF:.2,FW:.42};
+function contribution(p){
+  const ps=p.publicStats,prior=contributionPrior[p.role]??.15,m=Number.isFinite(ps?.minutes)?ps.minutes:0;
+  const value=Number.isFinite(ps?.npxG)&&Number.isFinite(ps?.xA)?ps.npxG+ps.xA:0;
+  return (value*90+prior*600)/(m+600);
+}
+function lineupProfile(players,ids){
+  const byID=new Map(players.map(p=>[p.id,p])),xi=ids.map(id=>byID.get(id)).filter(Boolean);
+  const top=Math.max(1,...players.map(p=>p.publicStats?.minutes||0));
+  const attack=xi.filter(p=>p.role!=='GK').reduce((a,p)=>a+contribution(p),0);
+  const defence=xi.reduce((a,p)=>a+(p.role==='GK'||p.role==='DF'?1:p.role==='MF'?.5:0)*((p.publicStats?.minutes||0)/top),0);
+  const covered=xi.filter(p=>Number.isFinite(p.publicStats?.minutes)).length;
+  return {attack,defence,covered};
+}
+function lineupEffect(players,ids,shape){
+  if(!Array.isArray(players)||!players.some(p=>p.publicStats))return null;
+  const chosen=lineupProfile(players,ids),best=lineupProfile(players,lineup(players,shape||'4-3-3'));
+  if(chosen.covered<8||best.attack<=0)return null;
+  return {attack:clamp(Math.sqrt(chosen.attack/best.attack),.85,1.05),
+    conceding:clamp(((best.defence+.5)/(chosen.defence+.5))**.25,.97,1.1)};
+}
 function make(input){
   const {f,clubs,players,drafts,now,seed,kits}=input;
   if(windowReason(f,now,false)!=='open')throw Error('window');
@@ -521,7 +575,16 @@ function make(input){
   }
   const plan=venuePlan(teams,model);
   if(plan)s.venuePlan=plan;
-  const strength=plan&&strengthPlan(input.strength,model.strengthResponse);
+  let strengthInput=input.strength;
+  if(Array.isArray(strengthInput?.goals)&&strengthInput.goals.length===2){
+    const effects=teams.map(t=>lineupEffect(Object.values(t.squad),t.ids,t.shape));
+    if(effects.every(Boolean)){
+      const goals=strengthInput.goals.map((g,i)=>g*effects[i].attack*effects[1-i].conceding);
+      strengthInput={...strengthInput,goals,lineup:effects};
+    }
+  }
+  const strength=plan&&strengthPlan(strengthInput,model.strengthResponse);
+  if(strength&&strengthInput.lineup)strength.lineup=strengthInput.lineup;
   if(strength)s.strengthPlan=strength;
   if(strength&&model.instructionEffects){
     s.instructionVersion=1;s.instructionEffects={...model.instructionEffects};delete s.instructionEffects.calibration;
@@ -1116,6 +1179,6 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
   }
   return row;
 }))}
-g.Engine={configure:m=>{model=m},formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys};
+g.Engine={configure:m=>{model=m},formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
 })(globalThis);
 

@@ -625,7 +625,6 @@ extension LeagueStore{
 struct SettingsView:View{
     @EnvironmentObject var l:LeagueStore
     @AppStorage("showMatchdayNews") private var showNews = true
-    @AppStorage(LeagueStore.autoUpdatePreference) private var autoUpdate = true
     @State private var token=""
     @State private var edit=false
     var body:some View{
@@ -638,13 +637,12 @@ struct SettingsView:View{
                     Text("English").tag(Language.en);Text("日本語").tag(Language.ja)
                 }
             }
-            Section(l.tr("数据同步","Data sync","データ同期")){
-                Toggle(l.tr("打开 App 时自动更新公开数据","Update public data when the app opens","起動時に公開データを自動更新"),isOn:$autoUpdate)
+            Section{
                 AutoUpdateStatus()
                 Toggle(l.tr("查看赛季新闻时更新","Refresh news when viewing Season news","シーズンニュースを開いたときに更新"),isOn:$showNews)
                 DataChoiceButton(action:.refresh){
-                    HStack { Text(l.tr("选择更新来源","Choose a data source","更新元を選ぶ")); Spacer(); if l.syncing { ProgressView() } }
-                }.disabled(l.syncing)
+                    HStack { Text(l.tr("立即更新","Update now","今すぐ更新")); Spacer(); if l.syncing || l.autoUpdating { ProgressView() } }
+                }.disabled(l.syncing || l.autoUpdating)
                 DisclosureGroup(l.tr("同步记录","Sync details","同期履歴")) {
                     Text(l.sourceLabel())
                     if let channel=l.lastUpdateChannel {
@@ -652,6 +650,8 @@ struct SettingsView:View{
                     }
                     DataUpdateLabel()
                 }
+            }header:{Text(l.tr("数据同步","Data sync","データ同期"))}footer:{
+                Text(l.tr("App 每次打开时自动更新：比分和赛程最多每 10 分钟一次，名单和球员资料每天一次。","The app updates itself whenever it opens: scores and fixtures at most every 10 minutes, squads and player profiles once a day.","起動するたびに自動更新します。スコアと日程は最短10分ごと、名簿と選手情報は1日1回です。"))
             }
             Section{
                 Button(l.hasProvider ? l.tr("更换 Sportmonks 令牌","Change Sportmonks token","Sportmonksトークンを変更"):l.tr("连接 Sportmonks","Connect Sportmonks","Sportmonksに接続")){edit=true}
@@ -741,6 +741,7 @@ struct PlayerView:View{
                     }
                 }
             }
+            if let ps=p.publicStats { publicSeason(ps) }
             biography(p,age:fitness?.ageYears)
             if p.stats["minutes"] != nil || !(profile?.traits ?? []).isEmpty {
                 playingTraits(profile,role:p.role,minutes:p.stats["minutes"])
@@ -769,7 +770,11 @@ struct PlayerView:View{
                 } header: {
                     Text(l.tr("模拟能力估计 · 0–100","Estimated abilities · 0–100","推定能力 · 0–100"))
                 } footer: {
-                    Text(l.tr("由本机根据真实比赛记录估算。","Estimated on this device from real match records.","実際の試合記録から端末で推定します。"))
+                    if profile?.estimatedFrom != nil {
+                        Text(l.tr("根据维基百科公开数据估算：终结看进球与同位置平均水平之比，状态评分看进球和助攻参与。传球、抢断和扑救没有免费数据，使用平均值。","Estimated from Wikipedia public data: finishing from goals against the positional norm, rating from goal involvement. Passing, tackling and saves have no free source and use league averages.","Wikipediaの公開データから推定。決定力は同ポジション平均との得点比、評価は得点・アシスト関与から。パス・ボール奪取・セーブは無料データがなく平均値です。"))
+                    } else {
+                        Text(l.tr("由本机根据真实比赛记录估算。","Estimated on this device from real match records.","実際の試合記録から端末で推定します。"))
+                    }
                 }
             }
             if let profile,[profile.dynamic.form,profile.dynamic.workload,profile.style.shooting,profile.style.discipline].contains(where:{$0 != nil}) {
@@ -946,6 +951,28 @@ struct PlayerView:View{
     @ViewBuilder private func metric(_ title:String,_ value:Double?,digits:Int=0)->some View {
         if let value {
             LabeledContent(title,value:value.formatted(.number.precision(.fractionLength(digits)).locale(l.language.locale)))
+        }
+    }
+}
+
+extension PlayerView {
+    @ViewBuilder func publicSeason(_ ps:PublicPlayerStats)->some View {
+        Section {
+            let rows:[(String,Double?,Int)]=[
+                (l.tr("出场","Appearances","出場"),ps.games,0),(l.tr("首发","Starts","先発"),ps.starts,0),
+                (l.tr("估计出场分钟","Estimated minutes","推定出場時間"),ps.minutes,0),
+                (l.tr("进球","Goals","得点"),ps.conceded != nil ? nil:ps.goals,0),(l.tr("助攻","Assists","アシスト"),ps.assists,0),
+                (l.tr("失球","Goals conceded","失点"),ps.conceded,0),
+                (l.tr("黄牌","Yellow cards","警告"),ps.yellow,0),(l.tr("红牌","Red cards","退場"),ps.red,0)]
+            ForEach(rows.indices,id:\.self){i in
+                if let value=rows[i].1 {
+                    LabeledContent(rows[i].0,value:value.formatted(.number.precision(.fractionLength(rows[i].2))))
+                }
+            }
+        } header: {
+            Text(l.tr("本赛季公开数据","Season data from public sources","今季の公開データ"))
+        } footer: {
+            Text(l.tr("来源：维基百科各俱乐部赛季条目（CC BY-SA），App 打开时自动更新。分钟数按首发和替补次数估算。","Source: Wikipedia club season articles (CC BY-SA), updated automatically when the app opens. Minutes are estimated from starts and substitute appearances.","出典：Wikipedia各クラブのシーズン記事（CC BY-SA）。起動時に自動更新。出場時間は先発・途中出場回数から推定。"))
         }
     }
 }

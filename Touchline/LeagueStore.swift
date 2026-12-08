@@ -68,7 +68,12 @@ final class LeagueStore: ObservableObject {
     @Published private(set) var autoUpdating=false
     @Published private(set) var lastAutoUpdate: Date?
     private var autoUpdateStarted: Double = -.infinity
-    static let autoUpdatePreference="autoUpdatePublicDataOnOpen"
+    private var lastFullUpdate: Date?
+    /// Sync policy, not a user setting: scores and kickoff times on every open
+    /// (at most every 10 minutes), squads and player profiles once a day, and the
+    /// optional Sportmonks account alongside the daily pass when connected.
+    static let quickUpdateInterval: Double = 600
+    static let fullUpdateInterval: Double = 86_400
     @Published var syncing=false
     @Published private(set) var localPlayerID: String?
     @Published var opening=false
@@ -216,6 +221,7 @@ final class LeagueStore: ObservableObject {
             if let c=clock,c.count==3,abs((Date().timeIntervalSince1970-MatchClock.continuous)-c[2])<3 {anchors=(c[0],c[1])}
             book=current
             lastAutoUpdate=try disk.get("auto-update")
+            lastFullUpdate=try? disk.get("full-update")
             recomputeOutlook()
             // A foreground cold launch cannot distinguish a force-quit from an OS termination.
             // A wake explicitly delivered by iOS can continue a background match on this boot.
@@ -385,6 +391,24 @@ final class LeagueStore: ObservableObject {
         book?.players=Self.mergeBiographies(people,evidence)
         return labels != nil || !evidence.countries.isEmpty
     }
+    /// Player season statistics come from the same Wikipedia pages as the match
+    /// reports. They are optional: without them the engine keeps its defaults,
+    /// so a failure here does not mark the public sync failed.
+    private func updatePublicPlayerStats(italian:Payload?,english:Payload?) {
+        guard let vm,let current=book,let year=Int(current.season.prefix(4)),let italian else{return}
+        do {
+            struct Result: Decodable {let players:[String:PublicPlayerStats];let matched:Int}
+            let result:Result=try vm.call("Feeds","publicPlayerStats",[try current.clubs.object(),try current.players.object(),
+                italian,english as Any? ?? NSNull(),try (current.leaderboards ?? [:]).object(),year])
+            guard result.matched>=150 else{return}
+            book?.players=(book?.players ?? []).map{player in
+                var updated=player
+                updated.publicStats=result.players[player.id]
+                return updated
+            }
+            book?.publicStatsUpdated=Date()
+        } catch {}
+    }
     private func recordUpdate(_ channel:DataUpdateChannel)throws {
         lastSync=Date();lastUpdateChannel=channel
         try db?.set("last-sync",lastSync);try db?.set("last-update-channel",channel.rawValue)
@@ -427,10 +451,12 @@ final class LeagueStore: ObservableObject {
         if channel == .calendar || channel == .openData {
             let englishTitles: [String] = (try? vm.call("Feeds","bookingPages",[])) ?? []
             async let bookingPage = try? matchSources.bookings(englishTitles)
+            var italianPages:Payload?,englishPages:Payload?
             do {
                 guard let season=book else { throw GameError.message("season") }
                 let titles=Array(Set(season.players.compactMap(\.source)))
                 let pages=try await matchSources.clubMatchReports(titles)
+                italianPages=pages
                 let reports:[String:PublicMatchReport]=try vm.call("Feeds","publicMatchReports",
                     [try clubList.object(),try season.fixtures.object(),try season.players.object(),pages])
                 guard !reports.isEmpty else { throw GameError.message("source") }
@@ -442,6 +468,7 @@ final class LeagueStore: ObservableObject {
             } catch { publicOK=false }
             do {
                 guard let season = book, let page = await bookingPage else { throw GameError.message("source") }
+                englishPages=page
                 let reports: [String:PublicBookingReport] = try vm.call("Feeds","publicBookings",
                     [try clubList.object(),try season.players.object(),try season.fixtures.object(),page])
                 guard !reports.isEmpty else { throw GameError.message("source") }
@@ -452,6 +479,7 @@ final class LeagueStore: ObservableObject {
                 }
                 book?.publicBookings = merged
             } catch { publicOK=false }
+            updatePublicPlayerStats(italian:italianPages,english:englishPages)
         }
         if channel == .roster || channel == .openData {do {
             let roster=try await fetchOpenRoster(before:now)
@@ -561,14 +589,25 @@ final class LeagueStore: ObservableObject {
     /// Opening the app (or regaining a connection) refreshes public fixtures, scores,
     /// kickoff times and scoring leaders, then rebuilds the ratings. Offline, the app
     /// keeps the saved season and bundled history, so nothing is blocked.
-    func refreshOnOpen() async {
-        let enabled=UserDefaults.standard.object(forKey:Self.autoUpdatePreference) as? Bool ?? true
-        guard automaticUpdates,enabled,book != nil,foreground,online==true,!syncing,!autoUpdating,now-autoUpdateStarted>600 else{return}
+    func refreshOnOpen(force:Bool=false) async {
+        guard automaticUpdates,book != nil,foreground,online==true,!syncing,!autoUpdating,
+              force || now-autoUpdateStarted>Self.quickUpdateInterval else{return}
         autoUpdateStarted=now
         autoUpdating=true;defer{autoUpdating=false}
-        await refresh(channel:.openfootball)
-        await refresh(channel:.calendar)
-        if sourceState=="public" {
+        let full=force || lastFullUpdate.map{Date().timeIntervalSince($0)>Self.fullUpdateInterval} ?? true
+        if full {
+            await refresh(channel:.openData)
+            if sourceState=="public" {
+                lastFullUpdate=Date()
+                try? db?.set("full-update",lastFullUpdate)
+            }
+        } else {
+            await refresh(channel:.openfootball)
+            await refresh(channel:.calendar)
+        }
+        let publicOK=sourceState=="public"
+        if full && hasProvider {await refresh(channel:.sportmonks)}
+        if publicOK {
             lastAutoUpdate=Date()
             try? db?.set("auto-update",lastAutoUpdate)
         }

@@ -216,6 +216,7 @@ struct PositionCatalog: Decodable {
 }
 struct PlayerProfile: Codable {
     struct Attributes: Codable { let passing, finishing, ballWinning, goalkeeping: Double? }
+    var estimatedFrom: String?
     struct Dynamic: Codable { let form, workload: Double? }
     struct Style: Codable { let shooting, discipline: Double? }
     struct Personality: Codable { let shotSelection, challenges: String? }
@@ -328,6 +329,16 @@ struct Player: Codable, Identifiable, Named {
     var recentAppearances: [RecordedAppearance]?
     var recentAppearanceFixtures: Int?
     var recentAppearanceScope: String?
+    var publicStats: PublicPlayerStats?
+}
+/// Season totals from public Wikipedia season articles, refreshed on the device.
+struct PublicPlayerStats: Codable, Equatable {
+    var source: String
+    var season: Int?
+    var minutes: Double
+    var minutesEstimated: Bool?
+    var games, starts, goals, assists, conceded, yellow, red: Double?
+    var involvement: Double?
 }
 struct Fixture: Codable, Identifiable {
     let id, home, away: String
@@ -362,6 +373,7 @@ struct Season: Codable {
     var players: [Player]
     var leaderboards: [String:PublicLeaderboard]?
     var publicReports: [String:PublicMatchReport]?
+    var publicStatsUpdated: Date?
 }
 struct PublicMatchReport: Codable {
     let score: [Int]
@@ -480,6 +492,20 @@ struct ActiveTeam: Codable {
     var pending: Bool
     var players: [ActivePlayer]
     var injuryVacancies:[String:Int]?
+    var instructions: TeamInstructions?
+}
+/// FM-style team instructions. Each lever is -1, 0 or 1.
+struct TeamInstructions: Codable, Equatable {
+    var mentality = 0
+    var pressing = 0
+    var tempo = 0
+    var width = 0
+    static let keys = ["mentality","pressing","tempo","width"]
+    subscript(key: String) -> Int {
+        get { switch key { case "mentality": mentality; case "pressing": pressing; case "tempo": tempo; default: width } }
+        set { switch key { case "mentality": mentality=newValue; case "pressing": pressing=newValue; case "tempo": tempo=newValue; default: width=newValue } }
+    }
+    var payload: [String: Int] { ["mentality":mentality,"pressing":pressing,"tempo":tempo,"width":width] }
 }
 struct MatchEvent: Codable, Identifiable {
     let id,side,time,half,minute,added: Int
@@ -525,6 +551,7 @@ struct DisplayFrame: Decodable {
         let injury:[String?]?
         let red:[Int]?
         let injuryVacancies:[String:Int]?
+        let instructions: TeamInstructions?
 
         func apply(to team: inout ActiveTeam) throws {
             let count=team.players.count
@@ -533,6 +560,7 @@ struct DisplayFrame: Decodable {
                   injury == nil || injury?.count == count else {throw GameError.message("lineup")}
             team.shape=shape; team.ids=ids; team.subs=subs; team.windows=windows; team.pending=pending
             team.injuryVacancies=injuryVacancies
+            team.instructions=instructions
             for i in team.players.indices {
                 team.players[i].played=played[i]; team.players[i].yellow=yellow[i]; team.players[i].appeared=appeared[i]
                 if let fitness {team.players[i].fitness=fitness[i]}

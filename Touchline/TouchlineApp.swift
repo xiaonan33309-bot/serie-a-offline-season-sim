@@ -202,110 +202,26 @@ extension DataUpdateChannel {
     }
 }
 
-struct DataChoiceSheet:ViewModifier {
-    @EnvironmentObject var league:LeagueStore
-    @Binding var isPresented:Bool
-    let action:FootballDataAction
-    var onSelection:(()->Void)?=nil
-    @State private var choice:DataUpdateChannel?
-
-    func body(content:Content)->some View {
-        content.sheet(isPresented:$isPresented,onDismiss:{
-            guard let channel=choice else{return}
-            choice=nil
-            onSelection?()
-            Task{await action.apply(channel,to:league)}
-        }){
-            NavigationStack {
-                FootballDataOptions(action:action,onCancel:{isPresented=false}) { channel in
-                    choice=channel
-                    isPresented=false
-                }
-            }.environmentObject(league).environment(\.locale,league.language.locale)
-        }
-    }
-}
-
-struct FootballDataOptions:View {
-    @EnvironmentObject private var league:LeagueStore
-    let action:FootballDataAction
-    let onCancel:()->Void
-    let onSelect:(DataUpdateChannel)->Void
-
-    var body:some View {
-        List{
-            Section {
-                if case .refresh = action {
-                    sourceRow(.openData)
-                    sourceRow(.cached)
-                } else {
-                    sourceRow(.cached)
-                    sourceRow(.openData)
-                }
-            } footer: {
-                if case .resume = action {
-                    Text(league.tr("从中断时的比分和阵容继续。","Resume with the score and lineups from your checkpoint.","中断時のスコアと選手配置から再開します。"))
-                }
-            }
-            Section {
-                NavigationLink {
-                    List {
-                        Section(league.tr("公开来源","Public sources","公開データ")) {
-                            ForEach([DataUpdateChannel.openfootball,.calendar,.roster,.wikidata],id:\.rawValue){channel in sourceRow(channel)}
-                        }
-                        Section(league.tr("专业来源","Professional source","契約データ")){sourceRow(.sportmonks)}
-                    }
-                    .listStyle(.plain)
-                    .navigationTitle(league.tr("选择单个来源","Choose one source","提供元を選ぶ"))
-                    .navigationBarTitleDisplayMode(.inline)
-                } label: {
-                    Label(league.tr("选择单个来源","Choose one source","提供元を選ぶ"),systemImage:"list.bullet")
-                }
-            }
-            if league.lastSync != nil || league.book?.rosterDate != nil {
-                Section { DataUpdateLabel().font(.footnote).foregroundStyle(.secondary) }
-            }
-        }
-        .listStyle(.plain)
-        .navigationTitle(action.title(league.language))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar{ToolbarItem(placement:.cancellationAction){
-            Button(league.tr("取消","Cancel","キャンセル"),action:onCancel)
-        }}
-    }
-    private func sourceRow(_ channel:DataUpdateChannel)->some View {
-        let needsToken=channel == .sportmonks && !league.hasProvider
-        return Button{
-            onSelect(channel)
-        }label:{
-            VStack(alignment:.leading,spacing:4){
-                Text(action.quickTitle(for:channel,language:league.language)).font(.body.weight(.medium))
-                Text(needsToken
-                     ? league.tr("在设置中连接 Sportmonks 后可用。","Connect Sportmonks in Settings to use this source.","設定でSportmonksに接続すると利用できます。")
-                     : detail(channel))
-                    .font(.footnote).foregroundStyle(.secondary)
-            }.frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle())
-        }.disabled(needsToken)
-         .accessibilityIdentifier("dataSource."+channel.rawValue)
-    }
-    private func detail(_ channel:DataUpdateChannel)->String {
-        if channel == .openData {
-            if case .refresh = action {return channel.detail(league.language)}
-            return league.tr("核对赛程，更新两队名单及球员资料。","Check the fixture and refresh both squads and player profiles.","日程を確認し、両チームの名簿と選手情報を更新します。")
-        }
-        return channel.detail(league.language)
-    }
-}
 struct DataChoiceButton<Label:View>:View {
     let action:FootballDataAction
     let label:()->Label
-    @State private var showing=false
     init(action:FootballDataAction,@ViewBuilder label:@escaping ()->Label) {
         self.action=action
         self.label=label
     }
+    @EnvironmentObject private var league:LeagueStore
+    /// Data updates follow the app's own sync policy, so the button acts at once:
+    /// matches use the data refreshed when the app opened.
     var body:some View {
-        Button{showing=true}label:{label()}.modifier(DataChoiceSheet(isPresented:$showing,action:action))
+        Button{
+            Task{
+                switch action {
+                case .refresh: await league.refreshOnOpen(force:true)
+                case .start(let id): await league.start(id,channel:.cached)
+                case .resume(let id): await league.openGame(id,channel:.cached)
+                }
+            }
+        }label:{label()}
     }
 }
 struct ClubPicker:View{

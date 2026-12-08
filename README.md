@@ -1,6 +1,6 @@
 # Serie A: Offline Season Sim
 
-A single-player iPhone football manager for Italy's 2026/27 Serie A season. Choose a club, name its starting eleven and watch a numbered 2D pitch with live commentary. During a match you can change formation and make substitutions. Player movement, decisions, the referee's clock and every simulated result are computed on the device.
+A single-player iPhone football manager for Italy's 2026/27 Serie A season. Choose a club, name its starting eleven and watch a numbered 2D pitch with live commentary. During a match you can change formation, set team instructions (mentality, pressing, tempo and width) and make substitutions. Player movement, decisions, the referee's clock and every simulated result are computed on the device.
 
 ## Matchday
 
@@ -13,13 +13,15 @@ A single-player iPhone football manager for Italy's 2026/27 Serie A season. Choo
 - Compare official results and standings with your own simulated season. Its league table uses each completed simulation in place of the real score for that fixture and fills the other finished fixtures with their real scores. Both sets of match and player records stay on the device. Simulated reports include shots, headed attempts, shots from crosses and expected goals (xG) for each player.
 - Follow bookings, dismissals, treatment and injury withdrawals in the live commentary. An injured player may play on, or leave a place you can fill under the substitution rules. Expand a player in the simulated post-match report to review incidents with the match minute, shirt number and name. Simulated injuries stay in that match's history.
 
-### Choosing the data for matchday
+### Match data
 
-You can browse the season, prepare a lineup and read saved reports offline. Matchday offers a season update at launch while leaving your next match available. Choose a source or skip for this opening. Settings lets you turn the launch prompt off. Before kickoff or when resuming, you can use saved data, refresh all public data, or pick one provider. The selection screen shows the last sync and the roster snapshot date. Recent changes may be missing from saved data.
+The app keeps its data current by itself; there is no source to choose. Opening the app online, or regaining a connection, refreshes fixtures, scores, kickoff times and scoring leaders at most once every ten minutes, and squads, player profiles and player season statistics once a day. Matches start straight away with the data on the device. Settings shows the last update and offers **Update now**. You can browse the season, prepare a lineup and read saved reports offline.
 
-Openfootball provides fixtures and scores. The Wikipedia channel updates kickoff times and published scoring leaders from the Italian season article and assist leaders from its Hungarian counterpart. Real match reports include goal times from Italian club season articles and bookings where English club season articles record them. Each report links to the source revisions for the events it displays. You can read the bundled event records offline. Minutes played, shot totals and pass totals require separate coverage. OpenFootballBase supplies registered squads and shirt numbers, and Wikidata supplies names and biographical records. You can simulate an eligible fixture with public data. Injuries and suspensions are marked unconfirmed in that mode. An optional personal Sportmonks token can provide additional match, absence and player statistics according to the coverage on your account. Saving the token in Settings updates Keychain only. Select Sportmonks when you want to fetch those records. The game charges no fee per simulation.
+Player season statistics come from the club season articles on Wikipedia, which the app already reads for match reports: Serie A appearances, goals, goals conceded and cards from the Italian articles, starts and substitute appearances from the English ones where they exist, and the published assist leaders. Minutes are estimated from starts and appearances. The engine uses these counts as they are and estimates what they do not measure, each estimate centred on the engine's defaults: finishing from goals against the positional norm and an overall rating from goal involvement. Player pages label these as estimates. Passing, tackling and saving have no free, reusable source and keep league-average values. Sites that publish richer data either forbid reuse (FBref, FotMob, Sofascore, ESPN, Yahoo) or block automated access (Understat).
 
-Opening the app online, or regaining a connection, automatically refreshes the public fixtures and scores (openfootball) and kickoff times and scoring leaders (Wikipedia), at most once every ten minutes, then rebuilds the ratings and forecasts. Offline the app keeps the saved season and the bundled ratings history, so nothing is blocked. Settings can turn the automatic update off; the manual source picker stays available.
+Openfootball provides fixtures and scores. The Wikipedia channel updates kickoff times and published scoring leaders from the Italian season article and assist leaders from its Hungarian counterpart. Real match reports include goal times from Italian club season articles and bookings where English club season articles record them. Each report links to the source revisions for the events it displays. You can read the bundled event records offline. Minutes played, shot totals and pass totals require separate coverage. OpenFootballBase supplies registered squads and shirt numbers, and Wikidata supplies names and biographical records. You can simulate an eligible fixture with public data. Injuries and suspensions are marked unconfirmed in that mode. An optional personal Sportmonks token can provide additional match, absence and player statistics according to the coverage on your account. Saving the token in Settings updates Keychain only; a connected account is included in the daily update. The game charges no fee per simulation.
+
+After every update the app rebuilds the ratings and forecasts. Offline it keeps the saved season and the bundled ratings history, so nothing is blocked.
 
 When iOS suspends the app in the background, the engine catches up from the saved state on a system wake or on return. Leaving the match room or force-quitting pauses the checkpoint with its score, lineup and random state. Only full time commits simulated points and player reports.
 
@@ -27,7 +29,7 @@ When iOS suspends the app in the background, the engine catches up from the save
 
 1. On a Mac with Xcode 26 or later, open [Touchline.xcodeproj](Touchline.xcodeproj).
 2. Choose the **Touchline** scheme and an iPhone simulator running iOS 17 or later. Press **Run**. For a physical device, select your own development team in Signing & Capabilities.
-3. Choose your club and a data source, or continue with the bundled season. Open Settings to change your language, refresh selected data or connect an optional Sportmonks account.
+3. Choose your club. Open Settings to change your language, update data now or connect an optional Sportmonks account.
 
 `Touchline` is the internal Xcode project and scheme name. SwiftUI handles the screens, SpriteKit renders the pitch, JavaScriptCore runs the match logic and SQLite stores the season and both report histories. There is no application backend to deploy.
 

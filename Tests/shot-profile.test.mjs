@@ -85,7 +85,8 @@ test('the chase adjustment preserves level play until the opening goal and repla
   end(checkpoint);
   assert.equal(JSON.stringify(checkpoint.events),JSON.stringify(old.events));
   // Isolate the chase decision: the later fitness model changes movement before the opener.
-  Engine.configure({...model,fitnessVersion:undefined,traitPriors:undefined,matchContext:undefined});
+  // The learned process (decision version 4) is a separate path; this compares the v3 decision.
+  Engine.configure({...model,fitnessVersion:undefined,traitPriors:undefined,matchContext:undefined,processModel:undefined});
   const current=Engine.make(args);
   Engine.configure(model);
   end(current);

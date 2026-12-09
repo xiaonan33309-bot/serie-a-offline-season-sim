@@ -72,10 +72,15 @@ struct RootView: View {
         .alert(l.tr("比赛日提示","Matchday notice","お知らせ"),isPresented:Binding(get:{!l.notice.isEmpty},set:{if !$0{l.notice=""}})){Button("OK"){l.notice=""}}message:{Text(l.message(l.notice))}
         .task(id:phase) {
             guard phase == .active else{return}
-            var n=0
+            // A visible match in play is advanced five times a second so the pitch
+            // gets each new movement as the previous one ends (at 4x-16x a movement
+            // lasts well under a second); otherwise once a second, and matches in the
+            // background every 15 seconds.
+            var last=Date.distantPast
             while !Task.isCancelled {
-                if l.live != nil || n%15==0 {l.catchUp()}
-                n+=1;do{try await Task.sleep(for:.seconds(1))}catch{break}
+                let playing=l.live?.phase=="playing"
+                if l.live != nil || Date().timeIntervalSince(last)>=15 {l.catchUp();last=Date()}
+                do{try await Task.sleep(for:.milliseconds(playing ? 200:1000))}catch{break}
             }
         }
     }

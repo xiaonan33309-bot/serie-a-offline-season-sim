@@ -16,6 +16,8 @@ final class PitchScene:SKScene{
     private var fieldBaked=false
     private var flightStart=CGPoint.zero,flightEnd=CGPoint.zero
     private var playerPaths:[(node:SKNode,from:CGPoint,dx:CGFloat,dy:CGFloat)]=[]
+    /// Share of the current movement already played when its paths were set up.
+    private var anchor=0.0
     override init(){super.init(size:CGSize(width:660,height:438));scaleMode = .aspectFit;backgroundColor=UIColor(red:0.09,green:0.29,blue:0.21,alpha:1);addChild(field);addChild(players);ball.zPosition=4;ball.fillColor = .white;ball.strokeColor = .black;ball.lineWidth=1.5;addChild(ball);drawField()}
     required init?(coder:NSCoder){nil}
     override func didMove(to view:SKView){
@@ -40,6 +42,7 @@ final class PitchScene:SKScene{
         }
     }
     func receive(_ game:LiveGame,rate:Double=1){
+        let previous=movement
         movement=game.motion;elapsed=game.elapsed;stamp=ProcessInfo.processInfo.systemUptime;playbackRate=game.phase=="playing" ? rate:0
         let colors=game.teams.map(\.kit)
         if kits != colors{players.removeAllChildren();markers.removeAll();shirtByPlayer.removeAll();shirtTextures.removeAll();kits=colors}
@@ -69,27 +72,44 @@ final class PitchScene:SKScene{
             label.horizontalAlignmentMode = .center;label.verticalAlignmentMode = .center;holder.addChild(label);players.addChild(holder);markers[p.id]=holder
         }
         let m=game.motion
-        playerPaths=zip(m.from,m.to).compactMap{a,b in
-            guard let node=markers[b.id] else{return nil}
-            let from=pt(a.x,a.y),to=pt(b.x,b.y)
-            return (node,from,to.x-from.x,to.y-from.y)
+        // Clock updates within one movement keep its paths: only a new movement (or a
+        // changed set of markers) sets them up again.
+        let fresh=previous?.begin != m.begin || previous?.end != m.end || playerPaths.count != min(m.from.count,m.to.count)
+            || zip(playerPaths,m.to).contains{path,b in markers[b.id] !== path.node}
+        let duration=max(0.01,m.end-m.begin)
+        if fresh {
+            // Each marker continues from where it is drawn, so an update that arrives
+            // late or early never makes it jump; it covers the rest of the movement.
+            anchor=max(0,min(0.95,(elapsed-m.begin)/duration))
+            playerPaths=zip(m.from,m.to).compactMap{a,b in
+                guard let node=markers[b.id] else{return nil}
+                let source=pt(a.x,a.y),to=pt(b.x,b.y)
+                let drawn=node.position != .zero ? node.position:nil
+                let from=drawn ?? CGPoint(x:source.x+(to.x-source.x)*anchor,y:source.y+(to.y-source.y)*anchor)
+                return (node,from,to.x-from.x,to.y-from.y)
+            }
+            func marker(_ id:String?,at second:Double)->CGPoint? {
+                guard let id,let node=markers[id],let path=playerPaths.first(where:{$0.node===node}) else{return nil}
+                let u=CGFloat(local(second/duration))
+                return CGPoint(x:path.from.x+path.dx*u,y:path.from.y+path.dy*u)
+            }
+            flightStart=marker(m.sourceID,at:m.delay) ?? pt(m.ballFrom.x,m.ballFrom.y)
+            flightEnd=marker(m.receiverID,at:m.delay+m.travel) ?? pt(m.ballTo.x,m.ballTo.y)
         }
-        func marker(_ id:String?,at second:Double)->CGPoint? {
-            guard let id,let i=m.to.firstIndex(where:{$0.id==id}),m.from.indices.contains(i) else{return nil}
-            let n=max(0,min(1,second/max(0.01,m.end-m.begin))),u=n*n*(3-2*n)
-            return pt(m.from[i].x+(m.to[i].x-m.from[i].x)*u,m.from[i].y+(m.to[i].y-m.from[i].y)*u)
-        }
-        flightStart=marker(m.sourceID,at:m.delay) ?? pt(m.ballFrom.x,m.ballFrom.y)
-        flightEnd=marker(m.receiverID,at:m.delay+m.travel) ?? pt(m.ballTo.x,m.ballTo.y)
         render(at:elapsed)
+    }
+    /// Progress through the part of the movement still to be drawn.
+    private func local(_ progress:Double)->Double {
+        max(0,min(1,(progress-anchor)/max(0.05,1-anchor)))
     }
     override func update(_ currentTime:TimeInterval){
         if playbackRate>0 {render(at:elapsed+max(0,ProcessInfo.processInfo.systemUptime-stamp)*playbackRate)}
     }
     private func render(at now:Double){
         guard let m=movement else{return}
-        let progress=max(0,min(1,(now-m.begin)/max(0.01,m.end-m.begin)))
-        let t=CGFloat(progress*progress*(3-2*progress))
+        // Constant speed through a movement: easing in and out of every short
+        // movement made players stop and start several times a second.
+        let t=CGFloat(local((now-m.begin)/max(0.01,m.end-m.begin)))
         for path in playerPaths {path.node.position=CGPoint(x:path.from.x+path.dx*t,y:path.from.y+path.dy*t)}
         let raw=max(0,min(1,(now-m.begin-m.delay)/max(0.1,m.travel)))
         if raw==0,let source=m.sourceID,let node=markers[source] {ball.position=node.position;return}
@@ -104,7 +124,7 @@ struct PitchView:View{
     @EnvironmentObject var league:LeagueStore
     @StateObject private var renderer=PitchOwner()
     var body:some View{
-        SpriteView(scene:renderer.scene,preferredFramesPerSecond:rate==0 ? 5:30)
+        SpriteView(scene:renderer.scene,preferredFramesPerSecond:rate==0 ? 5:60)
             .aspectRatio(660/438.0,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:12))
             .onAppear{renderer.scene.receive(game,rate:rate)}
             .onChange(of:game.elapsed){_,_ in renderer.scene.receive(game,rate:rate)}

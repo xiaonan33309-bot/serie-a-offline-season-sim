@@ -59,19 +59,26 @@ jobs:
 
       # Public football websites, read politely (robots.txt, rate limits, no evasion).
       # If a site refuses, the previous evidence file is kept.
+      - name: Inspect candidate sites
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node Tools/web-sources.mjs --inspect
+
       - name: Gather web evidence for player ratings
+        if: ${{ !contains(github.event.head_commit.message, '[no-gather]') }}
         continue-on-error: true
         timeout-minutes: 75
         run: node Tools/web-evidence.mjs --write
 
       - name: Rebuild player ratings
+        if: ${{ !contains(github.event.head_commit.message, '[probe-only]') }}
         run: node Tools/build-player-ratings.mjs --write
 
       - run: npm test
 
       - name: Publish
         run: |
-          if [ -f Tools/web-evidence.json ]; then git add Tools/web-evidence.json; fi
+          for f in Tools/web-evidence.json Tools/rating-input.json; do if [ -f $f ]; then git add $f; fi; done
           git add Models Touchline/Resources/player-ratings.json Touchline/Resources/model.json Tools/selfplay-targets.json Tools/self-train-report.json
           if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

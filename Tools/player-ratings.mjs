@@ -112,6 +112,9 @@ const eaAttribute={finishing:['eaFinishing'],heading:['eaHeading'],dribbling:['e
   crossing:['eaCrossing'],tackling:['eaTackle'],positioning:['eaAwareness','eaInterceptions','eaGkPositioning'],aerial:['eaJumping','eaHeading','eaStrength'],
   pace:['eaPace'],stamina:['eaStamina'],reflexes:['eaReflexes','eaDiving'],handling:['eaHandling'],distribution:['eaKicking']};
 const eaWeight=.55;
+// The overall also carries the player's level directly (market value, ratings,
+// coach trust), not only through the attributes it shapes.
+const levelWeight=3;
 export function buildRatings(input){
   const {players,seasons,career={},clubs={},asOf,web={}}=input;
   const clubZ=(()=>{const ids=Object.keys(clubs),v=ids.map(c=>clubs[c].attack-clubs[c].defence),m=mean(v),s=sd(v);return Object.fromEntries(ids.map((c,i)=>[c,(v[i]-m)/s]))})();
@@ -186,7 +189,7 @@ export function buildRatings(input){
       determination:ch.determination+.35*zmpg(r)*ev+.25*zTrust(r)*ev+.15*Q};
     const w=weights[r.g],wsum=Object.values(w).reduce((x,y)=>x+y,0);
     const raw=Object.entries(w).reduce((t,[a,k])=>t+k*(attrs[a]??65),0)/wsum;
-    out[p.id]={qid:p.qid||null,group:r.g,raw,attrs,personality,measured:[...new Set(measured)],
+    out[p.id]={qid:p.qid||null,group:r.g,raw:raw+levelWeight*Q,attrs,personality,measured:[...new Set(measured)],
       confidence:+clamp(.25+.5*ev+(r.careerApps?.15:0)+(r.height?.05:0)+(r.age!=null?.05:0),0,1).toFixed(2),
       evidence:{minutes:Math.round(r.minutes),caps:r.caps,careerApps:r.careerApps}};
   }
@@ -197,8 +200,10 @@ export function buildRatings(input){
   const all=Object.values(out),pools=new Map();
   for(const o of all){const own=all.filter(x=>x.group===o.group).length>=25?o.group:lineOfGroup[o.group];if(!pools.has(own))pools.set(own,[]);pools.get(own).push(o)}
   for(const list of pools.values()){
-    const m=mean(list.map(o=>o.raw)),s=sd(list.map(o=>o.raw));
-    for(const o of list)o.overall=Math.round(clamp(70+6*(o.raw-m)/s,45,94));
+    // Each position is centred on its own mean (small generic groups too), on the pool's spread.
+    const s=sd(list.map(o=>o.raw)),centre={};
+    for(const o of list)if(!(o.group in centre)){const own=list.filter(x=>x.group===o.group);centre[o.group]=mean((own.length>=8&&o.group!=="DF"&&o.group!=="FW"?own:list).map(x=>x.raw))}
+    for(const o of list)o.overall=Math.round(clamp(70+6*(o.raw-centre[o.group])/s,45,94));
   }
   // Character on a league-relative scale: each trait has mean 65 and sd 10 across
   // all players, so positions keep their differences and a typical player is neutral.

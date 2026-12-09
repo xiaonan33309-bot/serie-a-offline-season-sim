@@ -239,7 +239,7 @@ export function buildRatings(input){
   for(const list of byGroup.values()){
     const pool=list.length>=15?list:Object.values(out).filter(x=>(x.group==='GK')===(list[0].group==='GK'));
     const stat={};for(const k of Object.keys(tagOf)){const v=pool.map(o=>o.attrs[k]).filter(Number.isFinite);if(v.length)stat[k]=[mean(v),sd(v)]}
-    for(const o of list)o.specialties=Object.keys(tagOf).filter(k=>stat[k]&&Number.isFinite(o.attrs[k])&&o.attrs[k]>=72&&(o.attrs[k]-stat[k][0])/stat[k][1]>=1&&(!fine.has(k)||o.measured.includes(k)))
+    for(const o of list)o.specialties=Object.keys(tagOf).filter(k=>(k in (weights[o.group]||{})||k==='freeKicks'&&o.attrs[k]>=85)&&stat[k]&&Number.isFinite(o.attrs[k])&&o.attrs[k]>=72&&(o.attrs[k]-stat[k][0])/stat[k][1]>=1&&(!fine.has(k)||o.measured.includes(k)))
       .sort((a,b)=>(o.attrs[b]-stat[b][0])/stat[b][1]-(o.attrs[a]-stat[a][0])/stat[a][1]).slice(0,3).map(k=>tagOf[k]);
   }
   // Captain (an estimate): in each squad, the regular player with the most

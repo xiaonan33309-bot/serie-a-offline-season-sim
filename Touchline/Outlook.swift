@@ -318,10 +318,8 @@ struct SimulationRow: View {
             && l.gate(fixture) == "open"
     }
     private var startBadge: some View {
-        Image(systemName: "play.fill")
-            .font(.subheadline.weight(.heavy)).foregroundStyle(.white)
-            .frame(width: 34, height: 34)
-            .background(Ink.green, in: Circle())
+        Image(systemName: "play.circle")
+            .font(.title3).foregroundStyle(Ink.green)
             .accessibilityLabel(l.tr("可以开始模拟","Ready to simulate","シミュレーション可能"))
     }
     private func teamLine(_ id: String) -> some View {

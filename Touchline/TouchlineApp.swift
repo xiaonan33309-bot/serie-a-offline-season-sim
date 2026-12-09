@@ -412,7 +412,7 @@ struct Matchday:View {
                 if case .unavailable(let message)=action {
                     Text(l.message(message)).font(.footnote)
                 } else {
-                    FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle(primary:action == .start))
+                    FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
                 }
                 Text(l.tr("随时可以开始，每场比赛只能模拟一次。","Start any time. Each fixture can be simulated once.","いつでも開始できます。各試合のシミュレーションは1回だけです。"))
                     .font(.caption).foregroundStyle(.white.opacity(0.72)).frame(maxWidth:.infinity,alignment:.leading)
@@ -434,27 +434,21 @@ struct Matchday:View {
 }
 
 private struct MatchdayActionStyle: ButtonStyle {
-    /// Start simulation is the screen's main action: larger type, a taller bar and a glow.
-    var primary = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(primary ? .title3.weight(.heavy) : .headline.weight(.bold)).foregroundStyle(Ink.forest)
-            .padding(.horizontal,14).padding(.vertical,6).frame(maxWidth:.infinity,minHeight:primary ? 60:48)
-            .background(Ink.leaf,in:RoundedRectangle(cornerRadius:primary ? 14:10))
-            .shadow(color:primary ? Ink.leaf.opacity(0.45):.clear,radius:10,y:2)
-            .scaleEffect(configuration.isPressed ? 0.98:1)
-            .opacity(configuration.isPressed ? 0.85:1)
+        configuration.label.font(.headline.weight(.bold)).foregroundStyle(Ink.forest)
+            .padding(.horizontal,14).padding(.vertical,6).frame(maxWidth:.infinity,minHeight:48)
+            .background(Ink.leaf,in:RoundedRectangle(cornerRadius:10))
+            .opacity(configuration.isPressed ? 0.8:1)
     }
 }
 
-/// Full-width start button for light cards (fixture page).
+/// The fixture page's start button: the same full-width bar as the Matchday card, in the light theme.
 struct StartMatchStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.title3.weight(.heavy)).foregroundStyle(.white)
-            .padding(.horizontal,16).frame(maxWidth:.infinity,minHeight:58)
-            .background(Ink.green,in:RoundedRectangle(cornerRadius:14))
-            .shadow(color:Ink.green.opacity(0.35),radius:8,y:3)
-            .scaleEffect(configuration.isPressed ? 0.98:1)
-            .opacity(configuration.isPressed ? 0.85:1)
+        configuration.label.font(.headline.weight(.bold)).foregroundStyle(.white)
+            .padding(.horizontal,14).frame(maxWidth:.infinity,minHeight:48)
+            .background(Ink.green,in:RoundedRectangle(cornerRadius:10))
+            .opacity(configuration.isPressed ? 0.8:1)
     }
 }
 

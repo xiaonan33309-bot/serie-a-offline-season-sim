@@ -63,3 +63,17 @@ test('the published policy matches the bundled model and its manifest hash',()=>
   if(manifest.version===model.processModel.selfPlay.version)assert.deepEqual(policy.engine,model.processModel.engine);
   assert.ok(Engine.withPolicy({...model,processModel:{...model.processModel,selfPlay:{version:policy.version-1}}},policy));
 });
+
+const setPieceKeys=['cornerClear','cornerSave','cornerMiss','cornerWin','cornerDF','freeKickShot','freeKickCross'];
+test('corners and direct free kicks exist only for a policy that knows set pieces',()=>{
+  const off={...model.processModel.engine};for(const k of setPieceKeys)delete off[k];
+  const on={...off,cornerClear:.35,cornerSave:.45,cornerMiss:.15,cornerWin:.45,cornerDF:4,freeKickShot:.5,freeKickCross:.6};
+  const run=engine=>[0,3,5].map(i=>play({...model,processModel:{...model.processModel,engine}},i));
+  const without=run(off).flatMap(s=>s.events);
+  assert.equal(without.filter(e=>e.kind==='corner').length,0);
+  const games=run(on),events=games.flatMap(s=>s.events);
+  const corners=events.filter(e=>e.kind==='corner');
+  assert.ok(corners.length>=6,`only ${corners.length} corners in 3 matches`);
+  for(const e of corners)assert.ok(typeof e.a==='string'&&e.a.length,'every corner names its taker');
+  assert.equal(Engine.withPolicy(model,{format:1,version:(model.processModel.selfPlay?.version??0)+1,requires:2,engine:{cornerWin:2}}),null,'out-of-range set-piece values are refused');
+});

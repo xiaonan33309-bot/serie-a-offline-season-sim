@@ -30,8 +30,10 @@ export const knobs=[
   ['offsideWeight',.03,1,true],['successShift',-1,1.5,false],['boxBias',-3,1,false],['valueWeight',-1,3,false],
   ['foulRate',.01,.08,true],['foulBoxRate',.0005,.06,true],['cardRate',.05,.35,true],['savedMissRate',.1,.5,true],
   ['shotDF',.5,3,true],['shotMF',.5,3,true],
+  // Set pieces.
+  ['cornerClear',.02,.8,true],['cornerSave',.05,.8,true],['cornerMiss',.02,.5,true],['cornerWin',.05,.8,true],['cornerDF',.5,5,true],['freeKickShot',.02,.9,true],['freeKickCross',.05,.9,true],
   // How strongly the pre-match forecast drives chances and finishing (model.strengthResponse).
-  ['shotResponse',.5,3,true],['finishResponse',.2,2,true]];
+  ['shotResponse',.5,3,true],['finishResponse',.2,2,true],['finishScale',.6,1.3,true]];
 // Fixed by design, not by self-play: the bundled squads all carry the default
 // passing ability, so how much a better passer picks better options is set here.
 const fixed={valueSkill:4};
@@ -41,10 +43,10 @@ function targets(){
   const fd=t.footballData,wy=t.wyscout;
   return {
     // Statistic, real value, weight, source. Counts are compared on a log scale.
-    counts:[['shots',fd.perTeam.shots,3,'fd'],['fouls',fd.perTeam.fouls,2,'fd'],['yellow',fd.perTeam.yellow,1,'fd'],
-      ['passes',wy.perTeam.passes,10,'wy'],['crosses',wy.perTeam.crosses,1,'wy'],['longPasses',wy.perTeam.longPasses,1,'wy'],
+    counts:[['shots',fd.perTeam.shots,3,'fd'],['fouls',fd.perTeam.fouls,2,'fd'],['yellow',fd.perTeam.yellow,2,'fd'],
+      ['passes',wy.perTeam.passes,10,'wy'],['crosses',wy.perTeam.crosses,2,'wy'],['longPasses',wy.perTeam.longPasses,2,'wy'],
       ['carries',wy.perTeam.carries,1,'wy'],['headedShots',wy.perTeam.headedShots,.5,'wy'],['offsides',wy.perTeam.offsides,.5,'wy'],
-      ['penalties',wy.perTeam.penalties,.5,'wy']],
+      ['penalties',wy.perTeam.penalties,1,'wy'],['corners',fd.perTeam.corners,2,'fd'],['freeKickShots',wy.perTeam.freeKickShots,.5,'wy']],
     shares:[['passAccuracy',wy.passAccuracy,.01],['onTargetShare',fd.onTargetShare,.015],['boxShotShare',wy.boxShotShare,.02]],
     positionShare:wy.positionShare,totalGoals:fd.totalGoals,margin:fd.margin};
 }
@@ -55,7 +57,7 @@ export function loss(o,T){
   for(const [k,real,sd] of T.shares)parts[k]=((o[k]-real)/sd)**2*.02;
   // Who takes the shots and wins the ball back, by position (weak: set pieces are not simulated).
   let pos=0;for(const k of ['shots','goals','passes','regains'])for(const r of ['DF','MF','FW'])pos+=(o.positionShare[k][r]-T.positionShare[k][r])**2;
-  parts.positionShare=pos*.5;
+  parts.positionShare=pos*3;
   // Results must keep following the pre-match forecasts, and look like real Serie A scorelines.
   parts.forecastGoals=8*Math.log(o.goalsPerMatch/o.forecastGoalsPerMatch)**2;
   parts.forecastSlope=40*(o.goalDifferenceSlope-1)**2;
@@ -121,7 +123,7 @@ async function main(){
   const {fixtureCount}=await import('./selfplay-eval.mjs');
   const T=targets(),P=pool(size),r=rng(20261209),all=[...Array(fixtureCount).keys()];
   const current={...model.processModel.engine,...Object.fromEntries(strengthKeys.map(k=>[k,model.strengthResponse[k]]))};
-  const start={...current};for(const [k,lo,hi] of knobs)start[k]=Math.min(hi,Math.max(lo,start[k]??{valueWeight:0,foulRate:.0325,foulBoxRate:.0025,cardRate:.148,savedMissRate:model.shotProfile.savedMissRate,shotDF:1,shotMF:1}[k]));
+  const start={...current};for(const [k,lo,hi] of knobs)start[k]=Math.min(hi,Math.max(lo,start[k]??{cornerClear:.35,cornerSave:.45,cornerMiss:.15,cornerWin:.45,cornerDF:4,freeKickShot:.5,freeKickCross:.6,valueWeight:0,foulRate:.0325,foulBoxRate:.0025,cardRate:.148,savedMissRate:model.shotProfile.savedMissRate,shotDF:1,shotMF:1}[k]));
   // CMA-ES with the default population and learning rates (Hansen 2016, "The CMA Evolution Strategy: A Tutorial").
   const n=knobs.length,lambda=+(args.population||4+Math.floor(3*Math.log(n))+2),mu=Math.floor(lambda/2);
   let wts=Array.from({length:mu},(_,i)=>Math.log(mu+.5)-Math.log(i+1));const ws=wts.reduce((a,b)=>a+b,0);wts=wts.map(v=>v/ws);

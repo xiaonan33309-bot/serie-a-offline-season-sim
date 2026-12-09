@@ -901,6 +901,48 @@ function sampleInjuries(s,dt){
   const withdraw=random(stream)<(p.injury==='continues'?.55:.32);
   injuryStop(s,side,id,withdraw);
 }
+function awardCorner(s,side,y){
+  const t=s.teams[side],ids=t.ids.slice(1).filter(Boolean);
+  // The best crosser takes it: published crossing where known, otherwise passing skill.
+  const score=id=>{const p=t.squad[id];return (p.ratings?.attrs?.crossing??65)/100+p.skill.pass};
+  s.side=side;s.owner=ids.sort((a,b)=>score(b)-score(a))[0];s.assist=null;s.restart='corner';
+  s.cornerSide=y<34?0:1;
+  addEvent(s,'corner',side,s.owner);
+}
+// Who attacks a delivery: centre-backs and strikers go up, weighted by aerial ability.
+function aerialWeight(p,P){
+  const role=p.role==='DF'?P.engine.cornerDF:p.role==='FW'?1.4:p.role==='GK'?0:.7;
+  return role*((p.ratings?.attrs?.aerial??65)/65)**2;
+}
+function setPieceDelivery(s,side,ball,dir,points,op,P){
+  const t=s.teams[side],other=1-side,taker=t.squad[s.owner],corner=s.restart==='corner';
+  const loc=id=>points.find(p=>p.id===id);
+  const start=corner?flip(pos(104.3,s.cornerSide?67.2:.8),dir):ball;
+  Object.assign(loc(taker.id)||{},start);
+  const spot=flip(pos(94+random(s)*6,28+random(s)*12),dir);
+  const runners=t.ids.slice(1).filter(id=>id&&id!==taker.id);
+  const receiver=weighted(s,runners.map(id=>({id,w:aerialWeight(t.squad[id],P)})),x=>x.w).id;
+  taker.stats.passes++;if('crosses' in taker.stats)taker.stats.crosses++;
+  s.restart=null;delete s.cornerSide;
+  const keeper=op.squad[op.ids[0]],skill=(taker.ratings?.attrs?.crossing??65)/65;
+  if(random(s)<clamp(P.engine.cornerWin*skill*Math.sqrt(aerialWeight(t.squad[receiver],P)/1.4),.05,.8)){
+    // The attacker wins the first contact; the next action is a header or shot from a cross.
+    taker.stats.completed++;
+    Object.assign(loc(receiver)||{},spot);
+    s.owner=receiver;s.assist=taker.id;addEvent(s,'pass',side,taker.id,receiver);s.events.at(-1).move='cross';
+    if(s.defenceStatsVersion===1)t.squad[receiver].stats.aerialWon=(t.squad[receiver].stats.aerialWon||0)+1;
+  }else{
+    // Defenders or the keeper deal with it and the ball is cleared to the edge of the box.
+    const defenders=op.ids.filter(Boolean),claim=random(s)<.18&&op.ids[0];
+    const winner=claim?op.ids[0]:weighted(s,defenders.slice(1).map(id=>({id,w:aerialWeight(op.squad[id],P)})),x=>x.w).id;
+    const stats=op.squad[winner].stats;
+    if(s.defenceStatsVersion===1){if(claim)stats.claims++;else{stats.clearances++;stats.aerialWon++}}
+    else stats.interceptions++;
+    Object.assign(loc(winner)||{},spot);
+    s.side=other;s.owner=winner;s.assist=null;addEvent(s,'intercept',other,winner,taker.id);
+  }
+  return {target:spot,travel:Math.max(.8,dist(start,spot)/18)};
+}
 function action(s){
   const start=s.elapsed,indirectSetup=s.restart==='indirect';
   aiInstructions(s);
@@ -987,10 +1029,13 @@ function action(s){
   const foulChance=(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1);
   const shot=random(s);const last=s.owner,delivery=s.passRestart;
   if(delivery)delete s.passRestart;
-  if(penalty||(!s.restart&&!delivery&&shot<shotChance&&!isKeeper)){
+  // Set pieces (trained policies with cornerWin): a free kick within shooting range can be struck directly.
+  const setPieces=P?.engine.cornerWin!==undefined;
+  const directFreeKick=setPieces&&s.restart==='freeKick'&&o.x>=74&&Math.abs(o.y-34)<=20&&!isKeeper&&random(s)<P.engine.freeKickShot*clamp((o.x-74)/14,.35,1);
+  if(penalty||directFreeKick||(!s.restart&&!delivery&&shot<shotChance&&!isKeeper)){
     // Conditional on taking an open-play shot, shot/shotChance is uniform on [0,1).
     // A player in controlled ground possession cannot head their own dribble.
-    const header=P?!penalty&&shot/shotChance<(P.header[inBox?'box':'outside'][origin]??0)
+    const header=P?!penalty&&!directFreeKick&&shot/shotChance<(P.header[inBox?'box':'outside'][origin]??0)
       :context?!penalty&&shot/shotChance<(deliveryZone.header[origin]??0)
       :Math.abs(o.y-34)>12&&random(s)<.28;
     const keeper=op.squad[op.ids[0]];
@@ -1011,16 +1056,23 @@ function action(s){
     target=flip(pos(104.3,34+(random(s)-.5)*(on?6:17)),dir);
     if(goal){holder.stats.goals++;keeper.stats.conceded++;concededOnPitch(s,op);s.score[side]++;if(s.assist&&s.assist!==last)t.squad[s.assist].stats.assists++;addEvent(s,'goal',side,last,s.assist);if(s.referee)delayRestart(s,36+Math.floor(random(s)*20));else s.stoppages+=36}
     else if(on){keeper.stats.saves++;addEvent(s,'save',side,last,keeper.id)}else addEvent(s,'miss',side,last);
+    // A parried save or a blocked or deflected shot goes behind for a corner.
+    const corner=setPieces&&!goal&&!penalty&&random(s)<(on?P.engine.cornerSave:P.engine.cornerMiss);
     if(context){
-      Object.assign(s.events.at(-1),{shotBody:header?'head':'foot',shotOrigin:penalty?'penalty':origin,expectedGoals:prob,shotZone:inBox?'box':'outside'});
+      Object.assign(s.events.at(-1),{shotBody:header?'head':'foot',shotOrigin:penalty?'penalty':directFreeKick?'freeKick':origin,expectedGoals:prob,shotZone:inBox?'box':'outside'});
       holder.stats.simXG+=prob;
       if(header){holder.stats.headedShots++;if(goal)holder.stats.headedGoals++;if(s.defenceStatsVersion===1)holder.stats.aerialWon++}
       if(!penalty&&origin==='cross')holder.stats.shotsAfterCross++;
     }
     s.side=other;s.owner=goal?op.ids.filter(Boolean).at(-1):keeper.id;s.assist=null;
-    const heldSave=s.rulesVersion===2&&on&&!goal;
+    const heldSave=s.rulesVersion===2&&on&&!goal&&!corner;
     s.restart=heldSave?null:goal?'centre':'keeper';
+    if(corner)awardCorner(s,side,o.y);
     dead=!heldSave;travel=Math.max(.6,dist(ball,target)/23);
+  }else if(s.restart==='corner'||setPieces&&s.restart==='freeKick'&&o.x>=68&&(Math.abs(o.y-34)>=14||o.x>=80)&&random(s)<P.engine.freeKickCross){
+    // Corner or wide free kick: a delivery into the box, contested in the air.
+    const res=setPieceDelivery(s,side,ball,dir,points,op,P);
+    target=res.target;travel=res.travel;dead=false;
   }else if(s.restart){
     const isCentre=s.restart==='centre',indirect=s.restart==='indirect';
     target=isCentre?pos(52.5,34):s.restart==='freeKick'||indirect?ball:loc(s.owner);
@@ -1136,6 +1188,10 @@ function action(s){
         else stats.interceptions++;
         if(s.defenceStatsVersion===1&&!interceptor.keeper&&(pick.cross||long&&own.x>=70))stats.aerialWon++;
         addEvent(s,'intercept',other,interceptor.id,last);
+        // A ball cut out in the defenders' own box can go behind for a corner.
+        if(P?.engine.cornerWin!==undefined&&!interceptor.keeper&&own.x>=88.5&&Math.abs(own.y-34)<=20.16&&random(s)<P.engine.cornerClear){
+          awardCorner(s,side,flip(target,dir).y);dead=true;
+        }
       }
     }
   }
@@ -1275,11 +1331,13 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
 // data only: numbers for known engine parameters, each inside a safe range. Anything
 // else is refused and the bundled parameters stay in use. Matches already started
 // keep the parameters frozen into their state.
-const policyLevel=1;
+// Level 2: set pieces (corners, direct and crossed free kicks).
+const policyLevel=2;
 const policyBounds={tempoOffset:[0,6],shotScale:[.1,2],boxShotScale:[.2,3],carryScale:[.3,4],riskWeight:[.2,8],
   successSkill:[0,10],successRisk:[0,5],lengthBias:[-2,3],crossBias:[-2,4],offsideWeight:[.01,1.5],successShift:[-2,2],
   boxBias:[-4,2],valueWeight:[-2,4],valueSkill:[0,10],foulRate:[.005,.1],foulBoxRate:[.0002,.08],cardRate:[.03,.4],
-  savedMissRate:[.05,.6],carryRisk:[0,.2],shotDF:[.3,4],shotMF:[.3,4]};
+  savedMissRate:[.05,.6],carryRisk:[0,.2],shotDF:[.3,4],shotMF:[.3,4],
+  cornerClear:[0,.9],cornerSave:[0,.9],cornerMiss:[0,.6],cornerWin:[.02,.9],cornerDF:[.3,6],freeKickShot:[0,1],freeKickCross:[0,1]};
 const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.5,1.5]};
 function withPolicy(base,policy){
   const pm=base?.processModel,engine=policy?.engine,bundled=pm?.selfPlay?.version??0;

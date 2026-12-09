@@ -585,6 +585,56 @@ function shotOrigin(previous,side,shooter,half,time){
   if(previous.kind!=='pass'||previous.b!==shooter)return 'loose';
   return previous.move==='cross'?'cross':previous.move==='long'?'long':'pass';
 }
+// Pass and shot types (model.playTypes, measured by Tools/fit-play-types.mjs on
+// Wyscout's Serie A events). Positions are in the attacking direction, 105x68.
+// Crosses: a ground/driven cross, an early cross from the 45-degree channel, a
+// high cross from the byline, and a cut-back pulled from the byline. Other passes:
+// a through ball behind the line, a long ball from the back on the counter, a
+// switch of play, another long ball, or a short pass.
+function passTypeOf(o,d,c={}){
+  const dx=d.x-o.x,dy=Math.abs(d.y-o.y),len=Math.hypot(dx,dy),dc=Math.abs(d.y-34),box=d.x>=88.5&&dc<=20.16;
+  if(c.cross){
+    if(o.x>=92&&dx<=1&&box&&!c.high)return 'cutback';
+    if(!c.high)return 'lowCross';
+    return o.x>=88?'bylineCross':'earlyCross';
+  }
+  if(c.through&&dx>=5)return 'through';
+  if(len>=30&&dx>=20&&o.x<52.5&&c.counter)return 'counterLong';
+  if(len>=30&&dy>=30)return 'switch';
+  if(len>=30)return 'long';
+  return 'short';
+}
+function shotTypeOf(o,c={}){
+  if(c.penalty)return 'penalty';
+  if(c.freeKick)return 'freeKick';
+  if(c.header)return 'header';
+  const inBox=o.x>=88.5&&Math.abs(o.y-34)<=20.16;
+  if(c.rebound)return 'rebound';
+  if(c.oneOnOne)return 'oneOnOne';
+  if(c.aerial)return 'volley';
+  return inBox?'box':'longRange';
+}
+// Which attribute makes a player good at each type (1-100, 65 typical).
+const passSkill={lowCross:'crossing',earlyCross:'crossing',bylineCross:'crossing',cutback:'vision',through:'vision',counterLong:'longPassing',switch:'longPassing',long:'longPassing',short:'passing'};
+const shotSkill={longRange:'longShots',header:'heading',volley:'technique',rebound:'finishing',oneOnOne:'finishing',placed:'technique',power:'power',freeKick:'freeKicks',penalty:'penalties'};
+const passTypeStat={through:'throughBalls',counterLong:'counterBalls',switch:'switches',lowCross:'lowCrosses',earlyCross:'earlyCrosses',bylineCross:'bylineCrosses',cutback:'cutbacks'};
+function skillZ(p,key){const v=p?.ratings?.attrs?.[key];return Number.isFinite(v)?(v-65)/11:0}
+// Team tactics: route (-1 patient build-up with through balls, +1 direct long balls
+// on the counter) and delivery (-1 low crosses and cut-backs, +1 high crosses).
+function passTypePreference(type,I,T,holder,receiver,counter){
+  let v=(T.skill??.25)*skillZ(holder,passSkill[type]);
+  const route=I?.route??0,delivery=I?.delivery??0;
+  if(type==='through')v+=-(T.route??.5)*route+(T.counterThrough??.3)*(counter?1:0);
+  if(type==='counterLong')v+=(T.route??.5)*route;
+  if(type==='long'||type==='switch')v+=.5*(T.route??.5)*route;
+  if(type==='short')v+=-.25*(T.route??.5)*route;
+  if(type==='lowCross'||type==='cutback')v+=-(T.delivery??.5)*delivery;
+  if(type==='earlyCross'||type==='bylineCross')v+=(T.delivery??.5)*delivery;
+  // A tall target invites a high cross; a small one a ball on the ground.
+  if(type==='earlyCross'||type==='bylineCross')v+=(T.target??.2)*skillZ(receiver,'heading');
+  if(type==='lowCross'||type==='cutback')v-=(T.target??.2)*skillZ(receiver,'heading');
+  return v;
+}
 function manpowerRate(difference,params){
   if(!difference)return 1;
   const factor=difference>0?params.oneMore:params.oneFewer;
@@ -594,8 +644,10 @@ function manpowerRate(difference,params){
 // Team instructions are FM-style levers with football trade-offs. Each value is
 // -1, 0 or 1; all zero reproduces the calibrated engine exactly. Effect sizes live
 // in model.instructionEffects and are checked by Tools/calibrate-instructions.mjs.
-const instructionKeys=['mentality','pressing','tempo','width'];
-function neutralInstructions(){return {mentality:0,pressing:0,tempo:0,width:0}}
+// route: -1 patient build-up and through balls, +1 direct long balls on the counter.
+// delivery: -1 low crosses and cut-backs, +1 high crosses (early or from the byline).
+const instructionKeys=['mentality','pressing','tempo','width','route','delivery'];
+function neutralInstructions(){return {mentality:0,pressing:0,tempo:0,width:0,route:0,delivery:0}}
 function normalizeInstructions(value){
   const out=neutralInstructions();
   if(value&&typeof value==='object')for(const k of instructionKeys){
@@ -617,13 +669,13 @@ function aiInstructions(s){
   if(s.instructionVersion!==1||![0,1].includes(s.controlled))return;
   const side=1-s.controlled,t=s.teams[side],probs=s.strengthPlan?.probs;
   const win=probs?probs[side===0?0:2]:null,lose=probs?probs[side===0?2:0]:null;
-  const next={mentality:0,pressing:0,tempo:0,width:t.instructions?.width??0};
+  const next={mentality:0,pressing:0,tempo:0,width:t.instructions?.width??0,route:t.instructions?.route??0,delivery:t.instructions?.delivery??0};
   if(win!==null&&lose!==null){
     if(win<.25&&lose>.5){next.mentality=-1}
     else if(win>.55){next.pressing=1}
   }
   const gap=s.score[side]-s.score[1-side],minute=s.half===2?45+s.inHalf/60:s.inHalf/60;
-  if(gap<0&&minute>=70){next.mentality=1;next.tempo=1;next.pressing=Math.max(next.pressing,0)}
+  if(gap<0&&minute>=70){next.mentality=1;next.tempo=1;next.pressing=Math.max(next.pressing,0);if(minute>=80){next.route=1;next.delivery=1}}
   else if(gap>0&&minute>=80){next.mentality=-1;next.tempo=-1;next.pressing=0}
   t.instructions=next;
 }
@@ -740,6 +792,8 @@ function make(input){
     for(const team of teams)for(const p of Object.values(team.squad))
       Object.assign(p.stats,{clearances:0,aerialWon:0,claims:0,concededOnPitch:0});
   }
+  // Pass and shot types (model.playTypes) with the trained process model.
+  if(model.playTypes?.version===1&&model.processModel){s.playTypeVersion=1;s.playTypes=model.playTypes}
   if(model.personality?.version===1){
     s.personalityVersion=1;s.personality={...model.personality};
     // Morale before kickoff: recent form, the current run of wins or losses, and the
@@ -1068,6 +1122,11 @@ function action(s){
   const levelRisk=plan && s.half===2 && s.score[0]===s.score[1]
     ? plan.lateRisk*clamp((s.inHalf-900)/900,0,1) : 0;
   const ip=instructionPair(s,side),I=ip?.own,J=ip?.opp,E=ip?.e;
+  // Pass and shot types: a move started by winning the ball in the own half within
+  // the last ten seconds is a counter-attack.
+  const PT=s.playTypeVersion===1?s.playTypes:null,TT=PT?.tactics||{};
+  if(PT&&s.possession?.side!==side)s.possession={side,time:s.play,x:o.x};
+  const counter=PT?s.play-s.possession.time<=10&&s.possession.x<52.5:false;
   // Attacking sides create more but also leave more space; the opponent's mentality
   // opens or closes the game for this side.
   const instructionShots=ip?Math.exp(E.shotOwn*I.mentality+E.shotAllowed*J.mentality+E.tempoShots*I.tempo+E.pressShots*J.pressing):1;
@@ -1090,7 +1149,7 @@ function action(s){
   const contextRate=context?(sp?1:context.shotRates[side])*manpowerRate(receiverIDs.length+1-opponents.length,context.manpower)
     *(P?1:deliveryZone.reception[origin]??1):1;
   // The learned model already knows how location and delivery change the shot rate.
-  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate*(mind?mind.shot:1))
+  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate*(mind?mind.shot:1)*(PT&&!inBox?Math.exp((TT.longShotAppetite??.12)*skillZ(holder,'longShots')):1))
     :(mind?mind.shot:1)*clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
   // Defenders contest the ball more cautiously inside the penalty area. Calibrated
   // against 9,994 fouls and 126 penalty kicks in Wyscout's 380-match Italian sample.
@@ -1108,7 +1167,10 @@ function action(s){
   if(penalty||directFreeKick||(!s.restart&&!delivery&&shot<shotChance&&!isKeeper)){
     // Conditional on taking an open-play shot, shot/shotChance is uniform on [0,1).
     // A player in controlled ground possession cannot head their own dribble.
-    const header=P?!penalty&&!directFreeKick&&shot/shotChance<(P.header[inBox?'box':'outside'][origin]??0)
+    const prevPass=PT&&s.events.at(-1)?.kind==='pass'&&s.events.at(-1).side===side&&s.events.at(-1).b===holder.id?s.events.at(-1).passType:null;
+    // A ball on the ground is rarely headed; a high cross more often than the average cross.
+    const heightScale=prevPass==='lowCross'||prevPass==='cutback'?(TT.lowHeader??.4):prevPass==='earlyCross'||prevPass==='bylineCross'?(TT.highHeader??1.43):1;
+    const header=P?!penalty&&!directFreeKick&&shot/shotChance<(P.header[inBox?'box':'outside'][origin]??0)*heightScale
       :context?!penalty&&shot/shotChance<(deliveryZone.header[origin]??0)
       :Math.abs(o.y-34)>12&&random(s)<.28;
     const keeper=op.squad[op.ids[0]];
@@ -1119,7 +1181,24 @@ function action(s){
     // Space to set the ball and a central sight of goal reward a better chance.
     const clearLook=profile&&!penalty?clamp(dist(near,ball)/6,0,1)*clamp(1-Math.abs(o.y-34)/20,0,1):0;
     const oddsScale=profile&&!penalty?profile.openPlayOdds+profile.clearLookBonus*clearLook:1;
-    const odds=oddsScale*(mind?penalty?mind.penalty:mind.finish:1);
+    // Shot type: data odds against location xG (rebounds and one-on-ones beat it,
+    // volleys fall short), then the shooter's own skill at that kind of shot.
+    let shotType=null,typeOdds=1;
+    if(PT){
+      const rebound=!penalty&&!directFreeKick&&s.lastShot?.side===side&&s.play-s.lastShot.time<=6&&inBox;
+      const oneOnOne=(prevPass==='through'||origin==='carry'&&counter)&&inBox&&Math.abs(o.y-34)<=11&&dist(near,ball)>3;
+      const aerial=['earlyCross','bylineCross','long','switch','counterLong'].includes(prevPass);
+      shotType=shotTypeOf(o,{penalty,freeKick:directFreeKick,header,rebound,oneOnOne,aerial});
+      if(shotType==='box'){
+        // Power or placement: the shooter's taste, and power from further out.
+        const power=skillZ(holder,'power')-skillZ(holder,'technique')+(105-o.x>12?.6:-.4);
+        shotType=random(s)<1/(1+Math.exp(-power))?'power':'placed';
+      }
+      const data=PT.shots?.[shotType==='power'||shotType==='placed'?'box':shotType];
+      typeOdds=(data?(data.odds??1)*(TT.oddsNorm??1):1)*Math.exp((TT.shotSkill??.08)*skillZ(holder,shotSkill[shotType]));
+      s.lastShot={side,time:s.play};
+    }
+    const odds=oddsScale*(mind?penalty?mind.penalty:mind.finish:1)*typeOdds;
     const prob=odds===1?baseProb:baseProb*odds/(1+baseProb*(odds-1));
     holder.stats.shots++;const goal=random(s)<prob, on=goal||random(s)<(profile&&!penalty?P?.engine.savedMissRate??profile.savedMissRate:s.referee ? .285 : .31);
     if(s.traitVersion===1&&!goal&&!penalty){
@@ -1133,6 +1212,7 @@ function action(s){
     // A parried save or a blocked or deflected shot goes behind for a corner.
     const corner=setPieces&&!goal&&!penalty&&random(s)<(on?P.engine.cornerSave:P.engine.cornerMiss);
     if(context){
+      if(shotType)s.events.at(-1).shotType=shotType;
       Object.assign(s.events.at(-1),{shotBody:header?'head':'foot',shotOrigin:penalty?'penalty':directFreeKick?'freeKick':origin,expectedGoals:prob,shotZone:inBox?'box':'outside'});
       holder.stats.simXG+=prob;
       if(header){holder.stats.headedShots++;if(goal)holder.stats.headedGoals++;if(s.defenceStatsVersion===1)holder.stats.aerialWon++}
@@ -1214,6 +1294,16 @@ function action(s){
       }
       const direct=ip?1+E.direct*(I.mentality+I.tempo)/2:1,caution=ip?1-E.caution*I.mentality:1;
       const features=P?passFeatures(o,flip(dest,dir),fit):null;
+      let type=null;
+      if(PT){
+        const d=flip(dest,dir),isCross=P?features[8]===1:cross;
+        // Height of a cross: the data's share of high crosses, the side's delivery
+        // instruction and the crosser's and target's skills.
+        const high=isCross&&random(s)<1/(1+Math.exp(-((TT.highBase??.32)+(TT.delivery??.5)*(I?.delivery??0)+(TT.target??.2)*(skillZ(t.squad[id],'heading')-skillZ(holder,'technique')*.5))));
+        const through=modern&&!beyond&&advance>=12&&length<=40&&d.x>=line+1&&d.x>=70;
+        type=passTypeOf(o,d,{cross:isCross,high,through,counter});
+        preference+=passTypePreference(type,I,TT,holder,t.squad[id],counter);
+      }
       // A pass is judged by what it is worth if it arrives and what it costs if it is cut out.
       let value=0;
       if(P?.value){
@@ -1223,14 +1313,14 @@ function action(s){
       // The learned destination model replaces the hand-set forward, threat and length terms.
       const weight=P?Math.exp(clamp(dot(P.destination.coef,features)+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution*(mind?mind.risk:1)+support+preference+value,-8,6))
         :Math.exp(clamp(advance*.052*direct+gain*13-length*.026-risk*2.4*caution+support+preference,-5,4));
-      return {id,dest,risk,beyond,cross:P?features[8]===1:cross,length,features,weight:beyond?weight*(P?P.engine.offsideWeight:.028):weight}});
+      return {id,dest,risk,beyond,type,cross:P?features[8]===1:cross,length,features,weight:beyond?weight*(P?P.engine.offsideWeight:.028):weight}});
     const pick=weighted(s,options,x=>x.weight);target=pick.dest;travel=dist(ball,target)/15;holder.stats.passes++;
     const long=s.traitVersion===1&&pick.length>=30;
     if(long)holder.stats.longPasses++;
     if(pick.cross)holder.stats.crosses++;
     const instructionRisk=ip?E.pressPass*J.pressing+E.tempoPass*I.tempo:0;
     const success=P?clamp(1/(1+Math.exp(-(P.success.intercept+dot(P.success.coef,[...pick.features,o.x/105,origin==='loose'?1:0])
-        +P.engine.successShift+P.engine.successSkill*(holder.skill.pass-.8)-P.engine.successRisk*pick.risk)))-instructionRisk,.3,.985)
+        +P.engine.successShift+P.engine.successSkill*(holder.skill.pass-.8)-P.engine.successRisk*pick.risk+(pick.type&&pick.type!=='short'?(TT.passSkill??.15)*skillZ(holder,passSkill[pick.type]):0))))-instructionRisk,.3,.985)
       :clamp(holder.skill.pass+.13-pick.risk*.31-(dist(ball,target)/270)*.28-instructionRisk,.48,.975);
     if(random(s)<success){
       if(pick.beyond){
@@ -1244,6 +1334,7 @@ function action(s){
       }else{
         holder.stats.completed++;s.assist=last;s.owner=pick.id;addEvent(s,'pass',side,last,pick.id);
         if(pick.cross||long)s.events.at(-1).move=pick.cross?'cross':'long';
+        if(pick.type){s.events.at(-1).passType=pick.type;const k=passTypeStat[pick.type];if(k)holder.stats[k]=(holder.stats[k]||0)+1}
       }
     }
     else{
@@ -1431,6 +1522,6 @@ function withPolicy(base,policy){
   const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
   return {...base,strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},selfPlay}};
 }
-g.Engine={configure:m=>{model=m},withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
+g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
 })(globalThis);
 

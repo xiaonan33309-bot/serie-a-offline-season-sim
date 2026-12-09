@@ -133,11 +133,28 @@ struct MatchRoom:View{
         case "goal" where e.shotOrigin=="freeKick":return l.tr("\(a) 直接任意球破门！","\(a) scores direct from the free kick!","\(a)が直接フリーキックを決めた！")
         case "save" where e.shotOrigin=="freeKick":return l.tr("\(a) 直接任意球攻门，\(b) 扑出。","\(b) saves \(a)’s free kick.","\(a)の直接フリーキックを\(b)がセーブ。")
         case "miss" where e.shotOrigin=="freeKick":return l.tr("\(a) 的直接任意球偏出。","\(a)’s free kick goes wide.","\(a)の直接フリーキックは枠外。")
+        case "goal" where e.shotType != nil && e.shotType != "freeKick" && e.shotType != "penalty" && e.shotType != "header":
+            let how=e.shotKind(l)
+            return b.isEmpty ? l.tr("\(a) \(how)破门！","\(a) scores with \(how)!","\(a)が\(how)でゴール！"):l.tr("\(b) 助攻，\(a) \(how)破门！","\(b) sets up \(a), who scores with \(how)!","\(b)のアシストから\(a)が\(how)でゴール！")
+        case "save" where e.shotType != nil && e.shotType != "freeKick" && e.shotType != "penalty" && e.shotType != "header":
+            return l.tr("\(a) \(e.shotKind(l))，\(b) 扑出。","\(b) saves \(a)’s \(e.shotKind(l)).","\(a)の\(e.shotKind(l))を\(b)がセーブ。")
+        case "miss" where e.shotType != nil && e.shotType != "freeKick" && e.shotType != "penalty" && e.shotType != "header":
+            return l.tr("\(a) \(e.shotKind(l))偏出。","\(a)’s \(e.shotKind(l)) goes wide.","\(a)の\(e.shotKind(l))は枠外。")
         case "goal":return b.isEmpty ? l.tr("\(a) 破门！","\(a) scores!","\(a)がゴール！"):l.tr("\(b) 助攻，\(a) 破门！","\(b) sets up \(a) for the goal!","\(b)のアシストから\(a)がゴール！")
         case "ownGoal":return l.tr("\(b) 传中，\(a) 将球碰入自家大门。","\(a) deflects \(b)’s cross into their own net.","\(b)のクロスが\(a)に当たりオウンゴール。")
         case "save":return l.tr("\(a) 射门，\(b) 扑出。","\(b) saves from \(a).","\(a)のシュートを\(b)がセーブ。")
         case "miss":return l.tr("\(a) 的射门偏出。","\(a) shoots wide.","\(a)のシュートは枠外。")
         case "pass":
+            switch e.passType {
+            case "lowCross":return l.tr("\(a) 边路下地传中，\(b) 接应。","\(a) drives a low cross to \(b).","\(a)のグラウンダーのクロスを\(b)が受ける。")
+            case "earlyCross":return l.tr("\(a) 45度提前传中找到 \(b)。","\(a) whips in an early cross for \(b).","\(a)のアーリークロスが\(b)へ。")
+            case "bylineCross":return l.tr("\(a) 下底传中，\(b) 接球。","\(a) gets to the byline and crosses to \(b).","\(a)がえぐってクロス、\(b)が受ける。")
+            case "cutback":return l.tr("\(a) 底线倒三角回敲给 \(b)。","\(a) cuts it back for \(b).","\(a)のマイナスの折り返しを\(b)へ。")
+            case "through":return l.tr("\(a) 直塞身后，\(b) 插上拿球。","\(a) slides a through ball to \(b).","\(a)のスルーパスに\(b)が抜け出す。")
+            case "counterLong":return l.tr("\(a) 后场一脚长传发动反击，找到 \(b)。","\(a) launches the counter with a long ball to \(b).","\(a)の後方からのロングボールでカウンター、\(b)へ。")
+            case "switch":return l.tr("\(a) 大范围转移到另一侧的 \(b)。","\(a) switches play to \(b).","\(a)がサイドチェンジ、\(b)へ。")
+            default:break
+            }
             if e.move=="cross"{return l.tr("\(a) 从边路传中，\(b) 接球。","\(a) crosses from out wide to \(b).","\(a)のクロスを\(b)が受ける。")}
             if e.move=="long"{return l.tr("\(a) 一脚长传找到 \(b)。","\(a) finds \(b) with a long pass.","\(a)のロングパスが\(b)に通る。")}
             return l.tr("\(a) 传给 \(b)。","\(a) passes to \(b).","\(a)から\(b)へパス。")
@@ -605,6 +622,8 @@ struct MatchInstructionsView: View {
         case "mentality": l.tr("心态","Mentality","メンタリティ")
         case "pressing": l.tr("逼抢","Pressing","プレス")
         case "tempo": l.tr("节奏","Tempo","テンポ")
+        case "route": l.tr("进攻路线","Attacking route","攻撃ルート")
+        case "delivery": l.tr("传中方式","Crossing style","クロスの種類")
         default: l.tr("宽度","Width","幅")
         }
     }
@@ -618,6 +637,10 @@ struct MatchInstructionsView: View {
         case ("tempo",1): l.tr("快速推进","Fast","速い")
         case ("width",-1): l.tr("收窄","Narrow","狭く")
         case ("width",1): l.tr("拉宽","Wide","広く")
+        case ("route",-1): l.tr("地面渗透","Build up and play through","崩し")
+        case ("route",1): l.tr("长传反击","Direct counter","ロングカウンター")
+        case ("delivery",-1): l.tr("下地传中","Low crosses","グラウンダー")
+        case ("delivery",1): l.tr("高球传中","High crosses","ハイクロス")
         default: l.tr("均衡","Balanced","標準")
         }
     }
@@ -631,10 +654,29 @@ struct MatchInstructionsView: View {
         case ("tempo",1): l.tr("回合更多、射门更多，但传球失误和体能消耗增加。","More attacks and shots, but more misplaced passes and fatigue.","攻撃回数とシュートが増えるが、パスミスと疲労も増える。")
         case ("width",-1): l.tr("多走中路短传，少传中。","More central passing, fewer crosses.","中央で短くつなぎ、クロスは減る。")
         case ("width",1): l.tr("多用边路和传中，头球机会更多。","More wing play and crosses, with more headed chances.","サイドとクロスを多用し、ヘディングの機会が増える。")
+        case ("route",-1): l.tr("多短传配合和直塞身后，少打长传。","More short combinations and through balls, fewer long balls.","短いパスとスルーパスで崩し、ロングボールは減る。")
+        case ("route",1): l.tr("抢断后由后场长传直接找前锋打反击。","Win it and go long from the back on the counter.","奪ったら後方からロングボールでカウンター。")
+        case ("delivery",-1): l.tr("多打下地低平球和底线倒三角，适合矮个前锋。","More low balls and cut-backs. Suits small forwards.","グラウンダーとマイナスのクロスを多用。小柄なFW向き。")
+        case ("delivery",1): l.tr("多打45度早传和底线高球，头球机会更多，适合高中锋。","More early crosses and high balls from the byline, more headers. Suits a tall striker.","アーリークロスとハイクロスを多用。長身FW向き。")
         default: l.tr("不做额外调整。","No adjustment.","調整なし。")
         }
     }
 }
 private extension String {
     func ifEmpty(_ fallback:String)->String { isEmpty ? fallback : self }
+}
+
+extension MatchEvent {
+    /// The kind of shot, for commentary ("a long-range effort", "a volley", ...).
+    @MainActor func shotKind(_ l:LeagueStore)->String {
+        switch shotType {
+        case "longRange": l.tr("远射","a long-range strike","ミドルシュート")
+        case "volley": l.tr("凌空抽射","a volley","ボレー")
+        case "rebound": l.tr("补射","a follow-up","こぼれ球へのシュート")
+        case "oneOnOne": l.tr("单刀","a one-on-one finish","1対1のシュート")
+        case "power": l.tr("大力抽射","a powerful shot","強烈なシュート")
+        case "placed": l.tr("推射","a placed finish","コースを狙ったシュート")
+        default: l.tr("射门","a shot","シュート")
+        }
+    }
 }

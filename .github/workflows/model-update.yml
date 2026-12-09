@@ -1,0 +1,66 @@
+name: Model and player ratings update
+
+# Weekly: rebuild every player's rating from public sources and publish it in
+# Models/ so installed apps download it on their next open. On request, also
+# retrain the match decision policy by self-play and publish it the same way.
+# Nothing is published unless the engine and data tests pass.
+on:
+  schedule:
+    - cron: '0 18 * * 1'
+  # A change to the rating algorithm on a work branch rebuilds the ratings there.
+  push:
+    branches: ['claude/**']
+    paths: ['Tools/player-ratings.mjs', 'Tools/build-player-ratings.mjs']
+  workflow_dispatch:
+    inputs:
+      retrain:
+        description: Retrain the match decision policy by self-play (about 40 minutes)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: model-update-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Retrain the match decision policy
+        if: ${{ inputs.retrain }}
+        run: |
+          python3 -m pip install --quiet numpy pandas scipy scikit-learn
+          mkdir -p "$RUNNER_TEMP/wyscout" "$RUNNER_TEMP/football-data"
+          git fetch --depth 1 origin training-data
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/wyscout"
+          for y in 1718 1819 1920 2021 2122 2223 2324 2425 2526; do
+            curl -fsSL -o "$RUNNER_TEMP/football-data/season-$y.csv" \
+              "https://raw.githubusercontent.com/datasets/football-datasets/main/datasets/serie-a/season-$y.csv"
+          done
+          python3 Tools/build-selfplay-targets.py "$RUNNER_TEMP/football-data" "$RUNNER_TEMP/wyscout"
+          node Tools/self-train.mjs --generations=60 --matches=190 --write
+          node Tools/publish-policy.mjs
+
+      - name: Rebuild player ratings
+        run: node Tools/build-player-ratings.mjs --write
+
+      - run: npm test
+
+      - name: Publish
+        run: |
+          git add Models Touchline/Resources/player-ratings.json Touchline/Resources/model.json Tools/selfplay-targets.json Tools/self-train-report.json
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Update player ratings$([ '${{ inputs.retrain }}' = 'true' ] && echo ' and match policy')"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

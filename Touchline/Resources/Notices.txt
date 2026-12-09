@@ -19,7 +19,13 @@ Player labels, citizenship (P27), country for sport (P1532), football positions 
 
 Pietro Terracciano's preferred foot is also documented in AC Milan's official player profile. https://www.acmilan.com/it/squadre/prima-squadra-maschile/giocatori/pietro-terracciano
 
-Action data: Pappalardo et al., A public data set of spatio-temporal match events in soccer. Wyscout / Figshare, CC BY 4.0. Italian 2017/18 events transformed into shot coefficients, and 2017/18 events from Serie A, the Premier League, LaLiga, the Bundesliga, Ligue 1, the 2018 World Cup and Euro 2016 transformed into the learned match-process model (action choice, pass destination and success, tempo and header shares), 12 × 8 expected-threat values, per-position action rates, shooting rates by on-field player count, and shooting and heading frequencies by preceding delivery. https://figshare.com/collections/Soccer_match_event_dataset/4415000 • https://creativecommons.org/licenses/by/4.0/
+Action data: Pappalardo et al., A public data set of spatio-temporal match events in soccer. Wyscout / Figshare, CC BY 4.0. Italian 2017/18 events transformed into shot coefficients, and Serie A 2017/18 events transformed into the learned match-process model and possession values (action choice, pass destination and success, tempo and header shares), 12 × 8 expected-threat values, per-position action rates, shooting rates by on-field player count, and shooting and heading frequencies by preceding delivery. https://figshare.com/collections/Soccer_match_event_dataset/4415000 • https://creativecommons.org/licenses/by/4.0/
+
+Self-play training targets: Serie A match statistics 2017/18–2025/26 (shots, shots on target, fouls, cards, scores) from Football-Data.co.uk as republished in the football-datasets package by datahub.io, Open Data Commons Public Domain Dedication and License 1.0. Only aggregate averages enter the training; no match rows are distributed. https://github.com/datasets/football-datasets • https://opendatacommons.org/licenses/pddl/1-0/
+
+Possession value: labels and method after VAEP (Decroos, Bransen, Van Haaren and Davis, "Actions Speak Louder than Goals", KDD 2019; reference implementation socceraction, MIT license), combined with an EPV-style success and turnover split (Fernández, Bornn and Cervone, 2019); trained by Touchline on the Wyscout Serie A events above. Decision parameters tuned with CMA-ES (Hansen, "The CMA Evolution Strategy: A Tutorial", 2016). https://arxiv.org/abs/1802.07127 • https://github.com/ML-KULeuven/socceraction
+
+Player ratings: Touchline's own estimates from Italian Wikipedia club season articles (CC BY-SA 4.0), Wikidata (CC0) and the app's club ratings. They are not official ratings of any league, club or publisher.
 
 Team strengths: local implementation of time-weighted Dixon–Coles score modeling. https://doi.org/10.1111/1467-9876.00065
 

@@ -8,6 +8,7 @@ struct MatchStartSources {
     var bookings: ([String]) async throws -> Payload = HTTP.bookings
     var clubMatchReports: ([String]) async throws -> Payload = HTTP.clubMatchReports
     var manifest: () async throws -> (String, String, URL) = HTTP.manifest
+    var policyManifest: () async throws -> ModelManifest = HTTP.policyManifest
     var download: (URL) async throws -> Data = { try await HTTP.fetch($0).data }
     var clock: () async throws -> Date = HTTP.trustedTime
     var labels: ([String]) async throws -> Payload = HTTP.labels
@@ -16,6 +17,12 @@ struct MatchStartSources {
     var licensedFixture: (FootballSource, Int) async throws -> (Payload, Date?) = { try await $0.fixture($1) }
 }
 
+/// What Models/manifest.json publishes: the match policy and the player ratings.
+struct ModelManifest {
+    struct Entry { let version: Int; let sha256: String; let url: URL }
+    var policy: Entry?
+    var players: Entry?
+}
 struct Response {
     let data: Data
     let date: Date?
@@ -98,6 +105,21 @@ struct HTTP {
               let path=squad["path"] as? String,path.range(of:#"^squad/2026-27\.[0-9a-f]+\.parquet$"#,options:.regularExpression) != nil,
               let date=data["generated_at"] as? String else{throw GameError.message("roster")}
         return (hash,date,publicRoot.appendingPathComponent(path))
+    }
+    /// Trained match decision policies are published with the app's source
+    /// (Tools/publish-policy.mjs). Only parameters are downloaded, never code.
+    static let policyRoot=URL(string:"https://raw.githubusercontent.com/xiaonan33309-bot/serie-a-offline-season-sim/main/")!
+    static func policyManifest() async throws -> ModelManifest {
+        let data=try await fetch(policyRoot.appendingPathComponent("Models/manifest.json")).json()
+        guard data["format"] as? Int==1 else{throw GameError.message("policy")}
+        func entry(_ item:Payload?,_ pattern:String)->ModelManifest.Entry? {
+            guard let item,let version=item["version"] as? Int,version>0,
+                  let hash=item["sha256"] as? String,hash.range(of:#"^[0-9a-f]{64}$"#,options:.regularExpression) != nil,
+                  let path=item["path"] as? String,path.range(of:pattern,options:.regularExpression) != nil else{return nil}
+            return .init(version:version,sha256:hash,url:policyRoot.appendingPathComponent(path))
+        }
+        return ModelManifest(policy:entry(data,#"^Models/policy-[0-9]+\.json$"#),
+                             players:entry(data["players"] as? Payload,#"^Models/player-ratings\.json$"#))
     }
     static func labels(_ ids: [String]) async throws -> Payload {
         var out: Payload=[:]

@@ -39,7 +39,7 @@ struct PublicLeaderboard:Codable {
 
 @MainActor
 final class LeagueStore: ObservableObject {
-    @Published var book: Season? { didSet { tableCache.removeAll();leaderCache.removeAll() } }
+    @Published var book: Season? { didSet { tableCache.removeAll();leaderCache.removeAll();applyPlayerRatings() } }
     @Published var clubID = UserDefaults.standard.string(forKey:"club") ?? ""
     @Published var language = Language.preference(stored:UserDefaults.standard.string(forKey:"language"))
     /// Match speed for new simulations, and the last speed chosen in a match.
@@ -161,7 +161,7 @@ final class LeagueStore: ObservableObject {
     func boot(systemWake: Bool=false) {
         guard book==nil else{return}
         do {
-            let disk=try Database(url:databaseURL);db=disk;vm=try Runtime()
+            let disk=try Database(url:databaseURL);db=disk;vm=try Runtime(policy:(try? disk.get(Self.policyKey,as:String.self)).flatMap{$0});loadPlayerRatings(disk)
             var current:Season
             let decoder=JSONDecoder()
             let bundled=try decoder.decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
@@ -597,6 +597,7 @@ final class LeagueStore: ObservableObject {
               force || now-autoUpdateStarted>Self.quickUpdateInterval else{return}
         autoUpdateStarted=now
         autoUpdating=true;defer{autoUpdating=false}
+        await checkPolicyUpdate()
         let full=force || lastFullUpdate.map{Date().timeIntervalSince($0)>Self.fullUpdateInterval} ?? true
         if full {
             await refresh(channel:.openData)
@@ -615,6 +616,58 @@ final class LeagueStore: ObservableObject {
             try? db?.set("auto-update",lastAutoUpdate)
         }
         recomputeOutlook()
+    }
+    static let policyKey="match-policy-v1"
+    static let ratingsKey="player-ratings-v1"
+    /// Each open checks whether a newer trained match policy or newer player ratings
+    /// have been published. Each is verified (hash, format; for the policy, known
+    /// parameters in safe ranges) before it replaces the bundled or previously
+    /// downloaded one; offline, the last good copy keeps working.
+    func checkPolicyUpdate() async {
+        guard let vm,let db,online==true,let manifest=try? await matchSources.policyManifest() else{return}
+        let verified={(entry:ModelManifest.Entry) async throws -> Data in
+            let data=try await self.matchSources.download(entry.url)
+            guard SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined()==entry.sha256 else{throw GameError.message("policy")}
+            return data
+        }
+        if let entry=manifest.policy,entry.version>vm.policyVersion {
+            do {
+                let text=String(decoding:try await verified(entry),as:UTF8.self)
+                guard try vm.applyPolicy(text)==entry.version else{throw GameError.message("policy")}
+                try db.set(Self.policyKey,text)
+            } catch {}
+        }
+        if let entry=manifest.players,entry.version>(playerRatings?.version ?? 0) {
+            do {
+                let data=try await verified(entry)
+                let file=try JSONDecoder().decode(PlayerRatingsFile.self,from:data)
+                guard file.format==1,file.version==entry.version,file.players.count>=100,
+                      file.players.values.allSatisfy({(1...100).contains($0.overall) && $0.attrs.values.allSatisfy{(1...100).contains($0)}})
+                else{throw GameError.message("ratings")}
+                try db.set(Self.ratingsKey,String(decoding:data,as:UTF8.self))
+                playerRatings=file
+                applyPlayerRatings()
+            } catch {}
+        }
+    }
+    /// Bundled ratings, replaced by a newer downloaded copy.
+    private(set) var playerRatings: PlayerRatingsFile?
+    private func loadPlayerRatings(_ db:Database) {
+        let decoder=JSONDecoder()
+        let bundled=(try? Runtime.resource("player-ratings","json")).flatMap{try? decoder.decode(PlayerRatingsFile.self,from:Data($0.utf8))}
+        let stored=(try? db.get(Self.ratingsKey,as:String.self)).flatMap{$0}.flatMap{try? decoder.decode(PlayerRatingsFile.self,from:Data($0.utf8))}
+        playerRatings=[bundled,stored].compactMap{$0}.max{$0.version<$1.version}
+    }
+    /// Attach each player's rating. Runs whenever the season changes, so squads
+    /// refreshed from public sources keep their ratings.
+    private func applyPlayerRatings() {
+        guard let file=playerRatings,let players=book?.players,
+              players.contains(where:{p in file.players[p.id] != nil && p.ratings?.version != file.version}) else{return}
+        book?.players=players.map{player in
+            var updated=player
+            if var rating=file.players[player.id] {rating.version=file.version;updated.ratings=rating}
+            return updated
+        }
     }
     private static func mergeBiographies(_ roster:[Player],_ evidence:HTTP.Biographies)->[Player] {
         guard !evidence.countries.isEmpty else{return roster}

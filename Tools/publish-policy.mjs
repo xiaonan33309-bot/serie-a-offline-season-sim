@@ -1,0 +1,27 @@
+// Publish the trained match decision policy from model.json so installed apps can
+// download it on open (LeagueStore.checkPolicyUpdate). Writes
+//   Models/policy-<version>.json  the engine parameters, nothing else
+//   Models/manifest.json          version, path and SHA-256 of that file
+// Commit both to main. An app installs a policy only if its version is newer than
+// the one it bundles and every parameter is one its engine knows, inside a safe range.
+//   node Tools/self-train.mjs --write && node Tools/publish-policy.mjs
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import '../Touchline/Resources/engine.js';
+const root=new URL('../',import.meta.url);
+const model=JSON.parse(fs.readFileSync(new URL('Touchline/Resources/model.json',root)));
+const pm=model.processModel,meta=pm.selfPlay;
+if(!meta?.version)throw Error('model.json has no self-play version: run Tools/self-train.mjs --write first');
+const policy={format:1,version:meta.version,requires:Engine.policyLevel,trainedAt:meta.trainedAt,engine:pm.engine,
+  strength:{shotResponse:model.strengthResponse.shotResponse,finishResponse:model.strengthResponse.finishResponse},
+  training:{method:meta.method,sources:meta.sources,lossBefore:meta.lossBefore,lossAfter:meta.lossAfter}};
+// The app runs the same check; refuse to publish what it would refuse to install.
+if(!Engine.withPolicy({...model,processModel:{...pm,selfPlay:{version:meta.version-1}}},policy))throw Error('policy fails the engine checks');
+const body=JSON.stringify(policy,null,1)+'\n',path=`Models/policy-${meta.version}.json`;
+fs.mkdirSync(new URL('Models/',root),{recursive:true});
+fs.writeFileSync(new URL(path,root),body);
+const mURL=new URL('Models/manifest.json',root),previous=fs.existsSync(mURL)?JSON.parse(fs.readFileSync(mURL)):{};
+// Player ratings (Tools/build-player-ratings.mjs) share the manifest and are kept.
+const manifest={...previous,format:1,version:meta.version,requires:policy.requires,path,sha256:crypto.createHash('sha256').update(body).digest('hex')};
+fs.writeFileSync(mURL,JSON.stringify(manifest,null,1)+'\n');
+console.log(JSON.stringify(manifest));

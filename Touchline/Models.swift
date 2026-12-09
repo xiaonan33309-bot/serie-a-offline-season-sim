@@ -330,6 +330,24 @@ struct Player: Codable, Identifiable, Named {
     var recentAppearanceFixtures: Int?
     var recentAppearanceScope: String?
     var publicStats: PublicPlayerStats?
+    var ratings: PlayerRating?
+}
+/// Touchline's own rating of a player (Tools/player-ratings.mjs): an overall score out
+/// of 100 and detailed attributes, rebuilt from public sources and downloaded with the
+/// match model. `measured` lists the attributes the sources measure; the others are estimates.
+struct PlayerRating: Codable, Equatable {
+    var overall: Int
+    var group: String
+    var attrs: [String: Int]
+    var measured: [String]?
+    var confidence: Double?
+    var engine: [String: Double]
+    var version: Int?
+}
+struct PlayerRatingsFile: Codable {
+    let format: Int
+    let version: Int
+    let players: [String: PlayerRating]
 }
 /// Season totals from public Wikipedia season articles, refreshed on the device.
 struct PublicPlayerStats: Codable, Equatable {

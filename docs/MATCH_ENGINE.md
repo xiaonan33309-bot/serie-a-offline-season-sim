@@ -245,17 +245,28 @@ titles through 2024/25).
 Events carry `passType` and `shotType`; players count throughBalls,
 counterBalls, switches, lowCrosses, earlyCrosses, bylineCrosses and cutbacks.
 
-### Shooting in the box
+### Shooting in the box, rebounds and long shots
 
-The learned action model sees where the ball is but not who has it or how much
-space they have, so a striker in the box passed about four times in ten. Inside
-the box the shot odds are multiplied by `exp(boxForward + boxClose·closeness +
-boxFree)` (`model.playTypes.tactics`): `boxForward` 0.5 for forwards, `boxClose`
-1.4 scaled from the edge of the box to the six-yard line (0.4 of it for wide
-positions), and `boxFree` 0.6 when no defender is within 3 m. A central forward in
-the box now shoots about eight times in ten. Shots per team went from 10.0 to 12.1
-(real Serie A 11.3 to 12.5), and `strengthResponse` was refitted (finishScale 0.84,
-finishResponse 0.9) so goals still follow the forecast (2.85 against 2.86).
+The learned action model sees where the ball is but not who has it, how much space
+there is or where teammates stand. Inside the box the shot odds are multiplied by
+`exp(lean)` (`model.playTypes.tactics`):
+
+- `boxForward` 0.45 for forwards;
+- `boxQuality` 1.0 × log(own xG / 0.12), clamped to [-2.5, 1.2]: a central chance is
+  taken, a shot from the byline at a tight angle is not;
+- `boxFree` 0.6 when no defender is within 3 m;
+- minus `boxSquare` 1.6 when a free teammate in the box has a chance at least 1.6
+  times better (the striker in the middle when the ball is out by the byline).
+
+A central forward in the box now shoots about eight times in ten, from the byline
+about one in seven. Outside the box `outsideShot` 1.45 restores the real share of
+long shots. A save that is not held or turned behind is parried loose in the box
+(`parry` 0.8), and a shot blocked by a close defender drops near the shooter
+(`blockSpill` 0.5): the nearer player wins it, and an attacker's first touch is a
+rebound shot. A cut-back runs along the grass, so it cannot be headed
+(`cutbackHeader` 0). Shots per team are 12.5 (Serie A 11.3 in 2017/18, about 12.4
+recently); `strengthResponse` was refitted (finishScale 0.75, finishResponse 0.82)
+so goals still follow the forecast (2.86 against 2.86).
 
 ## Match speed
 

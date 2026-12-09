@@ -592,7 +592,7 @@ private let styleStatKeys=["dribbleAttempts","longPasses","crosses","keyPasses"]
 private let simulationShotKeys=["headedShots","headedGoals","shotsAfterCross","simXG"]
 func reportStatKeys(_ stats:[String:Double],simulated:Bool)->[String] {
     if !simulated {return (statKeys+styleStatKeys).filter{stats[$0] != nil}}
-    let optionalKeys=styleStatKeys+simulationShotKeys+["injuries","injuryWithdrawals"]
+    let optionalKeys=styleStatKeys+simulationShotKeys+["clearances","aerialWon","claims","injuries","injuryWithdrawals"]
     return statKeys+optionalKeys.filter{stats[$0] != nil}
 }
 func reportStatValue(_ value:Double?,key:String,language:Language)->String {
@@ -618,6 +618,10 @@ extension LeagueStore{
         if key=="headedShots"{return tr("头球射门","Headers attempted","ヘディングシュート")}
         if key=="headedGoals"{return tr("头球进球","Headed goals","ヘディング得点")}
         if key=="shotsAfterCross"{return tr("接传中射门","Shots from crosses","クロスからのシュート")}
+        if key=="clearances"{return tr("解围","Clearances","クリア")}
+        if key=="aerialWon"{return tr("争顶成功","Aerial duels won","空中戦勝利")}
+        if key=="claims"{return tr("出击摘高球","Crosses claimed","ハイボール処理")}
+        if key=="concededOnPitch"{return tr("场上失球","Conceded on pitch","出場中の失点")}
         if key=="simXG"{return tr("模拟预期进球（xG）","Simulated expected goals (xG)","シミュレーションの期待得点（xG）")}
         guard let i=statKeys.firstIndex(of:key) else{return key};return tr(a[i][0],a[i][1],a[i][2])
     }
@@ -679,134 +683,121 @@ struct SettingsView:View{
         }.navigationTitle("Sportmonks").toolbar{ToolbarItem(placement:.cancellationAction){Button(l.tr("取消","Cancel","キャンセル")){edit=false}}}}.presentationDetents([.medium])}
     }
 }
+enum PositionGroup {
+    case keeper, defender, midfielder, forward
+    init(_ role:String) {
+        switch role {
+        case "GK": self = .keeper
+        case "DF": self = .defender
+        case "FW": self = .forward
+        default: self = .midfielder
+        }
+    }
+}
+
+/// Totals of this save's simulated appearances for one player.
+struct PlayerSeasonTotals {
+    private(set) var apps=0, starts=0, cleanSheets=0, cleanSheetGames=0
+    private(set) var stats:[String:Double]=[:]
+    init(_ entries:[PlayerMatchHistoryEntry],keeper:Bool) {
+        for entry in entries {
+            guard let a=entry.appearance,let minutes=a.stats["minutes"],minutes>0 else {continue}
+            apps+=1
+            if a.started==true {starts+=1}
+            for (key,value) in a.stats where value.isFinite {stats[key,default:0]+=value}
+            // A clean sheet needs at least an hour on the pitch without conceding.
+            if minutes>=60,let against=keeper ? a.stats["conceded"] : a.stats["concededOnPitch"] {
+                cleanSheetGames+=1
+                if against==0 {cleanSheets+=1}
+            }
+        }
+    }
+    var minutes:Double {stats["minutes"] ?? 0}
+    subscript(_ key:String)->Double? {stats[key]}
+    func per90(_ key:String)->Double? {
+        guard let value=stats[key],minutes>0 else {return nil}
+        return value*90/minutes
+    }
+    func ratio(_ part:String,_ whole:String)->Double? {
+        guard let a=stats[part],let b=stats[whole],b>0 else {return nil}
+        return a/b
+    }
+    func sum(_ keys:String...)->Double? {
+        let values=keys.compactMap{stats[$0]}
+        return values.isEmpty ? nil : values.reduce(0,+)
+    }
+}
+
+struct PlayerStatRow:Identifiable {
+    let label:String
+    let value:String
+    var id:String {label}
+}
+
 struct PlayerView:View{
     @EnvironmentObject var l:LeagueStore
     let p:Player
     @State private var sim=false
     var body:some View{
         let p=l.book?.players.first(where:{$0.id==self.p.id}) ?? self.p
+        let group=PositionGroup(p.role)
         let history=l.playerMatchHistory(p,simulated:sim)
+        let simulated=PlayerSeasonTotals(sim ? history : l.playerMatchHistory(p,simulated:true),keeper:group == .keeper)
         let profile=l.profile(p)
         let fitness=l.fitness(p)
         List{
             Section{
                 HStack(spacing:9) {
                     if let number=p.number { Text("#\(number)").font(.headline.monospacedDigit()).foregroundStyle(Ink.green) }
-                    Text([positionName(p.role,l:l),l.health(p.availability),p.reason].compactMap{$0}.joined(separator:" · "))
+                    let availability=["available","out","suspended","doubtful"].contains(p.availability) ? l.health(p.availability) : nil
+                    Text([positionName(p.role,l:l),availability,p.reason].compactMap{$0}.joined(separator:" · "))
                 }.accessibilityElement(children:.combine)
-                DisclosureGroup(l.tr("姓名、位置与伤停资料","Names, positions and availability","名前・ポジション・出場可否")) {
+                let tiles=headlineTiles(p,group:group,simulated:simulated)
+                if !tiles.isEmpty {
+                    HStack(spacing:0) {
+                        ForEach(tiles) { tile in
+                            VStack(spacing:2) {
+                                Text(tile.value).font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(Ink.forest)
+                                Text(tile.label).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                            }.frame(maxWidth:.infinity)
+                        }
+                    }.padding(.vertical,4).accessibilityElement(children:.combine)
+                }
+                DisclosureGroup(l.tr("姓名与位置","Names and positions","名前・ポジション")) {
                     Text(p.en).font(.headline)
                     let chineseName = p.name(l.language.resolved == .zhHant ? .zhHant : .zh)
                     if chineseName != p.en { Text(chineseName) }
                     if let ja=p.ja{Text(ja)}
-                    if ([Language.zh,.zhHant].contains(l.language.resolved) && chineseName == p.en) || (l.language.resolved == .ja && p.ja==nil) {Text(l.tr("本地译名待补","Local name pending","現地表記は更新待ち")).font(.caption)}
                     if let registered=p.providerPosition {
-                        LabeledContent(l.tr("登记位置 · Sportmonks","Registered position · Sportmonks","登録ポジション · Sportmonks"),
-                                       value:registered.name(l.language))
+                        LabeledContent(l.tr("登记位置","Registered position","登録ポジション"),value:registered.name(l.language))
                     }
                     let positions=(p.positionEvidence ?? []).map{$0.name(l.language)}
                     if !positions.isEmpty {
-                        LabeledContent(l.tr("已知位置 · Wikidata","Listed positions · Wikidata","記録上のポジション · Wikidata"),
-                                       value:positions.joined(separator:" / "))
+                        LabeledContent(l.tr("可踢位置","Positions played","プレー可能ポジション"),value:positions.joined(separator:" / "))
                     }
                     if let checked=p.availabilityUpdatedAt {
-                        LabeledContent(l.tr("伤停核验于","Availability checked","出場可否の確認日時")){
+                        LabeledContent(l.tr("伤停更新","Availability updated","出場可否の更新")){
                             Text(Date(timeIntervalSince1970:checked),format:.dateTime.month().day().hour().minute())
                         }.font(.caption).foregroundStyle(.secondary)
-                    } else if !["available","out","suspended","doubtful"].contains(p.availability) {
-                        Text(l.tr("公开名单没有确认该球员的伤病或停赛情况。","The public squad list does not confirm this player’s injury or suspension status.","公開名簿では、この選手のけが・出場停止の状況は確認できません。"))
-                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
-            Section(l.tr("真实赛季表现","Real season totals","実際のシーズン成績")){
-                let keys=(statKeys+styleStatKeys).filter{p.stats[$0] != nil}
-                let published=publishedTotals(for:p)
-                if keys.isEmpty && published.isEmpty {
-                    Text(l.tr("还没有本赛季的个人比赛统计。同步有覆盖的比赛数据后，可查看出场分钟、位置相关统计和能力估计。",
-                              "No individual match statistics are available for this season yet. Synced match records can add playing time, position-specific totals and ability estimates.",
-                              "今季の個人試合記録はまだありません。対象の試合データを同期すると、出場時間、ポジション別成績、推定能力を確認できます。"))
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                ForEach(keys,id:\.self){key in LabeledContent(l.statLabel(key),value:String(Int(p.stats[key] ?? 0)))}
-                ForEach(published,id:\.stat){total in
-                    LabeledContent {
-                        Text(String(total.count)).monospacedDigit()
-                    } label: {
-                        VStack(alignment:.leading,spacing:2) {
-                            Text(l.statLabel(total.stat))
-                            Text(l.tr("公开榜单截至 \(total.through)","Published table through \(total.through)","公開ランキング・\(total.through) 時点"))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            if let ps=p.publicStats { publicSeason(ps) }
+            realSeason(p,group:group)
+            simulatedSeason(simulated,group:group)
             biography(p,age:fitness?.ageYears)
-            if p.stats["minutes"] != nil || !(profile?.traits ?? []).isEmpty {
-                playingTraits(profile,role:p.role,minutes:p.stats["minutes"])
-            }
-            if fitness?.minutes7d != nil || fitness?.estimatedReadiness != nil || (p.recentAppearanceFixtures ?? 0)>0 {
-                Section{
-                    metric(l.tr("近 7 天已记录分钟","Recorded minutes in 7 days","直近7日間の記録済み出場時間"),fitness?.minutes7d)
-                    metric(l.tr("距上次出场比赛开球（小时）","Hours since last appearance kicked off","前回出場のキックオフからの時間"),fitness?.hoursSinceKickoff,digits:1)
-                    metric(l.tr("当前体能估计 · 0–100","Estimated readiness · 0–100","現在の推定コンディション · 0–100"),fitness?.estimatedReadiness)
-                    if let expected=p.recentAppearanceFixtures,expected>0 {
-                        LabeledContent(l.tr("有个人分钟的比赛","Matches with minutes recorded","個人の出場時間がある試合"),
-                                       value:"\(fitness?.observedGames ?? 0) / \(expected)")
-                    }
-                } header: {
-                    Text(l.tr("体能与恢复","Fitness and recovery","体力と回復"))
-                } footer: {
-                    Text(loadSource(p.recentAppearanceScope))
-                }
-            }
-            if let a=profile?.attributes, [a.passing,a.finishing,a.ballWinning,a.goalkeeping].contains(where:{$0 != nil}) {
-                Section{
-                    metric(l.tr("传球","Passing","パス"),a.passing)
-                    metric(l.tr("射门终结","Finishing","決定力"),a.finishing)
-                    metric(l.tr("夺回球权","Ball winning","ボール奪取"),a.ballWinning)
-                    metric(l.tr("守门","Goalkeeping","ゴールキーピング"),a.goalkeeping)
-                } header: {
-                    Text(l.tr("模拟能力估计 · 0–100","Estimated abilities · 0–100","推定能力 · 0–100"))
-                } footer: {
-                    if profile?.estimatedFrom != nil {
-                        Text(l.tr("根据维基百科公开数据估算：终结看进球与同位置平均水平之比，状态评分看进球和助攻参与。传球、抢断和扑救没有免费数据，使用平均值。","Estimated from Wikipedia public data: finishing from goals against the positional norm, rating from goal involvement. Passing, tackling and saves have no free source and use league averages.","Wikipediaの公開データから推定。決定力は同ポジション平均との得点比、評価は得点・アシスト関与から。パス・ボール奪取・セーブは無料データがなく平均値です。"))
-                    } else {
-                        Text(l.tr("由本机根据真实比赛记录估算。","Estimated on this device from real match records.","実際の試合記録から端末で推定します。"))
-                    }
-                }
-            }
-            if let profile,[profile.dynamic.form,profile.dynamic.workload,profile.style.shooting,profile.style.discipline].contains(where:{$0 != nil}) {
-                Section{
-                    metric(l.tr("近期赛后评分 · 满分 10","Recent match rating · out of 10","直近の試合評価 · 10点満点"),profile.dynamic.form,digits:1)
-                    metric(l.tr("近五场有记录的出场分钟","Recorded minutes · last five","直近5試合の記録済み出場時間"),profile.dynamic.workload)
-                    metric(l.tr("每 90 分钟射门","Shots per 90","90分あたりのシュート"),profile.style.shooting,digits:1)
-                    metric(l.tr("每 90 分钟犯规","Fouls per 90","90分あたりのファウル"),profile.style.discipline,digits:1)
-                } header: {
-                    Text(l.tr("状态与场上倾向","Form and playing tendencies","コンディションとプレー傾向"))
-                } footer: {
-                    Text(l.tr("数据源为 Sportmonks 真实比赛记录。评分按近期出场时间加权，射门和犯规来自赛场统计。","Ratings use recent playing time. Shots and fouls come from Sportmonks real match records.","出典はSportmonksの実際の試合記録。評価は直近の出場時間で重み付けし、シュートとファウルは試合での行動を示します。"))
-                }
-            }
-            if let profile,let personality=profile.personality,
-               personality.challenges != nil || (profile.traits == nil && personality.shotSelection != nil) {
-                Section{
-                    if profile.traits == nil,let shooting=personality.shotSelection {
-                        LabeledContent(l.tr("起脚选择","Shot selection","シュートの選択"),value:tendency(shooting))
-                    }
-                    if let challenges=personality.challenges {
-                        LabeledContent(l.tr("上抢时的犯规倾向","Foul tendency when challenging","守備時のファウル傾向"),value:tendency(challenges))
-                    }
-                } header: {
-                    Text(l.tr("模拟比赛性格","Simulated playing personality","シミュレーションでのプレー傾向"))
-                } footer: {
-                    Text(l.tr("有至少 450 分钟真实出场和个人犯规记录后，模型估算上抢时的犯规倾向。","The model estimates foul tendency from recorded fouls and at least 450 minutes played.","出場時間450分以上で、記録されたファウル数から守備時の傾向を推定します。"))
+            if let profile { abilities(profile,group:group) }
+            if let profile { formAndTendencies(profile,group:group) }
+            playingTraits(profile,role:p.role,minutes:p.stats["minutes"])
+            if fitness?.minutes7d != nil || fitness?.estimatedReadiness != nil {
+                Section(l.tr("体能与恢复","Fitness and recovery","体力と回復")){
+                    metric(l.tr("当前体能 · 0–100","Readiness · 0–100","現在のコンディション · 0–100"),fitness?.estimatedReadiness)
+                    metric(l.tr("近 7 天出场分钟","Minutes in last 7 days","直近7日間の出場時間"),fitness?.minutes7d)
+                    metric(l.tr("距上次出场（小时）","Hours since last match","前回出場からの時間"),fitness?.hoursSinceKickoff,digits:0)
                 }
             }
             Section(l.tr("逐场记录","Match history","出場記録")){
                 Picker("",selection:$sim){Text(l.tr("真实","Real","実際")).tag(false);Text(l.tr("模拟","Simulated","シミュレーション")).tag(true)}.pickerStyle(.segmented)
-                if history.isEmpty{Text(l.tr("暂无已保存记录","No saved match records","保存された記録はありません")).foregroundStyle(.secondary)}
+                if history.isEmpty{Text(l.tr("暂无记录","No matches yet","記録はありません")).foregroundStyle(.secondary)}
                 ForEach(history){entry in
                     NavigationLink{ReportView(sim:sim,id:entry.id)}label:{
                         VStack(alignment:.leading,spacing:4){
@@ -817,9 +808,9 @@ struct PlayerView:View{
                                     Text(l.tr("出场 \(Int(minutes))′","\(Int(minutes)) min played","出場 \(Int(minutes))分")).font(.caption.monospacedDigit())
                                 }
                             }
-                            if !entry.events.isEmpty {
-                                Text(entry.events.map{$0.label(l.language)}.joined(separator:" · "))
-                                    .font(.caption).foregroundStyle(.secondary)
+                            let line=matchLine(entry,group:group)
+                            if !line.isEmpty {
+                                Text(line).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -828,25 +819,339 @@ struct PlayerView:View{
         }.listStyle(.plain).navigationTitle(p.name(l.language)).navigationBarTitleDisplayMode(.inline)
     }
     private var unknown:String {l.tr("未知","Unknown","不明")}
-    private func publishedTotals(for player:Player)->[(stat:String,count:Int,through:String)] {
-        ["goals","assists"].compactMap { stat in
-            guard player.stats[stat] == nil, let board=l.book?.leaderboards?[stat],
-                  let row=board.rows.first(where:{$0.id==player.id || $0.id==player.qid}) else {return nil}
-            return (stat,row.count,board.through)
+
+    // MARK: Formatting
+    private func count(_ value:Double?)->String? {
+        value.map{ $0.formatted(.number.precision(.fractionLength(0)).locale(l.language.locale)) }
+    }
+    private func decimal(_ value:Double?,_ digits:Int=1)->String? {
+        value.map{ $0.formatted(.number.precision(.fractionLength(digits)).locale(l.language.locale)) }
+    }
+    private func percent(_ value:Double?)->String? {
+        value.map{ $0.formatted(.percent.precision(.fractionLength(0)).locale(l.language.locale)) }
+    }
+    private func rows(_ items:[(String,String?)])->[PlayerStatRow] {
+        items.compactMap{ label,value in value.map{PlayerStatRow(label:label,value:$0)} }
+    }
+    @ViewBuilder private func statGroup(_ title:String,_ items:[PlayerStatRow])->some View {
+        if !items.isEmpty {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Ink.green).textCase(nil)
+            ForEach(items){row in LabeledContent(row.label,value:row.value).monospacedDigit()}
+        }
+    }
+
+    // MARK: Headline
+    private func headlineTiles(_ p:Player,group:PositionGroup,simulated:PlayerSeasonTotals)->[PlayerStatRow] {
+        let ps=p.publicStats
+        let apps=ps?.games ?? (simulated.apps>0 ? Double(simulated.apps) : nil)
+        let goals=ps?.goals ?? p.stats["goals"] ?? simulated["goals"]
+        let assists=ps?.assists ?? p.stats["assists"] ?? simulated["assists"]
+        var tiles:[(String,String?)]=[(l.tr("出场","Apps","出場"),count(apps))]
+        switch group {
+        case .keeper:
+            let conceded=ps?.conceded ?? p.stats["conceded"] ?? simulated["conceded"]
+            tiles.append((l.tr("失球","Conceded","失点"),count(conceded)))
+            if simulated.cleanSheetGames>0 {
+                tiles.append((l.tr("零封（模拟）","Clean sheets (sim)","無失点（シム）"),String(simulated.cleanSheets)))
+            } else if let conceded,let games=apps,games>0 {
+                tiles.append((l.tr("场均失球","Conceded / game","1試合平均失点"),decimal(conceded/games,2)))
+            }
+        case .defender:
+            if simulated.apps>0 {
+                tiles.append((l.tr("抢断+拦截（模拟）","Tkl+Int (sim)","タックル+インターセプト"),count(simulated.sum("tackles","interceptions"))))
+                tiles.append((l.tr("解围（模拟）","Clearances (sim)","クリア（シム）"),count(simulated["clearances"])))
+            } else {
+                tiles.append((l.tr("进球","Goals","得点"),count(goals)))
+                tiles.append((l.tr("助攻","Assists","アシスト"),count(assists)))
+            }
+        case .midfielder,.forward:
+            tiles.append((l.tr("进球","Goals","得点"),count(goals)))
+            tiles.append((l.tr("助攻","Assists","アシスト"),count(assists)))
+        }
+        let result=rows(tiles)
+        return result.count>1 ? result : []
+    }
+
+    // MARK: Real season
+    @ViewBuilder private func realSeason(_ p:Player,group:PositionGroup)->some View {
+        let items=realRows(p,group:group)
+        Section(l.tr("本赛季真实数据","This season (real)","今季の実データ")){
+            if items.isEmpty {
+                Text(l.tr("暂无本赛季出场数据","No appearances this season yet","今季の出場データはまだありません")).foregroundStyle(.secondary)
+            }
+            ForEach(items){row in LabeledContent(row.label,value:row.value).monospacedDigit()}
+        }
+    }
+    private func realRows(_ p:Player,group:PositionGroup)->[PlayerStatRow] {
+        let ps=p.publicStats,s=p.stats
+        let games=ps?.games,minutes=s["minutes"] ?? ps.map{$0.minutes}
+        let board={(stat:String)->Double? in
+            guard let row=self.l.book?.leaderboards?[stat]?.rows.first(where:{$0.id==p.id || $0.id==p.qid}) else {return nil}
+            return Double(row.count)
+        }
+        let goals=s["goals"] ?? ps?.goals ?? board("goals"),assists=s["assists"] ?? ps?.assists ?? board("assists")
+        let per90={(value:Double?)->Double? in
+            guard let value,let minutes,minutes>=90 else {return nil}
+            return value*90/minutes
+        }
+        var items:[(String,String?)]=[
+            (l.tr("出场","Appearances","出場"),count(games)),
+            (l.tr("首发","Starts","先発"),count(ps?.starts)),
+            (l.tr("出场分钟","Minutes","出場時間"),count(minutes)),
+        ]
+        switch group {
+        case .keeper:
+            let conceded=s["conceded"] ?? ps?.conceded
+            items+=[
+                (l.tr("失球","Goals conceded","失点"),count(conceded)),
+                (l.tr("每 90 分钟失球","Conceded per 90","90分あたり失点"),decimal(per90(conceded),2)),
+                (l.tr("扑救","Saves","セーブ"),count(s["saves"])),
+                (l.tr("扑救成功率","Save percentage","セーブ率"),percent(s["saves"].flatMap{sv in conceded.flatMap{c in sv+c>0 ? sv/(sv+c) : nil}})),
+                (l.tr("传球成功率","Pass accuracy","パス成功率"),percent(ratioOf(s["completed"],s["passes"]))),
+                (l.tr("长传","Long passes","ロングパス"),count(s["longPasses"])),
+            ]
+        case .defender:
+            items+=[
+                (l.tr("抢断","Tackles","タックル"),count(s["tackles"])),
+                (l.tr("拦截","Interceptions","インターセプト"),count(s["interceptions"])),
+                (l.tr("传球成功率","Pass accuracy","パス成功率"),percent(ratioOf(s["completed"],s["passes"]))),
+                (l.tr("长传","Long passes","ロングパス"),count(s["longPasses"])),
+                (l.tr("传中","Crosses","クロス"),count(s["crosses"])),
+                (l.tr("进球","Goals","得点"),count(goals)),
+                (l.tr("助攻","Assists","アシスト"),count(assists)),
+                (l.tr("犯规","Fouls","ファウル"),count(s["fouls"])),
+            ]
+        case .midfielder:
+            items+=[
+                (l.tr("进球","Goals","得点"),count(goals)),
+                (l.tr("助攻","Assists","アシスト"),count(assists)),
+                (l.tr("每 90 分钟进球+助攻","Goals + assists per 90","90分あたり得点+アシスト"),decimal(per90(goals.map{$0+(assists ?? 0)}),2)),
+                (l.tr("关键传球","Key passes","キーパス"),count(s["keyPasses"])),
+                (l.tr("传球成功率","Pass accuracy","パス成功率"),percent(ratioOf(s["completed"],s["passes"]))),
+                (l.tr("抢断","Tackles","タックル"),count(s["tackles"])),
+                (l.tr("拦截","Interceptions","インターセプト"),count(s["interceptions"])),
+                (l.tr("射门","Shots","シュート"),count(s["shots"])),
+            ]
+        case .forward:
+            items+=[
+                (l.tr("进球","Goals","得点"),count(goals)),
+                (l.tr("助攻","Assists","アシスト"),count(assists)),
+                (l.tr("每 90 分钟进球","Goals per 90","90分あたり得点"),decimal(per90(goals),2)),
+                (l.tr("每球耗时（分钟）","Minutes per goal","1得点あたりの出場時間"),goals.flatMap{g in minutes.flatMap{m in g>0 ? count(m/g) : nil}}),
+                (l.tr("射门","Shots","シュート"),count(s["shots"])),
+                (l.tr("射正","Shots on target","枠内シュート"),count(s["onTarget"])),
+                (l.tr("关键传球","Key passes","キーパス"),count(s["keyPasses"])),
+                (l.tr("过人尝试","Take-ons","ドリブル突破"),count(s["dribbleAttempts"])),
+                (l.tr("越位","Offsides","オフサイド"),count(s["offsides"])),
+            ]
+        }
+        items+=[
+            (l.tr("黄牌","Yellow cards","警告"),count(s["yellow"] ?? ps?.yellow)),
+            (l.tr("红牌","Red cards","退場"),count(s["red"] ?? ps?.red)),
+        ]
+        return rows(items)
+    }
+    private func ratioOf(_ part:Double?,_ whole:Double?)->Double? {
+        guard let part,let whole,whole>0 else {return nil}
+        return part/whole
+    }
+
+    // MARK: Simulated season
+    @ViewBuilder private func simulatedSeason(_ t:PlayerSeasonTotals,group:PositionGroup)->some View {
+        if t.apps>0 {
+            Section {
+                statGroup(l.tr("出场","Playing time","出場"),rows([
+                    (l.tr("出场 / 首发","Apps / starts","出場 / 先発"),"\(t.apps) / \(t.starts)"),
+                    (l.tr("出场分钟","Minutes","出場時間"),count(t.minutes)),
+                ]))
+                ForEach(Array(simGroups(t,group:group).enumerated()),id:\.offset){_,item in
+                    statGroup(item.0,item.1)
+                }
+                statGroup(l.tr("纪律","Discipline","規律"),rows([
+                    (l.tr("犯规","Fouls","ファウル"),count(t["fouls"])),
+                    (l.tr("黄牌","Yellow cards","警告"),count(t["yellow"])),
+                    (l.tr("红牌","Red cards","退場"),count(t["red"])),
+                ]))
+            } header: {
+                Text(l.tr("本存档模拟数据","This save (simulated)","このセーブのシミュレーション成績"))
+            }
+        }
+    }
+    private func simGroups(_ t:PlayerSeasonTotals,group:PositionGroup)->[(String,[PlayerStatRow])] {
+        let cleanSheets:String?=t.cleanSheetGames>0 ? "\(t.cleanSheets)" : nil
+        let passing=rows([
+            (l.tr("传球（成功/尝试）","Passes (completed / attempted)","パス（成功 / 試行）"),t["passes"].map{"\(count(t["completed"]) ?? "0") / \(count($0) ?? "0")"}),
+            (l.tr("传球成功率","Pass accuracy","パス成功率"),percent(t.ratio("completed","passes"))),
+            (l.tr("长传","Long passes","ロングパス"),count(t["longPasses"])),
+        ])
+        let defending=rows([
+            (l.tr("抢断","Tackles","タックル"),count(t["tackles"])),
+            (l.tr("拦截","Interceptions","インターセプト"),count(t["interceptions"])),
+            (l.tr("解围","Clearances","クリア"),count(t["clearances"])),
+            (l.tr("争顶成功","Aerial duels won","空中戦勝利"),count(t["aerialWon"])),
+            (l.tr("每 90 分钟抢断+拦截","Tackles + interceptions per 90","90分あたりタックル+インターセプト"),decimal(t.minutes>=90 ? t.sum("tackles","interceptions").map{$0*90/t.minutes} : nil)),
+        ])
+        let attacking=rows([
+            (l.tr("进球","Goals","得点"),count(t["goals"])),
+            (l.tr("助攻","Assists","アシスト"),count(t["assists"])),
+            (l.tr("射门 / 射正","Shots / on target","シュート / 枠内"),t["shots"].map{"\(count($0) ?? "0") / \(count(t["onTarget"]) ?? "0")"}),
+            (l.tr("关键传球","Key passes","キーパス"),count(t["keyPasses"])),
+        ])
+        switch group {
+        case .keeper:
+            let saves=t["saves"],conceded=t["conceded"]
+            let rate=saves.flatMap{s in conceded.flatMap{c in s+c>0 ? s/(s+c) : nil}}
+            return [
+                (l.tr("门前","Goalkeeping","ゴールキーピング"),rows([
+                    (l.tr("零封","Clean sheets","無失点試合"),cleanSheets),
+                    (l.tr("失球","Goals conceded","失点"),count(conceded)),
+                    (l.tr("每 90 分钟失球","Conceded per 90","90分あたり失点"),decimal(t.per90("conceded"),2)),
+                    (l.tr("扑救","Saves","セーブ"),count(saves)),
+                    (l.tr("扑救成功率","Save percentage","セーブ率"),percent(rate)),
+                    (l.tr("出击摘高球","Crosses claimed","ハイボール処理"),count(t["claims"])),
+                    (l.tr("禁区内解围","Clearances","クリア"),count(t["clearances"])),
+                ])),
+                (l.tr("出球","Distribution","配球"),passing),
+            ]
+        case .defender:
+            return [
+                (l.tr("防守","Defending","守備"),rows([(l.tr("场上零封","Clean sheets on pitch","出場中の無失点"),cleanSheets),
+                    (l.tr("场上失球","Conceded on pitch","出場中の失点"),count(t["concededOnPitch"]))])+defending),
+                (l.tr("出球","Build-up","ビルドアップ"),passing+rows([(l.tr("传中","Crosses","クロス"),count(t["crosses"]))])),
+                (l.tr("进攻","Attacking","攻撃"),attacking),
+            ]
+        case .midfielder:
+            return [
+                (l.tr("组织","Passing","パス"),passing+rows([(l.tr("关键传球","Key passes","キーパス"),count(t["keyPasses"])),
+                    (l.tr("传中","Crosses","クロス"),count(t["crosses"]))])),
+                (l.tr("进攻","Attacking","攻撃"),rows([
+                    (l.tr("进球","Goals","得点"),count(t["goals"])),
+                    (l.tr("助攻","Assists","アシスト"),count(t["assists"])),
+                    (l.tr("射门 / 射正","Shots / on target","シュート / 枠内"),t["shots"].map{"\(count($0) ?? "0") / \(count(t["onTarget"]) ?? "0")"}),
+                    (l.tr("过人尝试","Take-ons","ドリブル突破"),count(t["dribbleAttempts"])),
+                ])),
+                (l.tr("防守","Defending","守備"),defending),
+            ]
+        case .forward:
+            return [
+                (l.tr("射门","Shooting","シュート"),rows([
+                    (l.tr("进球","Goals","得点"),count(t["goals"])),
+                    (l.tr("每 90 分钟进球","Goals per 90","90分あたり得点"),decimal(t.per90("goals"),2)),
+                    (l.tr("射门 / 射正","Shots / on target","シュート / 枠内"),t["shots"].map{"\(count($0) ?? "0") / \(count(t["onTarget"]) ?? "0")"}),
+                    (l.tr("射正率","Shot accuracy","枠内率"),percent(t.ratio("onTarget","shots"))),
+                    (l.tr("转化率","Conversion","決定率"),percent(t.ratio("goals","shots"))),
+                    (l.tr("预期进球（xG）","Expected goals (xG)","期待得点（xG）"),decimal(t["simXG"],2)),
+                    (l.tr("头球射门 / 进球","Headers / headed goals","ヘディング / 得点"),t["headedShots"].map{"\(count($0) ?? "0") / \(count(t["headedGoals"]) ?? "0")"}),
+                ])),
+                (l.tr("创造","Creating","チャンスメイク"),rows([
+                    (l.tr("助攻","Assists","アシスト"),count(t["assists"])),
+                    (l.tr("关键传球","Key passes","キーパス"),count(t["keyPasses"])),
+                    (l.tr("过人尝试","Take-ons","ドリブル突破"),count(t["dribbleAttempts"])),
+                    (l.tr("传球成功率","Pass accuracy","パス成功率"),percent(t.ratio("completed","passes"))),
+                    (l.tr("越位","Offsides","オフサイド"),count(t["offsides"])),
+                ])),
+            ]
+        }
+    }
+
+    // MARK: Per-match summary
+    private func matchLine(_ entry:PlayerMatchHistoryEntry,group:PositionGroup)->String {
+        var parts:[String]=entry.events.map{$0.label(l.language)}
+        guard let s=entry.appearance?.stats else {return parts.joined(separator:" · ")}
+        func add(_ label:String,_ key:String,showZero:Bool=false) {
+            if let v=s[key],v>0||showZero {parts.append("\(label) \(Int(v))")}
+        }
+        if entry.events.isEmpty {
+            add(l.tr("进球","Goals","得点"),"goals")
+            add(l.tr("助攻","Assists","アシスト"),"assists")
+        }
+        switch group {
+        case .keeper:
+            add(l.tr("扑救","Saves","セーブ"),"saves",showZero:true)
+            add(l.tr("失球","Conceded","失点"),"conceded",showZero:true)
+        case .defender:
+            add(l.tr("抢断","Tkl","タックル"),"tackles")
+            add(l.tr("拦截","Int","インターセプト"),"interceptions")
+            add(l.tr("解围","Clr","クリア"),"clearances")
+            add(l.tr("争顶","Aerials","空中戦"),"aerialWon")
+        case .midfielder:
+            if let passes=s["passes"],passes>0 {parts.append(l.tr("传球","Passes","パス")+" \(Int(s["completed"] ?? 0))/\(Int(passes))")}
+            add(l.tr("关键传球","Key passes","キーパス"),"keyPasses")
+            add(l.tr("抢断","Tkl","タックル"),"tackles")
+        case .forward:
+            if let shots=s["shots"],shots>0 {parts.append(l.tr("射门","Shots","シュート")+" \(Int(shots))（\(l.tr("射正","on target","枠内")) \(Int(s["onTarget"] ?? 0))）")}
+            add(l.tr("关键传球","Key passes","キーパス"),"keyPasses")
+        }
+        if let y=s["yellow"],y>0,entry.events.isEmpty {parts.append(l.tr("黄牌","Yellow","警告"))}
+        if let r=s["red"],r>0,entry.events.isEmpty {parts.append(l.tr("红牌","Red","退場"))}
+        return parts.joined(separator:" · ")
+    }
+
+    // MARK: Profile sections
+    @ViewBuilder private func abilities(_ profile:PlayerProfile,group:PositionGroup)->some View {
+        let a=profile.attributes
+        let ordered:[(String,Double?)]={
+            let passing=(l.tr("传球","Passing","パス"),a.passing)
+            let finishing=(l.tr("射门终结","Finishing","決定力"),a.finishing)
+            let winning=(l.tr("抢断与拦截","Ball winning","ボール奪取"),a.ballWinning)
+            let keeping=(l.tr("扑救","Shot stopping","セービング"),a.goalkeeping)
+            switch group {
+            case .keeper: return [keeping,(l.tr("出球","Distribution","配球"),a.passing)]
+            case .defender: return [winning,passing]
+            case .midfielder: return [passing,winning,finishing]
+            case .forward: return [finishing,passing]
+            }
+        }()
+        if ordered.contains(where:{$0.1 != nil}) {
+            Section(l.tr("能力评估 · 0–100","Ability ratings · 0–100","能力評価 · 0–100")){
+                ForEach(ordered.indices,id:\.self){i in
+                    if let value=ordered[i].1 {
+                        VStack(alignment:.leading,spacing:4) {
+                            LabeledContent(ordered[i].0,value:String(Int(value.rounded())))
+                            ProgressView(value:min(max(value,0),100),total:100).tint(Ink.green)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    @ViewBuilder private func formAndTendencies(_ profile:PlayerProfile,group:PositionGroup)->some View {
+        let attacking = group == .midfielder || group == .forward
+        let shooting=attacking ? profile.style.shooting : nil
+        let shotSelection=attacking && profile.traits == nil ? profile.personality?.shotSelection : nil
+        let challenges=group == .keeper ? nil : profile.personality?.challenges
+        if [profile.dynamic.form,profile.dynamic.workload,shooting,profile.style.discipline].contains(where:{$0 != nil}) || shotSelection != nil || challenges != nil {
+            Section(l.tr("状态与风格","Form and style","調子とスタイル")){
+                metric(l.tr("近期评分 · 满分 10","Recent rating · out of 10","最近の評価 · 10点満点"),profile.dynamic.form,digits:1)
+                metric(l.tr("近五场出场分钟","Minutes · last five","直近5試合の出場時間"),profile.dynamic.workload)
+                metric(l.tr("每 90 分钟射门","Shots per 90","90分あたりのシュート"),shooting,digits:1)
+                if group != .keeper {
+                    metric(l.tr("每 90 分钟犯规","Fouls per 90","90分あたりのファウル"),profile.style.discipline,digits:1)
+                }
+                if let shotSelection {
+                    LabeledContent(l.tr("起脚选择","Shot selection","シュートの選択"),value:tendency(shotSelection))
+                }
+                if let challenges {
+                    LabeledContent(l.tr("上抢风格","Challenging style","守備時の傾向"),value:tendency(challenges))
+                }
+            }
         }
     }
     private func biography(_ player:Player,age:Int?)->some View {
         let catalog=PlayerBiographies.bundled
         let entry=player.qid.flatMap{catalog?.byPlayer[$0]}
-        let citizenships=player.countries?.citizenships ?? (entry?.citizenships ?? []).compactMap{catalog?.labels[$0]}
+        let listed=player.countries?.citizenships ?? (entry?.citizenships ?? []).compactMap{catalog?.labels[$0]}
+        let citizenships=listed.isEmpty ? (player.providerNationality.map{[$0]} ?? []) : listed
         let sporting=player.countries?.sportCountries ?? (entry?.sportCountries ?? []).compactMap{catalog?.labels[$0]}
-        return Section {
+        let sameCountries=sporting.map{$0.display(l.language)} == citizenships.map{$0.display(l.language)}
+        return Section(l.tr("球员资料","Player details","選手プロフィール")) {
             if let club=l.club(player.club) {
                 LabeledContent(l.tr("俱乐部","Club","所属クラブ"),value:club.name(l.language))
             }
             if let number=player.number {
                 LabeledContent(l.tr("球衣号码","Squad number","背番号"),value:String(number))
             }
+            LabeledContent(l.tr("位置","Position","ポジション"),value:positionName(player.role,l:l))
             if let date=player.birthDate {
                 let years=age.map{l.tr("（\($0) 岁）"," (age \($0))","（\($0)歳）")} ?? ""
                 LabeledContent(l.tr("出生日期","Date of birth","生年月日"),value:date+years)
@@ -860,77 +1165,35 @@ struct PlayerView:View{
             if let foot=entry?.foot {
                 let labels=["left":l.tr("左脚","Left","左足"),"right":l.tr("右脚","Right","右足"),"both":l.tr("双脚","Both","両足")]
                 if let value=labels[foot] {
-                    LabeledContent(l.tr("惯用脚","Preferred foot","利き足")) {
-                        if let source=entry?.footSource,let url=URL(string:source) {
-                            Link(value+" · AC Milan",destination:url)
-                        } else { Text(value) }
-                    }
+                    LabeledContent(l.tr("惯用脚","Preferred foot","利き足"),value:value)
                 }
             }
-            countryRow(l.tr("国籍","Citizenship","国籍"),citizenships)
-            countryRow(l.tr("体育代表国家或地区","Country for sport","スポーツ代表国・地域"),sporting)
-            if let nationality=player.providerNationality {
-                countryRow(l.tr("登记国籍 · Sportmonks","Listed nationality · Sportmonks","登録国籍 · Sportmonks"),[nationality])
-            }
-        } header: {
-            Text(l.tr("球员资料","Player details","選手プロフィール"))
-        } footer: {
-            if let qid=player.qid,entry != nil,let url=URL(string:"https://www.wikidata.org/wiki/"+qid) {
-                Link(l.tr("查看 Wikidata 球员资料","View player on Wikidata","Wikidataで選手情報を確認"),destination:url)
+            countryRow(l.tr("国籍","Nationality","国籍"),citizenships)
+            if !sameCountries {
+                countryRow(l.tr("代表国家队","National team","代表"),sporting)
             }
         }
     }
-    private func playingTraits(_ profile:PlayerProfile?,role:String,minutes:Double?)->some View {
-        let traits=(profile?.traits ?? []).filter{$0.title(l.language) != nil}
+    @ViewBuilder private func playingTraits(_ profile:PlayerProfile?,role:String,minutes:Double?)->some View {
+        let group=PositionGroup(role)
+        // Shooting and dribbling volume say little about keepers and defenders.
+        let hidden:Set<String>=group == .keeper || group == .defender ? ["shotVolume","dribbleFrequency"] : []
+        let traits=(profile?.traits ?? []).filter{$0.title(l.language) != nil && !hidden.contains($0.kind)}
         let position=positionName(role,l:l)
-        return Section{
-            if traits.isEmpty {
-                if let minutes,minutes.isFinite,minutes>=0 {
-                    let sample=minutes.formatted(.number.precision(.fractionLength(0)).locale(l.language.locale))
-                    let message=minutes<450
-                        ? l.tr("已记录 \(sample) 分钟，满 450 分钟后可分析个人特点。",
-                               "\(sample) minutes recorded. Playing traits need at least 450 minutes.",
-                               "記録済みの出場時間は\(sample)分です。特徴の分析には450分以上必要です。")
-                        : l.tr("已记录 \(sample) 分钟，尚缺可比较的个人动作统计或同位置参考。",
-                               "\(sample) minutes recorded. Comparable action counts or positional references are still missing.",
-                               "出場\(sample)分を記録。比較に必要な個人のプレー記録または同じポジションの基準値が不足しています。")
-                    Text(message).font(.subheadline).foregroundStyle(.secondary)
-                } else {
-                    Text(l.tr("等待本赛季出场分钟和个人动作记录。","Awaiting this season’s minutes and action counts.","今季の出場時間とプレー記録の更新を待っています。"))
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-            } else {
+        if !traits.isEmpty {
+            Section(l.tr("踢球特点 · 每 90 分钟","Playing traits · per 90 minutes","プレーの特徴 · 90分あたり")){
                 ForEach(traits){trait in
                     VStack(alignment:.leading,spacing:4){
                         Text(trait.title(l.language) ?? "").font(.subheadline.weight(.semibold))
                         let format=FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...2)).locale(l.language.locale)
                         let own=trait.rate.formatted(format),reference=trait.baseline.formatted(format)
-                        let referenceLabel=trait.referenceLabel(l.language,position:position)
-                        Text(l.tr("本人 \(own) · \(referenceLabel) \(reference) · 样本 \(trait.minutes) 分钟",
-                                  "Player \(own) · \(referenceLabel) \(reference) · \(trait.minutes) min",
-                                  "本人 \(own) · \(referenceLabel) \(reference) · 出場 \(trait.minutes)分"))
+                        Text(l.tr("本人 \(own) · \(position)平均 \(reference)",
+                                  "Player \(own) · \(position) average \(reference)",
+                                  "本人 \(own) · \(position)平均 \(reference)"))
                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }.accessibilityElement(children:.combine)
                 }
             }
-        } header: {
-            Text(l.tr("踢球特点 · 每 90 分钟","Playing traits · per 90 minutes","プレーの特徴 · 90分あたり"))
-        } footer: {
-            if !traits.isEmpty {
-                Text(l.tr("本人和本季位置参考使用 Sportmonks 意甲统计。历史参考使用 Wyscout 的 2017/18 意甲比赛事件。",
-                          "Player and current-season reference rates use Sportmonks Serie A records. Historical references use 2017/18 Serie A events from Wyscout.",
-                          "本人および今季の基準値はSportmonksのセリエA記録、過去の基準値はWyscoutの2017/18セリエAの試合データに基づきます。"))
-            }
-        }
-    }
-    private func loadSource(_ scope:String?)->String {
-        switch scope {
-        case "club":
-            return l.tr("按近 14 天可查询的俱乐部比赛估计。国家队比赛和缺失的出场分钟会使负荷被低估。","Based on available club matches over 14 days. International duties and missing minutes can add unobserved load.","直近14日間に取得できたクラブ戦から推定します。代表戦や出場記録の欠落により負荷を過小評価することがあります。")
-        case "clubCache":
-            return l.tr("使用意甲赛报与上次同步的俱乐部记录。杯赛、国家队和缺失分钟可能使负荷被低估。","Uses Serie A reports and previously synced club records. Cup matches, internationals and missing minutes may add load.","セリエAと前回同期したクラブ戦の記録を使用。カップ戦・代表戦や出場時間の欠落により負荷を過小評価することがあります。")
-        default:
-            return l.tr("当前仅依据可用的意甲赛报估计。杯赛、国家队和缺失分钟可能使负荷被低估。","Uses available Serie A reports. Cup matches, internationals and missing minutes may add load.","取得済みのセリエAの試合記録から推定します。カップ戦・代表戦や記録の欠落により負荷を過小評価することがあります。")
         }
     }
     private func tendency(_ value:String?)->String {
@@ -938,8 +1201,8 @@ struct PlayerView:View{
         case "proactive":return l.tr("积极起脚","Looks for the shot","積極的に狙う")
         case "balanced":return l.tr("均衡","Balanced","バランス型")
         case "selective":return l.tr("谨慎选点","Selective","好機を選ぶ")
-        case "frequent":return l.tr("较易犯规","More prone to fouls","ファウルが多め")
-        case "restrained":return l.tr("较少犯规","Less prone to fouls","ファウルが少なめ")
+        case "frequent":return l.tr("动作较大，易犯规","Aggressive, fouls more","激しく、ファウル多め")
+        case "restrained":return l.tr("动作干净","Clean tackler","クリーンな守備")
         default:return unknown
         }
     }
@@ -954,26 +1217,3 @@ struct PlayerView:View{
         }
     }
 }
-
-extension PlayerView {
-    @ViewBuilder func publicSeason(_ ps:PublicPlayerStats)->some View {
-        Section {
-            let rows:[(String,Double?,Int)]=[
-                (l.tr("出场","Appearances","出場"),ps.games,0),(l.tr("首发","Starts","先発"),ps.starts,0),
-                (l.tr("估计出场分钟","Estimated minutes","推定出場時間"),ps.minutes,0),
-                (l.tr("进球","Goals","得点"),ps.conceded != nil ? nil:ps.goals,0),(l.tr("助攻","Assists","アシスト"),ps.assists,0),
-                (l.tr("失球","Goals conceded","失点"),ps.conceded,0),
-                (l.tr("黄牌","Yellow cards","警告"),ps.yellow,0),(l.tr("红牌","Red cards","退場"),ps.red,0)]
-            ForEach(rows.indices,id:\.self){i in
-                if let value=rows[i].1 {
-                    LabeledContent(rows[i].0,value:value.formatted(.number.precision(.fractionLength(rows[i].2))))
-                }
-            }
-        } header: {
-            Text(l.tr("本赛季公开数据","Season data from public sources","今季の公開データ"))
-        } footer: {
-            Text(l.tr("来源：维基百科各俱乐部赛季条目（CC BY-SA），App 打开时自动更新。分钟数按首发和替补次数估算。","Source: Wikipedia club season articles (CC BY-SA), updated automatically when the app opens. Minutes are estimated from starts and substitute appearances.","出典：Wikipedia各クラブのシーズン記事（CC BY-SA）。起動時に自動更新。出場時間は先発・途中出場回数から推定。"))
-        }
-    }
-}
-

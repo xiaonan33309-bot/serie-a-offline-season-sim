@@ -813,7 +813,10 @@ function make(input){
       const run=Number.isInteger(f?.run)?clamp(f.run,-5,5)/5:0,crowd=s.neutral?0:(i===0?1:-1)*(C.crowdMood??0);
       const base=clamp(form+(C.streakMood??0)*run+crowd,-.6,.6),pedigree=clamp(heritage[team.club]??0,-2,2)*(C.heritageComposure??0);
       team.heritage=heritage[team.club]??0;
-      for(const p of Object.values(team.squad)){p.persona=personaOf(p);p.persona.composure+=pedigree;p.moodBase=base;p.mood=base}
+      for(const p of Object.values(team.squad)){p.persona=personaOf(p);p.persona.composure+=pedigree;
+          // The captain leads: more leadership on the pitch and a steadier head.
+          if(p.ratings?.captain){p.persona.leadership+=C.captainLeadership??.6;p.persona.composure+=C.captainComposure??.2}
+          p.moodBase=base;p.mood=base}
     });
   }
   const b=pos(52.5,34);const points=teams.flatMap((t,i)=>anchors(s,i,b,0));Object.assign(points.find(p=>p.id===s.owner),b);

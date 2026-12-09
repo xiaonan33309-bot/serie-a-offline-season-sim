@@ -63,6 +63,11 @@ const passTypes=Object.fromEntries(Object.entries(pass).sort((a,b)=>b[1].n-a[1].
 // Conversion against location xG, shrunk toward 1 for rare types (40 expected goals of prior).
 const shotTypes=Object.fromEntries(Object.entries(shot).sort((a,b)=>b[1].n-a[1].n).map(([k,o])=>[k,{share:+(o.n/totalShots).toFixed(4),conversion:+(o.goals/o.n).toFixed(3),
   xg:+(o.xg/o.n).toFixed(3),odds:+((o.goals+40*.1)/(o.xg+40*.1)).toFixed(3),n:o.n}]));
-const out={version:1,source:'Wyscout public match events, Serie A 2017/18 (Pappalardo et al. 2019, CC BY 4.0)',method:'Tools/fit-play-types.mjs',passes:passTypes,shots:shotTypes};
+// Attribute norms per rating group, so the engine reads a skill against the
+// player's position (a typical centre-back's tackling is neutral).
+const ratings=JSON.parse(fs.readFileSync(path.join(root,'Touchline/Resources/player-ratings.json'),'utf8')).players,acc={};
+for(const p of Object.values(ratings)){const a=(acc[p.group]??={n:0,s:{}});a.n++;for(const [k,v] of Object.entries(p.attrs))a.s[k]=(a.s[k]||0)+v}
+const norms=Object.fromEntries(Object.entries(acc).map(([g,a])=>[g,Object.fromEntries(Object.entries(a.s).map(([k,v])=>[k,Math.round(v/a.n*10)/10]))]));
+const out={version:1,source:'Wyscout public match events, Serie A 2017/18 (Pappalardo et al. 2019, CC BY 4.0)',method:'Tools/fit-play-types.mjs',passes:passTypes,shots:shotTypes,norms};
 console.log(JSON.stringify(out,null,1));
 if(write){model.playTypes={...(model.playTypes||{}),...out};fs.writeFileSync(modelPath,JSON.stringify(model));console.log('wrote model.playTypes')}

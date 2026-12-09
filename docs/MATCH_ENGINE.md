@@ -228,6 +228,17 @@ events) names every pass and shot with the same geometry the engine uses
   freeKicks, penalties) changes the odds, and longShots the appetite to shoot
   from distance. All effects are centred on a 65 attribute and neutral tactics.
 
+Defending and goalkeeping skills act the same way, each against the league norm
+of the player's position (`playTypes.norms`): interceptions shorten a defender's
+reaction to a pass lane, recovery adds speed, tackling, sliding and strength
+against the carrier's dribbling and strength decide a carry duel, sliding adds
+fouls and tackling removes them, a close marker lowers the chance to shoot and a
+close blocker the shot's odds; the keeper's diving lowers every shot's odds,
+one-on-one skill those of one-on-ones, sweeping the completion of through balls
+and command of the area that of high crosses. Club heritage (model.clubHeritage)
+is half the long-run rating level and half honours (Serie A, European and cup
+titles through 2024/25).
+
 Events carry `passType` and `shotType`; players count throughBalls,
 counterBalls, switches, lowCrosses, earlyCrosses, bylineCrosses and cutbacks.
 

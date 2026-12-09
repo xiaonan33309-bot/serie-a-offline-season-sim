@@ -109,30 +109,46 @@ if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--probe
   }
 }
 
-// --inspect: print the shape of the sources that answered the probe, to write their readers.
+// --inspect: print the shape of the pages that answered the probe, to write their readers.
+const nextData=html=>{const m=html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);return m?JSON.parse(m[1]):null};
+function shape(o,path='',depth=0,out=[]){
+  if(depth>7||!o||typeof o!=='object'||out.length>400)return out;
+  for(const [k,v] of Object.entries(o)){
+    const t=Array.isArray(v)?`array(${v.length})`:typeof v;
+    out.push('  '.repeat(Math.min(depth,6))+path+'.'+k+': '+t+(v===null||typeof v!=='object'?' = '+String(v).slice(0,50):''));
+    if(Array.isArray(v)){if(v[0]&&typeof v[0]==='object')shape(v[0],path+'.'+k+'[0]',depth+1,out)}else shape(v,path+'.'+k,depth+1,out);
+  }
+  return out;
+}
+const textCells=row=>[...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>m[1].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());
 if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--inspect')){
   const client=new PoliteClient({minDelay:4000});
-  const page=await client.get('https://www.fotmob.com/leagues/55/stats/serie');
-  if(page.text){
-    const urls=[...new Set(page.text.match(/https:\/\/data\.fotmob\.com\/stats\/[^"\\]+?\.json/g)||[])];
-    console.log('fotmob stat lists',urls.length);for(const u of urls)console.log('  '+u);
-    const next=page.text.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-    if(next){const d=JSON.parse(next[1]),walk=(o,path,depth)=>{if(depth>5||!o||typeof o!=='object')return;for(const [k,v] of Object.entries(o)){const t=Array.isArray(v)?`array(${v.length})`:typeof v;if(depth<=4)console.log('  '.repeat(depth)+path+'.'+k+': '+t+(typeof v!=='object'?' = '+String(v).slice(0,60):''));if(!Array.isArray(v))walk(v,path+'.'+k,depth+1);else if(v[0])walk(v[0],path+'.'+k+'[0]',depth+1)}};walk(d.props?.pageProps,'pageProps',0)}
-    for(const u of urls.slice(0,2)){
-      const r=await client.get(u,{json:true});
-      if(r.skipped){console.log('  ',u,'SKIP',r.skipped);continue}
-      try{const j=JSON.parse(r.text);console.log('  ',u,r.status,JSON.stringify(j).slice(0,1500))}catch{console.log('  ',u,r.status,'not json',r.text.slice(0,200))}
+  const league=await client.get('https://www.fotmob.com/leagues/55/stats/serie');
+  const d=league.text&&nextData(league.text);
+  const team=d?.props?.pageProps?.table?.[0]?.data?.table?.all?.[0];
+  console.log('fotmob team',team?.id,team?.pageUrl);
+  if(team){
+    const squad=await client.get('https://www.fotmob.com'+team.pageUrl.replace('/overview/','/squad/'));
+    const sd=squad.text&&nextData(squad.text);
+    console.log('fotmob squad',squad.status??squad.skipped);
+    if(sd)console.log(shape(sd.props?.pageProps,'squad').filter(l=>/squad|member|id|name|position|role/i.test(l)).slice(0,80).join('\n'));
+    const link=squad.text?.match(/href="(\/players\/\d+\/[^"]+)"/)?.[1];
+    console.log('fotmob player link',link);
+    if(link){
+      const pl=await client.get('https://www.fotmob.com'+link);const pd=pl.text&&nextData(pl.text);
+      console.log('fotmob player',pl.status??pl.skipped);
+      if(pd)console.log(shape(pd.props?.pageProps,'player').slice(0,300).join('\n'));
     }
-  }else console.log('fotmob',page.skipped);
-  const y=await client.get('https://sports.yahoo.com/soccer/serie-a/stats/');
-  if(y.text){
-    const tables=y.text.split(/<table/i).slice(1);
-    for(const t of tables){
-      const head=[...t.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)].map(m=>m[1].replace(/<[^>]+>/g,'').trim()).slice(0,12);
-      const rows=t.split(/<tr/i).slice(2);const first=rows[0]?[...rows[0].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>m[1].replace(/<[^>]+>/g,'').trim()).slice(0,12):[];
-      const links=(t.match(/href="[^"]*players[^"]*"/g)||[]).slice(0,1);
-      console.log('yahoo table',rows.length,'rows |',head.join(' | '),'|| first:',first.join(' | '),links.join(' '));
+  }
+  for(const url of ['https://sports.yahoo.com/soccer/serie-a/stats/individual/','https://sports.yahoo.com/soccer/players/527043/']){
+    const y=await client.get(url);
+    console.log('yahoo',url,y.status??y.skipped,y.text?.length);
+    if(!y.text)continue;
+    for(const t of y.text.split(/<table/i).slice(1,12)){
+      const rows=t.split(/<tr/i).slice(1);
+      console.log('  table',rows.length,'rows |',textCells(rows[0]||'').slice(0,20).join(' | '),'|| ',textCells(rows[1]||'').slice(0,20).join(' | '));
     }
-    console.log('yahoo links',[...new Set(y.text.match(/\/soccer\/serie-a\/stats\/[^"?#]*/g)||[])].slice(0,30).join(' '));
-  }else console.log('yahoo',y.skipped);
+    console.log('  links',[...new Set(y.text.match(/\/soccer\/serie-a\/stats\/individual\/[^"#]*/g)||[])].slice(0,40).join(' '));
+    const state=y.text.match(/root\.App\.main\s*=\s*(\{[\s\S]*?\});\s*\n/);console.log('  app state',state?state[1].length:0);
+  }
 }

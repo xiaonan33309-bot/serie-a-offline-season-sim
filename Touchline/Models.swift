@@ -339,6 +339,7 @@ struct PlayerRating: Codable, Equatable {
     var overall: Int
     var group: String
     var attrs: [String: Int]
+    var personality: [String: Int]?
     var measured: [String]?
     var confidence: Double?
     var engine: [String: Double]

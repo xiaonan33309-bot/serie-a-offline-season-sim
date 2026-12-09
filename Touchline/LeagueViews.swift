@@ -1097,7 +1097,9 @@ struct PlayerView:View{
             "tackling":l.tr("抢断","Tackling","タックル"),"positioning":l.tr("站位","Positioning","ポジショニング"),"aerial":l.tr("制空","Aerial","空中戦"),
             "pace":l.tr("速度","Pace","スピード"),"stamina":l.tr("体能","Stamina","スタミナ"),"discipline":l.tr("纪律","Discipline","規律"),
             "experience":l.tr("经验","Experience","経験"),"reflexes":l.tr("扑救","Reflexes","反応"),"handling":l.tr("手型与出击","Handling","キャッチング"),
-            "distribution":l.tr("出球","Distribution","配球")]
+            "distribution":l.tr("出球","Distribution","配球"),
+            "aggression":l.tr("侵略性","Aggression","闘争心"),"composure":l.tr("冷静","Composure","冷静さ"),"flair":l.tr("创造力","Flair","閃き"),
+            "ambition":l.tr("射门欲望","Shooting appetite","シュート意欲"),"leadership":l.tr("领导力","Leadership","リーダーシップ"),"determination":l.tr("斗志","Determination","不屈")]
         let groups:[(String,[String])] = r.group=="GK" ? [
             (l.tr("门将","Goalkeeping","GK"),["reflexes","handling","positioning","aerial","distribution"]),
             (l.tr("心理","Mental","メンタル"),["discipline","experience"])] : [
@@ -1119,6 +1121,18 @@ struct PlayerView:View{
                         HStack(spacing:8) {
                             ProgressView(value:Double(value),total:100).tint(value>=80 ? Ink.green : Ink.quiet).frame(width:72)
                             Text((measured.contains(key) ? "" : "≈")+String(value)).monospacedDigit().frame(minWidth:34,alignment:.trailing)
+                        }
+                    }
+                }
+            }
+            if let character=r.personality, !character.isEmpty {
+                Text(l.tr("性格","Character","性格")).font(.caption.weight(.semibold)).foregroundStyle(Ink.green)
+                ForEach(["aggression","composure","flair","ambition","leadership","determination"].filter{character[$0] != nil},id:\.self){key in
+                    let value=character[key] ?? 0
+                    LabeledContent(name[key] ?? key){
+                        HStack(spacing:8) {
+                            ProgressView(value:Double(value),total:100).tint(value>=80 ? Ink.green : Ink.quiet).frame(width:72)
+                            Text("≈"+String(value)).monospacedDigit().frame(minWidth:34,alignment:.trailing)
                         }
                     }
                 }

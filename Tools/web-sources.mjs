@@ -133,13 +133,14 @@ function shape(o,path='',depth=0,out=[]){
 const textCells=row=>[...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>m[1].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());
 if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--inspect')){
   const client=new PoliteClient({minDelay:4000});
-  for(const url of ['https://www.fantacalcio.it/statistiche-serie-a','https://www.fantacalcio.it/quotazioni-fantacalcio','https://www.livescore.com/en/football/italy/serie-a/stats/','https://www.foxsports.com/soccer/serie-a/stats','https://www.ea.com/games/ea-sports-fc/ratings?league=31']){
+  for(const url of ['https://www.ea.com/games/ea-sports-fc/ratings?league=31','https://www.ea.com/games/ea-sports-fc/ratings?league=31&page=2']){
     const r=await client.get(url);console.log('==',url,r.status??r.skipped,r.text?.length);
     if(!r.text)continue;
-    for(const t of r.text.split(/<table/i).slice(1,4)){const rows=t.split(/<tr/i).slice(1);console.log('  table',rows.length,'|',textCells(rows[0]||'').slice(0,24).join(' | '),'||',textCells(rows[1]||'').slice(0,24).join(' | '),'||',textCells(rows[2]||'').slice(0,24).join(' | '))}
-    const nd=nextData(r.text);if(nd)console.log(shape(nd.props?.pageProps,'next').slice(0,120).join('\n'));
-    const scripts=[...r.text.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m=>m[1]).filter(x=>x.length>2000).map(x=>x.slice(0,300).replace(/\s+/g,' '));
-    console.log('  big scripts',scripts.length,scripts.slice(0,4).join(' ## '));
-    console.log('  links',[...new Set(r.text.match(/href="[^"]*(serie-a|squadre|statistiche|giocator|player)[^"]*"/g)||[])].slice(0,25).join(' '));
+    const nd=nextData(r.text)?.props?.pageProps;
+    const txt=JSON.stringify(nd||{});
+    console.log('keys',Object.keys(nd||{}).join(' '));
+    for(const k of ['ratingDetails','items','players','totalItems']){const j=txt.indexOf('"'+k+'"');if(j>=0)console.log(k,txt.slice(j,j+3500))}
+    const rows=(r.text.split(/<table/i)[1]||'').split(/<tr/i).slice(1);console.log('row1',textCells(rows[1]||'').join(' | '),'|| row100',textCells(rows[100]||'').join(' | '));
+    console.log('paging',[...new Set(r.text.match(/href="[^"]*page=\d+[^"]*"/g)||[])].slice(0,10).join(' '));
   }
 }

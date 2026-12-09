@@ -243,7 +243,7 @@ struct PlayerStarCard:View {
 }
 
 /// Shared card background: base metal, engraved pitch lines, club kit band and bevel.
-private struct CardSurface:View {
+private struct StarCardSurface:View {
     let tier:CardTier
     let club:Club?
     let light:CGPoint
@@ -307,7 +307,7 @@ private struct CardFace:View {
     var body:some View {
         let tier=model.tier,ink=tier.ink
         ZStack {
-            CardSurface(tier:tier,club:model.club,light:light)
+            StarCardSurface(tier:tier,club:model.club,light:light)
             // Big squad number behind the figure.
             Text(model.number.map(String.init) ?? "")
                 .font(.system(size:150,weight:.black,design:.rounded)).foregroundStyle(ink.opacity(0.08))
@@ -378,7 +378,7 @@ private struct CardBack:View {
     var body:some View {
         let tier=model.tier,ink=tier.ink
         ZStack {
-            CardSurface(tier:tier,club:nil,light:CGPoint(x:-light.x,y:light.y),dim:true)
+            StarCardSurface(tier:tier,club:nil,light:CGPoint(x:-light.x,y:light.y),dim:true)
             VStack(spacing:8) {
                 HStack {
                     Text(model.name).font(.system(size:17,weight:.black,design:.rounded)).lineLimit(1).minimumScaleFactor(0.6)

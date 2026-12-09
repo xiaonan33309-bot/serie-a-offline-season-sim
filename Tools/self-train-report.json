@@ -1,579 +1,655 @@
 {
- "generations": 60,
+ "generations": 70,
  "matchesPerGeneration": 285,
- "population": 14,
+ "population": 15,
  "validationMatches": 760,
  "lossBefore": {
-  "total": 0.8609,
+  "total": 165.3,
   "parts": {
-   "shots": 0.0006375,
-   "fouls": 0.08498,
-   "yellow": 0.08612,
-   "passes": 0.0007561,
-   "crosses": 0.0002942,
-   "longPasses": 0.006352,
-   "carries": 0.0005198,
-   "headedShots": 0.00446,
-   "offsides": 0.006178,
-   "penalties": 0.04411,
-   "passAccuracy": 0.00244,
-   "onTargetShare": 0.006692,
-   "boxShotShare": 0.09939,
-   "positionShare": 0.0898,
-   "forecastGoals": 0.001907,
-   "forecastSlope": 0.3608,
-   "scorelines": 0.06551
+   "shots": 0.003097,
+   "fouls": 0.02284,
+   "yellow": 0.05065,
+   "passes": 0.01249,
+   "crosses": 0.02644,
+   "longPasses": 0.0146,
+   "carries": 0.0002551,
+   "headedShots": 0.0003657,
+   "offsides": 0.0013,
+   "penalties": 0.09455,
+   "corners": 144.3,
+   "freeKickShots": 19.91,
+   "passAccuracy": 0.01182,
+   "onTargetShare": 0.0283,
+   "boxShotShare": 0.009919,
+   "positionShare": 0.714,
+   "forecastGoals": 0.0003945,
+   "forecastSlope": 0.03897,
+   "scorelines": 0.04543
   }
  },
  "lossAfter": {
-  "total": 0.3285,
+  "total": 0.5534,
   "parts": {
-   "shots": 0.002273,
-   "fouls": 0.02126,
-   "yellow": 0.01878,
-   "passes": 0.01262,
-   "crosses": 0.0137,
-   "longPasses": 0.008274,
-   "carries": 0.0003332,
-   "headedShots": 0.000004262,
-   "offsides": 0.004269,
-   "penalties": 0.03544,
-   "passAccuracy": 0.01117,
-   "onTargetShare": 0.02684,
-   "boxShotShare": 0.005579,
-   "positionShare": 0.105,
-   "forecastGoals": 0.0201,
-   "forecastSlope": 0.007248,
-   "scorelines": 0.03556
+   "shots": 0.01735,
+   "fouls": 0.006783,
+   "yellow": 0.009066,
+   "passes": 0.06165,
+   "crosses": 0.004855,
+   "longPasses": 0.01931,
+   "carries": 0.08485,
+   "headedShots": 0.02849,
+   "offsides": 0.0002095,
+   "penalties": 0.00901,
+   "corners": 0.0005414,
+   "freeKickShots": 0.0002932,
+   "passAccuracy": 0.009324,
+   "onTargetShare": 0.00388,
+   "boxShotShare": 0.0009778,
+   "positionShare": 0.1885,
+   "forecastGoals": 0.002792,
+   "forecastSlope": 0.08327,
+   "scorelines": 0.0222
   }
  },
  "simulatedBefore": {
   "matches": 760,
-  "passes": 440,
-  "completed": 367.9,
-  "crosses": 16.63,
-  "longPasses": 69.25,
-  "shots": 12.1,
-  "onTarget": 4.769,
-  "goals": 1.428,
-  "fouls": 10.5,
-  "offsides": 1.906,
-  "headedShots": 1.978,
-  "yellow": 1.626,
-  "tackles": 3.17,
-  "carries": 36.39,
-  "red": 0.06974,
-  "penalties": 0.1263,
-  "passAccuracy": 0.8362,
-  "boxShotShare": 0.6133,
-  "onTargetShare": 0.3942,
-  "goalsPerMatch": 2.903,
+  "passes": 459.8,
+  "completed": 386.4,
+  "crosses": 18.98,
+  "longPasses": 81.68,
+  "shots": 11.54,
+  "onTarget": 4.243,
+  "goals": 1.38,
+  "fouls": 14.36,
+  "offsides": 2.241,
+  "headedShots": 1.849,
+  "yellow": 2.557,
+  "tackles": 3.081,
+  "carries": 36.64,
+  "corners": 0,
+  "freeKickShots": 0,
+  "red": 0.1605,
+  "penalties": 0.125,
+  "passAccuracy": 0.8404,
+  "boxShotShare": 0.5828,
+  "onTargetShare": 0.3677,
+  "goalsPerMatch": 2.838,
   "forecastGoalsPerMatch": 2.858,
   "totalGoals": [
-   0.06053,
-   0.175,
-   0.1947,
-   0.2263,
-   0.175,
-   0.09211,
-   0.07632
+   0.05,
+   0.1829,
+   0.2461,
+   0.2145,
+   0.1461,
+   0.07763,
+   0.08289
   ],
   "margin": [
-   0.2263,
-   0.3921,
-   0.2224,
-   0.1592
+   0.2474,
+   0.3855,
+   0.2039,
+   0.1632
   ],
   "positionShare": {
    "shots": {
     "GK": 0,
-    "DF": 0.01415,
-    "MF": 0.3344,
-    "FW": 0.6515
+    "DF": 0.01886,
+    "MF": 0.2906,
+    "FW": 0.6906
    },
    "goals": {
     "GK": 0,
-    "DF": 0.06274,
-    "MF": 0.1393,
-    "FW": 0.798
+    "DF": 0.06454,
+    "MF": 0.1014,
+    "FW": 0.834
    },
    "passes": {
-    "GK": 0.04467,
-    "DF": 0.4617,
-    "MF": 0.4187,
-    "FW": 0.07493
+    "GK": 0.04742,
+    "DF": 0.4859,
+    "MF": 0.3908,
+    "FW": 0.07583
    },
    "regains": {
-    "GK": 0.008012,
-    "DF": 0.464,
-    "MF": 0.3891,
-    "FW": 0.1389
+    "GK": 0.00594,
+    "DF": 0.4752,
+    "MF": 0.3679,
+    "FW": 0.1509
    }
   },
   "slopeSums": {
    "n": 760,
    "x": 156.2,
-   "y": 142,
+   "y": 149,
    "xx": 723.9,
-   "xy": 655.3
+   "xy": 744
   },
-  "goalDifferenceSlope": 0.905
+  "goalDifferenceSlope": 1.031
  },
  "simulatedAfter": {
   "matches": 760,
-  "passes": 459.9,
-  "completed": 386.4,
-  "crosses": 19.02,
-  "longPasses": 82.13,
-  "shots": 11.6,
-  "onTarget": 4.269,
-  "goals": 1.319,
-  "fouls": 14.3,
-  "offsides": 2.336,
-  "headedShots": 1.805,
-  "yellow": 2.501,
-  "tackles": 3.164,
-  "carries": 36.56,
-  "red": 0.148,
-  "penalties": 0.1303,
-  "passAccuracy": 0.8402,
-  "boxShotShare": 0.5581,
-  "onTargetShare": 0.3681,
-  "goalsPerMatch": 2.718,
+  "passes": 410.3,
+  "completed": 338.9,
+  "crosses": 16.11,
+  "longPasses": 82.73,
+  "shots": 11.05,
+  "onTarget": 4.332,
+  "goals": 1.379,
+  "fouls": 13.68,
+  "offsides": 2.087,
+  "headedShots": 1.418,
+  "yellow": 2.333,
+  "tackles": 4.412,
+  "carries": 49.82,
+  "corners": 4.813,
+  "freeKickShots": 0.5368,
+  "red": 0.1401,
+  "penalties": 0.1546,
+  "passAccuracy": 0.8259,
+  "boxShotShare": 0.5643,
+  "onTargetShare": 0.3921,
+  "goalsPerMatch": 2.805,
   "forecastGoalsPerMatch": 2.858,
   "totalGoals": [
-   0.06053,
-   0.1803,
-   0.2632,
-   0.2039,
-   0.1461,
-   0.08684,
-   0.05921
+   0.07105,
+   0.1658,
+   0.2382,
+   0.2158,
+   0.1447,
+   0.09342,
+   0.07105
   ],
   "margin": [
-   0.2421,
-   0.3697,
-   0.2289,
-   0.1592
+   0.2539,
+   0.3724,
+   0.2026,
+   0.1711
   ],
   "positionShare": {
    "shots": {
     "GK": 0,
-    "DF": 0.01982,
-    "MF": 0.3035,
-    "FW": 0.6767
+    "DF": 0.1167,
+    "MF": 0.3474,
+    "FW": 0.5359
    },
    "goals": {
     "GK": 0,
-    "DF": 0.06793,
-    "MF": 0.1177,
-    "FW": 0.8143
+    "DF": 0.1993,
+    "MF": 0.1741,
+    "FW": 0.6266
    },
    "passes": {
-    "GK": 0.04776,
-    "DF": 0.4855,
-    "MF": 0.3906,
-    "FW": 0.07606
+    "GK": 0.04691,
+    "DF": 0.4667,
+    "MF": 0.411,
+    "FW": 0.07537
    },
    "regains": {
-    "GK": 0.005959,
-    "DF": 0.4753,
-    "MF": 0.3665,
+    "GK": 0.009984,
+    "DF": 0.4468,
+    "MF": 0.3908,
     "FW": 0.1523
    }
   },
   "slopeSums": {
    "n": 760,
    "x": 156.2,
-   "y": 120,
+   "y": 186,
    "xx": 723.9,
-   "xy": 707.1
+   "xy": 761.6
   },
-  "goalDifferenceSlope": 0.9865
+  "goalDifferenceSlope": 1.046
  },
  "trained": {
   "valueSkill": 4,
-  "tempoOffset": 2.3595,
-  "shotScale": 0.58927,
-  "boxShotScale": 0.85,
-  "carryScale": 1.2282,
-  "riskWeight": 1.7542,
-  "successRisk": 1.3963,
-  "lengthBias": 0.43686,
-  "crossBias": 1.4699,
-  "offsideWeight": 0.22846,
-  "successShift": 0.39449,
-  "boxBias": -0.68339,
-  "valueWeight": -0.12552,
-  "foulRate": 0.031029,
-  "foulBoxRate": 0.025693,
-  "cardRate": 0.18045,
-  "savedMissRate": 0.28161,
-  "shotDF": 1.1476,
-  "shotMF": 0.78154,
-  "shotResponse": 2.8041,
-  "finishResponse": 0.71626
+  "tempoOffset": 2.7724,
+  "shotScale": 0.51793,
+  "boxShotScale": 0.95105,
+  "carryScale": 1.7395,
+  "riskWeight": 2.3164,
+  "successRisk": 1.7093,
+  "lengthBias": 0.70759,
+  "crossBias": 0.70398,
+  "offsideWeight": 0.23574,
+  "successShift": 0.28446,
+  "boxBias": -1.3845,
+  "valueWeight": -0.119,
+  "foulRate": 0.031768,
+  "foulBoxRate": 0.0325,
+  "cardRate": 0.16956,
+  "savedMissRate": 0.30932,
+  "shotDF": 1.0738,
+  "shotMF": 0.68247,
+  "cornerClear": 0.38662,
+  "cornerSave": 0.41502,
+  "cornerMiss": 0.20409,
+  "cornerWin": 0.39615,
+  "cornerDF": 4.391,
+  "freeKickShot": 0.9,
+  "freeKickCross": 0.56844,
+  "shotResponse": 2.6033,
+  "finishResponse": 0.77427,
+  "finishScale": 0.88573
  },
  "log": [
   {
    "generation": 0,
-   "sigma": 0.0473,
-   "bestCandidate": 1.8331,
-   "mean": 2.7574
+   "sigma": 0.0575,
+   "bestCandidate": 3.024,
+   "mean": 8.577
   },
   {
    "generation": 1,
-   "sigma": 0.0476,
-   "bestCandidate": 0.898,
-   "mean": 1.814
+   "sigma": 0.0567,
+   "bestCandidate": 3.7918,
+   "mean": 6.7325
   },
   {
    "generation": 2,
-   "sigma": 0.0466,
-   "bestCandidate": 1.2513,
-   "mean": 0.8802
+   "sigma": 0.0551,
+   "bestCandidate": 2.3083,
+   "mean": 3.2993
   },
   {
    "generation": 3,
-   "sigma": 0.0469,
-   "bestCandidate": 2.0339,
-   "mean": 1.729
+   "sigma": 0.0556,
+   "bestCandidate": 2.7856,
+   "mean": 2.1097
   },
   {
    "generation": 4,
-   "sigma": 0.0479,
-   "bestCandidate": 2.3888,
-   "mean": 1.597
+   "sigma": 0.0555,
+   "bestCandidate": 2.6564,
+   "mean": 2.6237
   },
   {
    "generation": 5,
-   "sigma": 0.0474,
-   "bestCandidate": 1.2547,
-   "mean": 1.8578
+   "sigma": 0.0543,
+   "bestCandidate": 2.7596,
+   "mean": 3.6313
   },
   {
    "generation": 6,
-   "sigma": 0.0474,
-   "bestCandidate": 1.9811,
-   "mean": 7.6769
+   "sigma": 0.0533,
+   "bestCandidate": 2.2658,
+   "mean": 2.2846
   },
   {
    "generation": 7,
-   "sigma": 0.0466,
-   "bestCandidate": 1.3532,
-   "mean": 1.6722
+   "sigma": 0.0525,
+   "bestCandidate": 1.8448,
+   "mean": 2.2299
   },
   {
    "generation": 8,
-   "sigma": 0.0456,
-   "bestCandidate": 1.5867,
-   "mean": 1.8516
+   "sigma": 0.0508,
+   "bestCandidate": 1.6123,
+   "mean": 2.4155
   },
   {
    "generation": 9,
-   "sigma": 0.0453,
-   "bestCandidate": 0.7666,
-   "mean": 0.7464
+   "sigma": 0.0486,
+   "bestCandidate": 2.6727,
+   "mean": 1.9341
   },
   {
    "generation": 10,
-   "sigma": 0.043,
-   "bestCandidate": 0.8313,
-   "mean": 2.7182
+   "sigma": 0.0472,
+   "bestCandidate": 2.2289,
+   "mean": 1.9809
   },
   {
    "generation": 11,
-   "sigma": 0.0414,
-   "bestCandidate": 1.0245,
-   "mean": 1.4259
+   "sigma": 0.0466,
+   "bestCandidate": 2.0446,
+   "mean": 2.7497
   },
   {
    "generation": 12,
-   "sigma": 0.0405,
-   "bestCandidate": 0.8912,
-   "mean": 0.7367
+   "sigma": 0.0458,
+   "bestCandidate": 1.8797,
+   "mean": 2.1036
   },
   {
    "generation": 13,
-   "sigma": 0.0399,
-   "bestCandidate": 0.5483,
-   "mean": 1.0392
+   "sigma": 0.0456,
+   "bestCandidate": 2.012,
+   "mean": 2.1814
   },
   {
    "generation": 14,
-   "sigma": 0.0398,
-   "bestCandidate": 0.6318,
-   "mean": 0.8578
+   "sigma": 0.0447,
+   "bestCandidate": 1.9796,
+   "mean": 2.2944
   },
   {
    "generation": 15,
-   "sigma": 0.0414,
-   "bestCandidate": 0.7724,
-   "mean": 0.8434
+   "sigma": 0.0434,
+   "bestCandidate": 1.7466,
+   "mean": 1.9129
   },
   {
    "generation": 16,
-   "sigma": 0.0423,
-   "bestCandidate": 1.8638,
-   "mean": 1.3168
+   "sigma": 0.0424,
+   "bestCandidate": 1.4371,
+   "mean": 1.5526
   },
   {
    "generation": 17,
-   "sigma": 0.0424,
-   "bestCandidate": 0.7144,
-   "mean": 1.3555
+   "sigma": 0.0418,
+   "bestCandidate": 1.38,
+   "mean": 2.6279
   },
   {
    "generation": 18,
-   "sigma": 0.0432,
-   "bestCandidate": 0.4922,
-   "mean": 0.6728
+   "sigma": 0.0421,
+   "bestCandidate": 1.3106,
+   "mean": 2.5956
   },
   {
    "generation": 19,
-   "sigma": 0.0444,
-   "bestCandidate": 0.8987,
-   "mean": 2.1267
+   "sigma": 0.0418,
+   "bestCandidate": 1.1472,
+   "mean": 2.0712
   },
   {
    "generation": 20,
-   "sigma": 0.0451,
-   "bestCandidate": 1.1373,
-   "mean": 0.6014
+   "sigma": 0.0408,
+   "bestCandidate": 1.0822,
+   "mean": 1.5047
   },
   {
    "generation": 21,
-   "sigma": 0.0453,
-   "bestCandidate": 0.9464,
-   "mean": 2.9424
+   "sigma": 0.039,
+   "bestCandidate": 0.8085,
+   "mean": 1.3171
   },
   {
    "generation": 22,
-   "sigma": 0.0459,
-   "bestCandidate": 1.0635,
-   "mean": 1.0781
+   "sigma": 0.0381,
+   "bestCandidate": 1.3398,
+   "mean": 0.8328
   },
   {
    "generation": 23,
-   "sigma": 0.0471,
-   "bestCandidate": 0.7364,
-   "mean": 1.454
+   "sigma": 0.0373,
+   "bestCandidate": 1.0137,
+   "mean": 1.5279
   },
   {
    "generation": 24,
-   "sigma": 0.0455,
-   "bestCandidate": 1.2863,
-   "mean": 1.8414
+   "sigma": 0.0364,
+   "bestCandidate": 0.8246,
+   "mean": 3.39
   },
   {
    "generation": 25,
-   "sigma": 0.0457,
-   "bestCandidate": 1.2015,
-   "mean": 0.5901
+   "sigma": 0.0351,
+   "bestCandidate": 1.3823,
+   "mean": 1.9334
   },
   {
    "generation": 26,
-   "sigma": 0.0463,
-   "bestCandidate": 0.9731,
-   "mean": 2.8734
+   "sigma": 0.0346,
+   "bestCandidate": 1.1245,
+   "mean": 1.9698
   },
   {
    "generation": 27,
-   "sigma": 0.0455,
-   "bestCandidate": 0.8674,
-   "mean": 0.842
+   "sigma": 0.0347,
+   "bestCandidate": 1.3248,
+   "mean": 0.8099
   },
   {
    "generation": 28,
-   "sigma": 0.0441,
-   "bestCandidate": 0.8276,
-   "mean": 2.5694
+   "sigma": 0.0342,
+   "bestCandidate": 0.9802,
+   "mean": 2.3983
   },
   {
    "generation": 29,
-   "sigma": 0.0414,
-   "bestCandidate": 0.8809,
-   "mean": 0.6692
+   "sigma": 0.0338,
+   "bestCandidate": 0.8544,
+   "mean": 0.898
   },
   {
    "generation": 30,
-   "sigma": 0.0385,
-   "bestCandidate": 1.2916,
-   "mean": 2.6216
+   "sigma": 0.0348,
+   "bestCandidate": 1.0935,
+   "mean": 1.1627
   },
   {
    "generation": 31,
-   "sigma": 0.0361,
-   "bestCandidate": 1.1036,
-   "mean": 1.3039
+   "sigma": 0.035,
+   "bestCandidate": 1.1854,
+   "mean": 1.6849
   },
   {
    "generation": 32,
-   "sigma": 0.034,
-   "bestCandidate": 0.4598,
-   "mean": 2.2352
+   "sigma": 0.0345,
+   "bestCandidate": 1.0989,
+   "mean": 2.1097
   },
   {
    "generation": 33,
-   "sigma": 0.0342,
-   "bestCandidate": 0.6659,
-   "mean": 0.4684
+   "sigma": 0.0336,
+   "bestCandidate": 1.2663,
+   "mean": 0.9404
   },
   {
    "generation": 34,
-   "sigma": 0.0333,
-   "bestCandidate": 0.7153,
-   "mean": 0.9143
+   "sigma": 0.0329,
+   "bestCandidate": 1.0161,
+   "mean": 0.9278
   },
   {
    "generation": 35,
-   "sigma": 0.0331,
-   "bestCandidate": 0.7009,
-   "mean": 2.9501
+   "sigma": 0.0324,
+   "bestCandidate": 0.9689,
+   "mean": 0.7196
   },
   {
    "generation": 36,
-   "sigma": 0.0324,
-   "bestCandidate": 0.5527,
-   "mean": 2.046
+   "sigma": 0.0317,
+   "bestCandidate": 0.9099,
+   "mean": 3.0562
   },
   {
    "generation": 37,
-   "sigma": 0.0314,
-   "bestCandidate": 0.8787,
-   "mean": 0.4861
+   "sigma": 0.0317,
+   "bestCandidate": 1.2316,
+   "mean": 1.7153
   },
   {
    "generation": 38,
-   "sigma": 0.0303,
-   "bestCandidate": 0.4648,
-   "mean": 1.2778
+   "sigma": 0.0318,
+   "bestCandidate": 0.8451,
+   "mean": 1.3194
   },
   {
    "generation": 39,
-   "sigma": 0.0304,
-   "bestCandidate": 0.6559,
-   "mean": 0.3895
+   "sigma": 0.0321,
+   "bestCandidate": 0.8218,
+   "mean": 0.7738
   },
   {
    "generation": 40,
-   "sigma": 0.0316,
-   "bestCandidate": 0.544,
-   "mean": 0.5416
+   "sigma": 0.0318,
+   "bestCandidate": 0.5786,
+   "mean": 3.4181
   },
   {
    "generation": 41,
-   "sigma": 0.0325,
-   "bestCandidate": 0.7981,
-   "mean": 0.4728
+   "sigma": 0.0317,
+   "bestCandidate": 0.9704,
+   "mean": 0.815
   },
   {
    "generation": 42,
-   "sigma": 0.0339,
-   "bestCandidate": 0.4926,
-   "mean": 0.5279
+   "sigma": 0.031,
+   "bestCandidate": 0.8836,
+   "mean": 1.1663
   },
   {
    "generation": 43,
-   "sigma": 0.034,
-   "bestCandidate": 0.4785,
-   "mean": 0.8608
+   "sigma": 0.0304,
+   "bestCandidate": 1.1839,
+   "mean": 0.8001
   },
   {
    "generation": 44,
-   "sigma": 0.0327,
-   "bestCandidate": 0.6403,
-   "mean": 0.6424
+   "sigma": 0.03,
+   "bestCandidate": 0.9207,
+   "mean": 1.0222
   },
   {
    "generation": 45,
-   "sigma": 0.0315,
-   "bestCandidate": 0.5411,
-   "mean": 0.8539
+   "sigma": 0.0297,
+   "bestCandidate": 0.9115,
+   "mean": 1.5986
   },
   {
    "generation": 46,
-   "sigma": 0.0308,
-   "bestCandidate": 0.6378,
-   "mean": 0.3388
+   "sigma": 0.0295,
+   "bestCandidate": 0.7858,
+   "mean": 0.8023
   },
   {
    "generation": 47,
-   "sigma": 0.0305,
-   "bestCandidate": 0.73,
-   "mean": 0.6976
+   "sigma": 0.0291,
+   "bestCandidate": 0.733,
+   "mean": 0.9087
   },
   {
    "generation": 48,
-   "sigma": 0.0304,
-   "bestCandidate": 0.6755,
-   "mean": 0.5531
+   "sigma": 0.0289,
+   "bestCandidate": 0.8817,
+   "mean": 0.6453
   },
   {
    "generation": 49,
-   "sigma": 0.0302,
-   "bestCandidate": 0.5496,
-   "mean": 1.1263
+   "sigma": 0.0285,
+   "bestCandidate": 0.7617,
+   "mean": 0.6863
   },
   {
    "generation": 50,
-   "sigma": 0.0296,
-   "bestCandidate": 0.5551,
-   "mean": 0.8761
+   "sigma": 0.028,
+   "bestCandidate": 0.7724,
+   "mean": 1.0453
   },
   {
    "generation": 51,
-   "sigma": 0.0288,
-   "bestCandidate": 0.4731,
-   "mean": 0.5853
+   "sigma": 0.0276,
+   "bestCandidate": 0.686,
+   "mean": 0.6631
   },
   {
    "generation": 52,
-   "sigma": 0.0279,
-   "bestCandidate": 0.4119,
-   "mean": 0.4425
+   "sigma": 0.027,
+   "bestCandidate": 0.9326,
+   "mean": 3.2991
   },
   {
    "generation": 53,
-   "sigma": 0.0274,
-   "bestCandidate": 0.3147,
-   "mean": 0.394
+   "sigma": 0.026,
+   "bestCandidate": 0.5301,
+   "mean": 1.6078
   },
   {
    "generation": 54,
-   "sigma": 0.0273,
-   "bestCandidate": 0.3152,
-   "mean": 0.4341
+   "sigma": 0.0257,
+   "bestCandidate": 0.8086,
+   "mean": 0.8612
   },
   {
    "generation": 55,
-   "sigma": 0.0272,
-   "bestCandidate": 0.5437,
-   "mean": 0.7805
+   "sigma": 0.0247,
+   "bestCandidate": 0.7947,
+   "mean": 1.603
   },
   {
    "generation": 56,
-   "sigma": 0.0274,
-   "bestCandidate": 0.3563,
-   "mean": 1.0552
+   "sigma": 0.0236,
+   "bestCandidate": 0.7995,
+   "mean": 0.8669
   },
   {
    "generation": 57,
-   "sigma": 0.0265,
-   "bestCandidate": 0.605,
-   "mean": 1.0281
+   "sigma": 0.0228,
+   "bestCandidate": 0.9417,
+   "mean": 0.8461
   },
   {
    "generation": 58,
-   "sigma": 0.0257,
-   "bestCandidate": 0.5213,
-   "mean": 0.3821
+   "sigma": 0.0223,
+   "bestCandidate": 0.5862,
+   "mean": 1.1606
   },
   {
    "generation": 59,
-   "sigma": 0.025,
-   "bestCandidate": 0.5707,
-   "mean": 0.4415
+   "sigma": 0.0222,
+   "bestCandidate": 0.5563,
+   "mean": 2.3408
+  },
+  {
+   "generation": 60,
+   "sigma": 0.022,
+   "bestCandidate": 0.7743,
+   "mean": 0.9816
+  },
+  {
+   "generation": 61,
+   "sigma": 0.0221,
+   "bestCandidate": 0.6712,
+   "mean": 0.4636
+  },
+  {
+   "generation": 62,
+   "sigma": 0.0219,
+   "bestCandidate": 0.9325,
+   "mean": 0.801
+  },
+  {
+   "generation": 63,
+   "sigma": 0.0216,
+   "bestCandidate": 0.6774,
+   "mean": 1.2821
+  },
+  {
+   "generation": 64,
+   "sigma": 0.0214,
+   "bestCandidate": 0.7088,
+   "mean": 0.6087
+  },
+  {
+   "generation": 65,
+   "sigma": 0.0217,
+   "bestCandidate": 0.5794,
+   "mean": 0.801
+  },
+  {
+   "generation": 66,
+   "sigma": 0.0215,
+   "bestCandidate": 0.5229,
+   "mean": 1.5686
+  },
+  {
+   "generation": 67,
+   "sigma": 0.0213,
+   "bestCandidate": 0.8279,
+   "mean": 0.6642
+  },
+  {
+   "generation": 68,
+   "sigma": 0.021,
+   "bestCandidate": 0.5538,
+   "mean": 0.6937
+  },
+  {
+   "generation": 69,
+   "sigma": 0.0205,
+   "bestCandidate": 0.8515,
+   "mean": 0.7592
   }
  ]
 }

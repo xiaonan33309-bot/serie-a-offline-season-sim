@@ -25,7 +25,7 @@ Self-play training targets: Serie A match statistics 2017/18–2025/26 (shots, s
 
 Possession value: labels and method after VAEP (Decroos, Bransen, Van Haaren and Davis, "Actions Speak Louder than Goals", KDD 2019; reference implementation socceraction, MIT license), combined with an EPV-style success and turnover split (Fernández, Bornn and Cervone, 2019); trained by Touchline on the Wyscout Serie A events above. Decision parameters tuned with CMA-ES (Hansen, "The CMA Evolution Strategy: A Tutorial", 2016). https://arxiv.org/abs/1802.07127 • https://github.com/ML-KULeuven/socceraction
 
-Player ratings: Touchline's own estimates from Italian Wikipedia club season articles (CC BY-SA 4.0), Wikidata (CC0) and the app's club ratings. They are not official ratings of any league, club or publisher.
+Player ratings and character: Touchline's own estimates from Italian Wikipedia club season articles (CC BY-SA 4.0), Wikidata (CC0), the app's club ratings, and statistics read from public football websites (FotMob, Yahoo Sports) that are averaged and reduced to Touchline's own position-relative scores; no figure from those websites is stored or shown. They are not official ratings of any league, club or publisher.
 
 Team strengths: local implementation of time-weighted Dixon–Coles score modeling. https://doi.org/10.1111/1467-9876.00065
 

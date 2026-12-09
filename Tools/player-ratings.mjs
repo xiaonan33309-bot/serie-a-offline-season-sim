@@ -168,7 +168,7 @@ export function buildRatings(input){
     const shotTaste=r.g==='GK'?0:ev*clamp(Math.log((r.goalRate+.03)/(r.assistRate+.03))-Math.log((norms[r.g].g+.03)/(norms[r.g].a+.03)),-1.5,1.5);
     const personality={
       aggression:ch.aggression+.8*zcard(r)*ev-.15*years+wev*(.4*(avgZ(wz,['fouls'])??0)+.2*(avgZ(wz,['duels'])??0)),
-      composure:ch.composure+.35*Q+.3*zc(r)+.35*years,
+      composure:ch.composure+.35*Q+.3*zc(r)+.35*years-.25*wev*(avgZ(wz,['dispossessed','errors'])??0),
       flair:ch.flair+.25*Q-.2*years+.25*((attrs.dribbling??65)-65)/11+.3*wev*(avgZ(wz,['dribbles','chances'])??0),
       ambition:ch.ambition+.8*shotTaste+.15*Q+.4*wev*(avgZ(wz,['shots'])??0),
       leadership:ch.leadership+.4*zc(r)+.3*za(r)+.45*years+.3*zTrust(r)*ev,

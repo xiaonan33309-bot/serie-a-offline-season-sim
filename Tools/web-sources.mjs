@@ -76,16 +76,16 @@ export class PoliteClient{
 // Candidate pages for each site: one league-wide statistics page where the site
 // has one, otherwise a single player page (Lautaro Martínez) as a sample.
 export const probes={
-  inter:['https://www.inter.it/it/squadra/uomini'],milan:['https://www.acmilan.com/it/squadre/prima-squadra/rosa'],juventus:['https://www.juventus.com/it/squadre/prima-squadra'],
-  napoli:['https://sscnapoli.it/squadra/prima-squadra/'],roma:['https://www.asroma.com/it/squadre/prima-squadra'],atalanta:['https://www.atalanta.it/squadra/prima-squadra/'],
-  bologna:['https://www.bolognafc.it/prima-squadra/'],cagliari:['https://www.cagliaricalcio.com/prima-squadra/'],como:['https://comofootball.com/it/squadra/prima-squadra/'],
-  fiorentina:['https://www.acffiorentina.com/it/squadre/prima-squadra'],frosinone:['https://www.frosinonecalcio.com/prima-squadra/'],genoa:['https://www.genoacfc.it/it/squadra/prima-squadra/'],
-  lazio:['https://www.sslazio.it/it/squadre/prima-squadra'],lecce:['https://www.uslecce.it/squadra/prima-squadra'],monza:['https://www.acmonza.com/squadre/prima-squadra/'],
-  parma:['https://www.parmacalcio1913.com/squadre/prima-squadra/'],sassuolo:['https://www.sassuolocalcio.it/it/squadre/prima-squadra/'],torino:['https://www.torinofc.it/squadra/prima-squadra'],
-  udinese:['https://www.udinese.it/squadra/prima-squadra/'],venezia:['https://www.veneziafc.it/it/squadre/prima-squadra'],
-  fminside:['https://fminside.net/players','https://fminside.net/clubs/3-fm-26/1072-inter'],sortitoutsi:['https://sortitoutsi.net/football-manager-2026/competition/107/serie-a','https://sortitoutsi.net/'],
-  fmscout:['https://www.fmscout.com/'],fmdataba:['https://www.fmdataba.com/'],fmbase:['https://fmbase.co.uk/'],footballmanager:['https://www.footballmanager.com/'],
-  transfermarkt_co:['https://www.transfermarkt.co.uk/serie-a/startseite/wettbewerb/IT1'],
+  // Fan, fantasy and club-community sites (2026-12-09 round): ratings, pagelle, player data.
+  fantamaster:['https://www.fantamaster.it/statistiche-fantacalcio/'],fantacalciopedia:['https://www.fantacalciopedia.com/lista-calciatori-serie-a/'],
+  sosfanta:['https://www.sosfanta.com/'],fantacalcio_voti:['https://www.fantacalcio.it/voti-fantacalcio-serie-a'],
+  calciomercato:['https://www.calciomercato.com/pagelle'],tmw:['https://www.tuttomercatoweb.com/serie-a/'],
+  footballitalia:['https://football-italia.net/'],forzaitalian:['https://forzaitalianfootball.com/'],
+  sempremilan:['https://sempremilan.com/'],pianetamilan:['https://www.pianetamilan.it/'],fcinter1908:['https://www.fcinter1908.it/'],fcinternews:['https://www.fcinternews.it/'],
+  juvefc:['https://www.juvefc.com/'],juventusnews24:['https://www.juventusnews24.com/'],spazionapoli:['https://www.spazionapoli.it/'],tuttonapoli:['https://www.tuttonapoli.net/'],
+  forzaroma:['https://www.forzaroma.info/'],laziopress:['https://www.laziopress.it/'],violanews:['https://www.violanews.com/'],tuttoatalanta:['https://www.tuttoatalanta.com/'],
+  gazzetta_pagelle:['https://www.gazzetta.it/calcio/serie-a/pagelle/'],cds_pagelle:['https://www.corrieredellosport.it/calcio/serie-a/pagelle'],
+  reddit:['https://www.reddit.com/r/SerieA/'],
 };
 
 if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--probe')){

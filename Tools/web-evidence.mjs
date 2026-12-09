@@ -38,11 +38,12 @@ const concepts={
   fouls:{fotmob:/^fouls(_committed)?$/,yahoo:'FC'},fouled:{fotmob:/was_fouled|fouls_won/,yahoo:'FS'},
   saves:{fotmob:/^saves$/},saveRate:{fotmob:/save_percentage|saves_percent/,rate:true},goalsPrevented:{fotmob:/goals_prevented/},conceded:{fotmob:/goals_conceded/},
   claims:{fotmob:/high_claim/},sweeper:{fotmob:/sweeper/},
-  matchRating:{fotmob:'rating',fantacalcio:'mark'},marketValue:{fotmob:'value',fantacalcio:'price'},
+  matchRating:{fotmob:'rating',fantacalcio:'mark',fantavoti:'fanMark'},marketValue:{fotmob:'value',fantacalcio:'price'},
   // EA SPORTS FC's published ratings: one more opinion, put on our scale like the rest.
   publishedRating:{ea:'overall'},eaPace:{ea:'pace'},eaFinishing:{ea:'finishing'},eaHeading:{ea:'headingAccuracy'},eaDribbling:{ea:'dribbling'},eaControl:{ea:'ballControl'},
   eaShortPass:{ea:'shortPassing'},eaLongPass:{ea:'longPassing'},eaVision:{ea:'vision'},eaCrossing:{ea:'crossing'},eaTackle:{ea:'tackle'},eaAwareness:{ea:'defensiveAwareness'},
   eaInterceptions:{ea:'interceptions'},eaJumping:{ea:'jumping'},eaStrength:{ea:'strength'},eaStamina:{ea:'stamina'},eaAggression:{ea:'aggression'},eaComposure:{ea:'composure'},
+  eaLongShots:{ea:'longShots'},eaShotPower:{ea:'shotPower'},eaVolleys:{ea:'volleys'},eaCurve:{ea:'curve'},eaFreeKick:{ea:'freeKickAccuracy'},eaPenalties:{ea:'penalties'},
   eaReflexes:{ea:'gkReflexes'},eaDiving:{ea:'gkDiving'},eaHandling:{ea:'gkHandling'},eaKicking:{ea:'gkKicking'},eaGkPositioning:{ea:'gkPositioning'},
 };
 
@@ -128,6 +129,30 @@ async function fantacalcio(client,log){
   });
   // Calciatore Sq QI QA FVM ...
   await table('https://www.fantacalcio.it/quotazioni-fantacalcio',(e,c)=>{const v=num(c[4]);if(v>0)e.price=Math.log(v)});
+  return [...out.values()];
+}
+
+// Fantacalcio's match marks per round: each player's mark from three independent
+// graders (V columns), averaged over every round played this season.
+async function fantavoti(client,log){
+  const out=new Map(),season=(()=>{const d=new Date(),y=d.getUTCFullYear()-(d.getUTCMonth()<6?1:0);return `${y}-${String((y+1)%100).padStart(2,'0')}`})();
+  for(let round=1;round<=38;round++){
+    const r=await client.get(`https://www.fantacalcio.it/voti-fantacalcio-serie-a/${season}/${round}`);
+    if(r.skipped){log('fantavoti',r.skipped);break}
+    let n=0;
+    for(const row of r.text.split(/<tr/i).slice(1)){
+      const link=row.match(/href="[^"]*\/squadre\/([^/"]+)\/[^"]+"[^>]*>\s*<span>([^<]+)<\/span>/);if(!link)continue;
+      const club=clubOf(link[1].replace(/-/g,' '));if(!club)continue;
+      const marks=[...row.matchAll(/class="player-grade[^"]*"\s+data-value="([\d.,]+)"/g)].map(m=>parseFloat(m[1].replace(',','.'))).filter(v=>v>=2&&v<=10).slice(0,3);
+      if(!marks.length)continue;
+      const name=entities(link[2].trim()).replace(/^(.+?)\s+((?:[A-Z][a-z]?\.\s*)+)$/,'$2 $1');
+      const key=club+'|'+name,e=out.get(key)||{source:'fantavoti',club,name,sum:0,n:0,games:0,rates:{}};
+      e.sum+=marks.reduce((x,y)=>x+y,0)/marks.length;e.games++;out.set(key,e);n++;
+    }
+    log('fantavoti round',round,n,'marks');
+    if(!n)break;
+  }
+  for(const e of out.values()){if(e.games>=3)e.rates.fanMark=e.sum/e.games;delete e.sum;delete e.n}
   return [...out.values()];
 }
 
@@ -238,7 +263,7 @@ if(import.meta.url===`file://${process.argv[1]}`){
   const client=new PoliteClient({minDelay:3500,log});
   const season=res('season.json'),births=res('player-birthdates.json');
   const limit=Number(process.argv.find(a=>a.startsWith('--limit='))?.slice(8))||Infinity;
-  const rows=[...(await yahoo(client,log)),...(await fantacalcio(client,log)),...(await ea(client,log)),...(await fotmob(client,log)).slice(0,limit)];
+  const rows=[...(await yahoo(client,log)),...(await fantacalcio(client,log)),...(await fantavoti(client,log)),...(await ea(client,log)),...(await fotmob(client,log)).slice(0,limit)];
   const keys=new Set(rows.filter(r=>r.source==='fotmob').flatMap(r=>Object.keys(r.rates)));
   log('fotmob rows',rows.filter(r=>r.source==='fotmob').length,'stat keys:',[...keys].sort().join(' '));
   const unmatched=rows.filter(r=>!matchRow(r,new Map(Object.entries(Object.groupBy(season.players,p=>p.club))),births));

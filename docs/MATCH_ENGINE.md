@@ -198,6 +198,39 @@ Each player also has a character, six traits on a 1–100 scale with league mean
 
 With a trained policy at level 2 (`engine.cornerWin` present) a parried save, a shot that is blocked or deflected wide, and a clearance in the defenders' own box can give a corner. The best crosser takes it; centre-backs and strikers attack it, weighted by aerial ability, and the defending side's best aerial players or keeper contest it. A free kick within range can be struck directly, and a wide or deep free kick can be crossed into the box. Corner and free-kick rates are trained by self-play against the Serie A targets (about 4.9 corners per team per match; defenders take about 14% of shots).
 
+## Pass and shot types
+
+`model.playTypes` (Tools/fit-play-types.mjs on Wyscout's public Serie A 2017/18
+events) names every pass and shot with the same geometry the engine uses
+(`Engine.passTypeOf`, `Engine.shotTypeOf`):
+
+- Passes: short, long, switch of play, long ball from the back on the counter
+  (won in the own half within 10 s), through ball (into the space behind the
+  line), low/driven cross, early cross from the 45-degree channel, high cross
+  from the byline, and cut-back. The script measures each type's share, how
+  often it arrives and how often it leads to a shot within 10 seconds.
+- Shots: long-range, placed and power (in the box, chosen by the shooter's
+  power against technique and the distance), volley (a foot shot after a high
+  ball), header, rebound (within 6 s of the side's previous shot), one-on-one
+  (after a through ball or a counter carry, central, no defender within 3 m),
+  free kick and penalty. Each open-play type's conversion is compared with the
+  location xG; the ratio (shrunk with 4 expected goals of prior) corrects the
+  finishing odds: one-on-ones 1.52, rebounds 1.15, volleys 0.84.
+- Tactics (`instructions.route`, `instructions.delivery`, -1/0/1, both 0 by
+  default): route -1 favours short combinations and through balls, +1 long
+  balls on the counter; delivery -1 favours low crosses and cut-backs, +1 early
+  and byline high crosses. A high cross makes a header 1.43 times as likely as
+  the average cross, a ground ball 0.4 times. A trailing AI side goes direct
+  with high crosses from the 80th minute.
+- Player skills: the passer's attribute for the type (crossing, vision,
+  longPassing, passing) raises the chance to choose it and its completion; the
+  shooter's attribute (longShots, heading, technique, power, finishing,
+  freeKicks, penalties) changes the odds, and longShots the appetite to shoot
+  from distance. All effects are centred on a 65 attribute and neutral tactics.
+
+Events carry `passType` and `shotType`; players count throughBalls,
+counterBalls, switches, lowCrosses, earlyCrosses, bylineCrosses and cutbacks.
+
 ## Match speed
 
 A match can run at 1×, 2×, 4×, 8× or 16× the real clock; 4× is the default and plays 90 minutes in about 25. The speed changes only how fast the match clock moves, never the football. [device.js](../Touchline/Resources/device.js) keeps `pace = {speed, wall, sim}` in the checkpoint and maps the device clock onto match seconds; a change of speed re-anchors the mapping at the current moment, so the clock never jumps. A paused match resumes at the same match second and speed. The forecast full-time used for background wakes and `endedAt`, which settlement compares with the device clock, are in real time. Matches without `pace` run at 1×.

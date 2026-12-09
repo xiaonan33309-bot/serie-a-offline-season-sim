@@ -322,11 +322,20 @@ struct SimulationRow: View {
             tag(l.tr("模拟","Sim","シム") + " \(saved.score[0])–\(saved.score[1])", color: Ink.green)
         } else if l.returnableMatches.contains(where: { $0.id == fixture.id }) {
             tag(l.tr("进行中","Live","進行中"), color: Color(hex: "C0702A"))
-        } else if fixture.status == "final", let score = fixture.score, score.count == 2 {
-            tag(l.tr("真实","Real","実際") + " \(score[0])–\(score[1])", color: Ink.quiet)
         } else {
-            Text(fixture.kickoff.map(l.language.kickoffLabel) ?? l.tr("时间待定","TBC","時刻未定"))
-                .font(.caption2).foregroundStyle(Ink.quiet)
+            HStack(spacing: 6) {
+                if fixture.status == "final", let score = fixture.score, score.count == 2 {
+                    tag(l.tr("真实","Real","実際") + " \(score[0])–\(score[1])", color: Ink.quiet)
+                } else {
+                    Text(fixture.kickoff.map(l.language.kickoffLabel) ?? l.tr("时间待定","TBC","時刻未定"))
+                        .font(.caption2).foregroundStyle(Ink.quiet)
+                }
+                // Not simulated yet: say so plainly, so the start is easy to find.
+                if l.gate(fixture) == "open" {
+                    Image(systemName: "play.circle.fill").font(.body).foregroundStyle(Ink.green)
+                        .accessibilityLabel(l.tr("可模拟","Can be simulated","シミュレーション可能"))
+                }
+            }
         }
     }
     private func tag(_ text: String, color: Color) -> some View {

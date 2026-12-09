@@ -10,7 +10,7 @@ on:
   # A change to the rating algorithm on a work branch rebuilds the ratings there.
   push:
     branches: ['claude/**']
-    paths: ['Tools/player-ratings.mjs', 'Tools/build-player-ratings.mjs', '.github/workflows/model-update.yml']
+    paths: ['Tools/player-ratings.mjs', 'Tools/build-player-ratings.mjs', 'Tools/web-sources.mjs', 'Tools/web-evidence.mjs', '.github/workflows/model-update.yml']
   workflow_dispatch:
     inputs:
       retrain:
@@ -21,12 +21,25 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: model-update-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
+  # A separate job so its log is readable while the long update runs.
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: node Tools/web-sources.mjs --probe
+
   update:
+    if: ${{ !contains(github.event.head_commit.message, '[probe-only]') }}
+    concurrency:
+      group: model-update-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -52,15 +65,38 @@ jobs:
           node Tools/self-train.mjs --generations=60 --matches=190 --write
           node Tools/publish-policy.mjs
 
+      - name: Check which public football sites allow our reader
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node Tools/web-sources.mjs --probe
+
+      # Public football websites, read politely (robots.txt, rate limits, no evasion).
+      # If a site refuses, the previous evidence file is kept.
+      - name: Gather web evidence for player ratings
+        if: ${{ !contains(github.event.head_commit.message, '[no-gather]') }}
+        continue-on-error: true
+        timeout-minutes: 75
+        run: node Tools/web-evidence.mjs --write
+
       - name: Rebuild player ratings
+        if: ${{ !contains(github.event.head_commit.message, '[probe-only]') }}
         run: node Tools/build-player-ratings.mjs --write
 
       - run: npm test
 
       - name: Publish
         run: |
+          for f in Tools/web-evidence.json Tools/rating-input.json; do if [ -f $f ]; then git add $f; fi; done
           git add Models Touchline/Resources/player-ratings.json Touchline/Resources/model.json Tools/selfplay-targets.json Tools/self-train-report.json
           if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "Update player ratings$([ '${{ inputs.retrain }}' = 'true' ] && echo ' and match policy')"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          # The identity is also needed when the push loop rebases onto newer commits.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update player ratings$([ '${{ inputs.retrain }}' = 'true' ] && echo ' and match policy')"
+          # Generated files only: replay the commit on top of anything pushed meanwhile.
+          for i in 1 2 3 4; do
+            git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            git fetch origin "${GITHUB_REF_NAME}" && git rebase -X theirs FETCH_HEAD || git rebase --abort
+            sleep $((i*10))
+          done
+          exit 1

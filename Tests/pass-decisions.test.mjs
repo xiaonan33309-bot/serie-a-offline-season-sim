@@ -153,7 +153,7 @@ test('a defender who reaches the passing lane first intercepts ahead of the defe
 });
 
 test('a frozen v2 match changes formation at 15 minutes and finishes with the original engine event and report digest',()=>{
-  Engine.configure({...read('model'),fitnessVersion:undefined,traitPriors:undefined,matchContext:undefined});
+  Engine.configure({...read('model'),fitnessVersion:undefined,traitPriors:undefined,matchContext:undefined,personality:undefined,playTypes:undefined});
   const s=game();delete s.decisionVersion;delete s.reportNameVersion;
   Engine.configure(read('model'));
   // The byte digest includes names. Replay the original matchday roster's spellings

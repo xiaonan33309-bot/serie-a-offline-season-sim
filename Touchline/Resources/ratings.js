@@ -14,6 +14,16 @@
 // clubs with no history start from the fitted newcomer prior. Between seasons each
 // rating regresses part of the way to the league mean. Score probabilities use the
 // Dixon-Coles low-score correction.
+//
+// Three club effects, each fitted on the same walk-forward score and zero when its
+// parameter is absent (older parameter sets forecast exactly as before):
+//   * heritage: every club keeps a slow long-run level (baseRate per season), and
+//     between seasons ratings regress towards heritage x that level rather than
+//     to the league mean, so a big club's slump fades faster than a small club's run;
+//   * club home advantage: each club learns its own deviation from the league home
+//     edge (kTeamHome), shrunk between seasons;
+//   * form streak: a run of wins or losses (up to 5) shifts attack and defence by
+//     streak x the run length / 5, beyond what the ratings already absorbed.
 (function(g){
 'use strict';
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -23,7 +33,7 @@ function seasonOf(day){const [y,m]=day.split('-').map(Number);return m>=7?y:y-1}
 function fresh(p,league){
   // A club first seen in the second tier sits at the Serie B mean; a club first
   // seen in Serie A without history starts at the promoted-club prior.
-  return league===2?{att:0,def:0,league:2,games:0,last:null}:{att:p.newAttack,def:p.newDefence,league:1,games:0,last:null};
+  return league===2?{att:0,def:0,league:2,games:0,last:null,baseAtt:0,baseDef:0,homeAdv:0,run:0}:{att:p.newAttack,def:p.newDefence,league:1,games:0,last:null,baseAtt:p.newAttack,baseDef:p.newDefence,homeAdv:0,run:0};
 }
 function create(p){return {teams:{},mu:p.mu,home:p.home,mu2:p.mu2,home2:p.home2,season:null,matches:0,through:null}}
 function team(state,p,name,league){
@@ -39,14 +49,21 @@ function team(state,p,name,league){
 function newSeason(state,p,season){
   if(state.season===season)return;
   if(state.season!==null){
-    for(const t of Object.values(state.teams)){t.att*=1-p.regress;t.def*=1-p.regress;t.seasonGames=0}
+    for(const t of Object.values(state.teams)){
+      const keep=p.heritage??0,rate=p.baseRate??0;
+      // The long-run level follows the season just played, slowly.
+      t.baseAtt=(t.baseAtt??t.att)+rate*(t.att-(t.baseAtt??t.att));t.baseDef=(t.baseDef??t.def)+rate*(t.def-(t.baseDef??t.def));
+      t.att=t.att*(1-p.regress)+p.regress*keep*t.baseAtt;t.def=t.def*(1-p.regress)+p.regress*keep*t.baseDef;
+      t.homeAdv=(t.homeAdv??0)*(1-(p.homeRegress??0));t.seasonGames=0;
+    }
   }
   state.season=season;
 }
 function expected(state,h,a,league,p){
   // spread < 1 tempers lopsided matchups, which raw ratings overstate.
-  const mu=league===2?state.mu2:state.mu,home=league===2?state.home2:state.home,s=p.spread??1;
-  return [Math.exp(mu+home+s*(h.att+a.def)),Math.exp(mu+s*(a.att+h.def))];
+  const mu=league===2?state.mu2:state.mu,home=(league===2?state.home2:state.home)+(h.homeAdv??0),s=p.spread??1;
+  const form=t=>(p.streak??0)*clamp(t.run??0,-5,5)/5;
+  return [Math.exp(mu+home+s*(h.att+a.def)+form(h)-form(a)),Math.exp(mu+s*(a.att+h.def)+form(a)-form(h))];
 }
 // match: {day, home, away, hg, ag, league}
 function update(state,p,m){
@@ -62,6 +79,9 @@ function update(state,p,m){
   a.att+=ka*ea*p.attackShare;h.def+=kh*ea*(1-p.attackShare);
   if(m.league===2){state.mu2+=p.kMu*(eh+ea)/2;state.home2+=p.kHome*(eh-ea)/2}
   else{state.mu+=p.kMu*(eh+ea)/2;state.home+=p.kHome*(eh-ea)/2}
+  if(p.kTeamHome)h.homeAdv=clamp((h.homeAdv??0)+p.kTeamHome*(eh-ea)/2,-.3,.3);
+  const run=(t,r)=>{t.run=r>0?Math.max(0,t.run??0)+1:r<0?Math.min(0,t.run??0)-1:0};
+  run(h,Math.sign(m.hg-m.ag));run(a,Math.sign(m.ag-m.hg));
   for(const t of [h,a]){t.games++;t.seasonGames=(t.seasonGames||0)+1;t.last=m.day}
   state.matches++;state.through=m.day;
   return [lh,la];

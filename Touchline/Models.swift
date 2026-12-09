@@ -339,6 +339,10 @@ struct PlayerRating: Codable, Equatable {
     var overall: Int
     var group: String
     var attrs: [String: Int]
+    var personality: [String: Int]?
+    var specialties: [String]?
+    var captain: Bool?
+    var captainEstimated: Bool?
     var measured: [String]?
     var confidence: Double?
     var engine: [String: Double]
@@ -512,18 +516,32 @@ struct ActiveTeam: Codable {
     var injuryVacancies:[String:Int]?
     var instructions: TeamInstructions?
 }
-/// FM-style team instructions. Each lever is -1, 0 or 1.
+/// FM-style team instructions. Each lever is -1, 0 or 1. Route: -1 patient build-up
+/// and through balls, +1 direct long balls on the counter. Delivery: -1 low crosses
+/// and cut-backs, +1 high crosses.
 struct TeamInstructions: Codable, Equatable {
     var mentality = 0
     var pressing = 0
     var tempo = 0
     var width = 0
-    static let keys = ["mentality","pressing","tempo","width"]
-    subscript(key: String) -> Int {
-        get { switch key { case "mentality": mentality; case "pressing": pressing; case "tempo": tempo; default: width } }
-        set { switch key { case "mentality": mentality=newValue; case "pressing": pressing=newValue; case "tempo": tempo=newValue; default: width=newValue } }
+    var route = 0
+    var delivery = 0
+    static let keys = ["mentality","pressing","tempo","width","route","delivery"]
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mentality = try c.decodeIfPresent(Int.self, forKey: .mentality) ?? 0
+        pressing = try c.decodeIfPresent(Int.self, forKey: .pressing) ?? 0
+        tempo = try c.decodeIfPresent(Int.self, forKey: .tempo) ?? 0
+        width = try c.decodeIfPresent(Int.self, forKey: .width) ?? 0
+        route = try c.decodeIfPresent(Int.self, forKey: .route) ?? 0
+        delivery = try c.decodeIfPresent(Int.self, forKey: .delivery) ?? 0
     }
-    var payload: [String: Int] { ["mentality":mentality,"pressing":pressing,"tempo":tempo,"width":width] }
+    subscript(key: String) -> Int {
+        get { switch key { case "mentality": mentality; case "pressing": pressing; case "tempo": tempo; case "route": route; case "delivery": delivery; default: width } }
+        set { switch key { case "mentality": mentality=newValue; case "pressing": pressing=newValue; case "tempo": tempo=newValue; case "route": route=newValue; case "delivery": delivery=newValue; default: width=newValue } }
+    }
+    var payload: [String: Int] { ["mentality":mentality,"pressing":pressing,"tempo":tempo,"width":width,"route":route,"delivery":delivery] }
 }
 struct MatchEvent: Codable, Identifiable {
     let id,side,time,half,minute,added: Int
@@ -533,6 +551,7 @@ struct MatchEvent: Codable, Identifiable {
     var minimum: Int?
     var move: String?
     var shotBody,shotOrigin: String?
+    var passType,shotType: String?
     var stamp: String { added > 0 ? "\(minute)+\(added)′" : "\(minute)′" }
 }
 struct LiveGame: Codable {

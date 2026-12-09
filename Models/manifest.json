@@ -1,12 +1,12 @@
 {
  "format": 1,
- "version": 1,
- "requires": 1,
- "path": "Models/policy-1.json",
- "sha256": "81f0f3d9a13173475b2ea4bfa7a09ca3ee554cc1743fe04145f5c2f1a3d01385",
+ "version": 2,
+ "requires": 2,
+ "path": "Models/policy-2.json",
+ "sha256": "9527005b14e065dd424b8a81df4dd3ae1838c206f8c80c04955bf84a90a01301",
  "players": {
   "version": 20261209,
   "path": "Models/player-ratings.json",
-  "sha256": "c22b2f0227da90477795da4165d8e0f1e4b36f0f1babe5ecae11e9f10c54c49f"
+  "sha256": "494e2318b8a86c88a0731073dbe7a1dc9a50574ac9a1a041cbbcf8a7d77bab8f"
  }
 }

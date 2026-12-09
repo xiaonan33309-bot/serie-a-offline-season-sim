@@ -188,6 +188,63 @@ The trained parameters are data, not code. [publish-policy.mjs](../Tools/publish
 
 Every registered player has a Touchline rating: an overall score out of 100 and detailed attributes (finishing, heading, dribbling, passing, vision, crossing, tackling, positioning, aerial, pace, stamina, discipline, experience; keepers: reflexes, handling, distribution, positioning, aerial, discipline, experience). [player-ratings.mjs](../Tools/player-ratings.mjs) builds them from free public sources gathered by [build-player-ratings.mjs](../Tools/build-player-ratings.mjs): Italian Wikipedia club season statistics for this season and the two before it, Wikidata (age, height, positions, career and national-team appearances) and the app's club ratings. Attributes those sources measure (finishing from goals, vision from assists, discipline from cards, experience, stamina, aerial and heading from height, reflexes from goals conceded against the club's defence) are fitted; the others are estimates from the detailed position and the player's overall level, and the app marks them with ≈. The overall is league-relative with mean 70. The engine maps the attributes to its skills, centred so a typical player plays exactly as before. The workflow rebuilds the ratings every week and publishes them through the same manifest.
 
+Detailed positions and more measured attributes come from public football websites, read by [web-evidence.mjs](../Tools/web-evidence.mjs) through [web-sources.mjs](../Tools/web-sources.mjs), which obeys each site's robots.txt, waits several seconds between requests to a site, uses an honest user agent and stops at the first refusal or bot challenge, so sites that refuse automated readers (for example FBref, Sofascore, Transfermarkt, ESPN) are skipped. FotMob player pages and Yahoo Sports' Serie A statistics are read. No published figure is stored: for each concept (shots, chances created, tackles, aerial duels, saves, ...) the per-90 rates of every source that has it are averaged and stored only as a z-score within the player's line in `Tools/web-evidence.json`; season counts that several sources publish (minutes, goals, assists, cards) are averaged with the Wikipedia figures. The rating algorithm uses these z-scores to fit the matching attributes, uses the detailed position to choose the position archetype, and lifts or lowers the level with market value and average match rating. Position archetypes are stretched (`positionSpread`), so a centre-back's tackling and aerial ability and a winger's dribbling and pace stand clearly apart.
+
+### Character and mood
+
+Each player also has a character, six traits on a 1–100 scale with league mean 65: aggression, composure, flair, shooting appetite (ambition), leadership and determination. They are estimates from the position, cards and fouls, age, caps and career, scoring against creating, dribbling and playing time. With `model.personality` (frozen in each new match as `personalityVersion` 1) they change decisions: shooting appetite raises the shot rate, more so when behind late; flair raises dribbling and lowers the weight a player puts on a pass's interception risk; a side ahead late plays safer passes, less so with composed players; composure helps finishing in a tight game late and from the penalty spot; aggressive players foul and are booked more, more still when frustrated (behind late or in a bad mood), centred so an average league fouls as before. Mood starts from the side's recent form and moves with events (goals scored and conceded, saves, misses, tackles, cards); composed players swing less, a leader on the pitch softens team-mates' setbacks, and mood drifts back towards its starting value. Good mood helps finishing and shot and dribble willingness a little. Matches saved before `personalityVersion` replay unchanged.
+
+### Set pieces
+
+With a trained policy at level 2 (`engine.cornerWin` present) a parried save, a shot that is blocked or deflected wide, and a clearance in the defenders' own box can give a corner. The best crosser takes it; centre-backs and strikers attack it, weighted by aerial ability, and the defending side's best aerial players or keeper contest it. A free kick within range can be struck directly, and a wide or deep free kick can be crossed into the box. Corner and free-kick rates are trained by self-play against the Serie A targets (about 4.9 corners per team per match; defenders take about 14% of shots).
+
+## Pass and shot types
+
+`model.playTypes` (Tools/fit-play-types.mjs on Wyscout's public Serie A 2017/18
+events) names every pass and shot with the same geometry the engine uses
+(`Engine.passTypeOf`, `Engine.shotTypeOf`):
+
+- Passes: short, long, switch of play, long ball from the back on the counter
+  (won in the own half within 10 s), through ball (into the space behind the
+  line), low/driven cross, early cross from the 45-degree channel, high cross
+  from the byline, and cut-back. The script measures each type's share, how
+  often it arrives and how often it leads to a shot within 10 seconds.
+- Shots: long-range, placed and power (in the box, chosen by the shooter's
+  power against technique and the distance), volley (a foot shot after a high
+  ball), header, rebound (within 6 s of the side's previous shot), one-on-one
+  (after a through ball or a counter carry, central, no defender within 3 m),
+  free kick and penalty. Each open-play type's conversion is compared with the
+  location xG; the ratio (shrunk with 4 expected goals of prior) corrects the
+  finishing odds: one-on-ones 1.52, rebounds 1.15, volleys 0.84.
+- Tactics (`instructions.route`, `instructions.delivery`, -1/0/1, both 0 by
+  default): route -1 favours short combinations and through balls, +1 long
+  balls on the counter; delivery -1 favours low crosses and cut-backs, +1 early
+  and byline high crosses. A high cross makes a header 1.43 times as likely as
+  the average cross, a ground ball 0.4 times. A trailing AI side goes direct
+  with high crosses from the 80th minute.
+- Player skills: the passer's attribute for the type (crossing, vision,
+  longPassing, passing) raises the chance to choose it and its completion; the
+  shooter's attribute (longShots, heading, technique, power, finishing,
+  freeKicks, penalties) changes the odds, and longShots the appetite to shoot
+  from distance. All effects are centred on a 65 attribute and neutral tactics.
+
+Defending and goalkeeping skills act the same way, each against the league norm
+of the player's position (`playTypes.norms`): interceptions shorten a defender's
+reaction to a pass lane, recovery adds speed, tackling, sliding and strength
+against the carrier's dribbling and strength decide a carry duel, sliding adds
+fouls and tackling removes them, a close marker lowers the chance to shoot and a
+close blocker the shot's odds; the keeper's diving lowers every shot's odds,
+one-on-one skill those of one-on-ones, sweeping the completion of through balls
+and command of the area that of high crosses. Each squad has a captain (ratings `captain`: a known club captain while in the
+squad, otherwise the regular with the most leadership, experience and standing,
+marked `captainEstimated`). On the pitch the captain's leadership counts 0.6 sd
+higher and his composure 0.2 sd, so setbacks shake team-mates less. Club heritage (model.clubHeritage)
+is half the long-run rating level and half honours (Serie A, European and cup
+titles through 2024/25).
+
+Events carry `passType` and `shotType`; players count throughBalls,
+counterBalls, switches, lowCrosses, earlyCrosses, bylineCrosses and cutbacks.
+
 ## Match speed
 
 A match can run at 1×, 2×, 4×, 8× or 16× the real clock; 4× is the default and plays 90 minutes in about 25. The speed changes only how fast the match clock moves, never the football. [device.js](../Touchline/Resources/device.js) keeps `pace = {speed, wall, sim}` in the checkpoint and maps the device clock onto match seconds; a change of speed re-anchors the mapping at the current moment, so the clock never jumps. A paused match resumes at the same match second and speed. The forecast full-time used for background wakes and `endedAt`, which settlement compares with the device clock, are in real time. Matches without `pace` run at 1×.

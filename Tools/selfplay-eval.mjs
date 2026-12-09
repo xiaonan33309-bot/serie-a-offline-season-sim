@@ -27,7 +27,7 @@ export function evaluate(engine,fixtures,seed){
   Engine.configure(model);
   const sum=Object.fromEntries(counts.map(k=>[k,0]));
   const share={shots:{},goals:{},passes:{},regains:{}};for(const k in share)for(const r of roles)share[k][r]=0;
-  let openShots=0,boxShots=0,teams=0,matches=0,carries=0,red=0,penalties=0,expected=0,goals=0;
+  let corners=0,freeKickShots=0,openShots=0,boxShots=0,teams=0,matches=0,carries=0,red=0,penalties=0,expected=0,goals=0;
   const total=new Array(7).fill(0),margin=new Array(4).fill(0),pairs=[];
   for(const i of fixtures){
     const f=league.fixtures[i],fc=forecasts[f.id];
@@ -35,7 +35,7 @@ export function evaluate(engine,fixtures,seed){
       now:99900,verified:true,seed:Math.imul(i+1,0x9e3779b1)^Math.imul(seed+1,0x85ebca6b),strength:fc});
     Engine.advance(g,110000);
     matches++;
-    for(const e of g.events){if(e.shotZone&&e.shotOrigin!=='penalty'){openShots++;if(e.shotZone==='box')boxShots++}if(e.kind==='carry'||e.kind==='tackle')carries++;if(e.kind==='red')red++;if(e.kind==='penaltyAwarded')penalties++}
+    for(const e of g.events){if(e.kind==='corner')corners++;if(e.shotOrigin==='freeKick')freeKickShots++;if(e.shotZone&&e.shotOrigin!=='penalty'&&e.shotOrigin!=='freeKick'){openShots++;if(e.shotZone==='box')boxShots++}if(e.kind==='carry'||e.kind==='tackle')carries++;if(e.kind==='red')red++;if(e.kind==='penaltyAwarded')penalties++}
     for(const t of g.teams){teams++;for(const p of Object.values(t.squad)){
       const st=p.stats;for(const k of counts)sum[k]+=st[k]||0;
       const r=roles.includes(p.role)?p.role:'MF';
@@ -48,7 +48,7 @@ export function evaluate(engine,fixtures,seed){
   }
   const out={matches};
   for(const k of counts)out[k]=sum[k]/teams;
-  out.carries=carries/teams;out.red=red/teams;out.penalties=penalties/teams;
+  out.carries=carries/teams;out.corners=corners/teams;out.freeKickShots=freeKickShots/teams;out.red=red/teams;out.penalties=penalties/teams;
   out.passAccuracy=sum.completed/sum.passes;out.boxShotShare=boxShots/Math.max(1,openShots);out.onTargetShare=sum.onTarget/sum.shots;
   out.goalsPerMatch=goals/matches;out.forecastGoalsPerMatch=expected/matches;
   out.totalGoals=total.map(v=>v/matches);out.margin=margin.map(v=>v/matches);

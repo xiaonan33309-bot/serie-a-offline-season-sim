@@ -24,39 +24,67 @@
 // Engine values (pass, finish, work, keeper, rating) are derived from the
 // attributes and centred so a league-average player plays exactly as before.
 
-export const outfieldAttributes=['finishing','heading','dribbling','passing','vision','crossing','tackling','positioning','aerial','pace','stamina','discipline','experience'];
-export const keeperAttributes=['reflexes','handling','distribution','positioning','aerial','discipline','experience'];
+export const outfieldAttributes=['finishing','heading','dribbling','passing','vision','crossing','tackling','positioning','aerial','pace','stamina','discipline','experience',
+  // Finer skills the match engine uses for its pass and shot types.
+  'longShots','power','technique','freeKicks','penalties','longPassing',
+  // Finer defending: marking, reading passes, blocking shots, strength in duels,
+  // sliding tackles and recovery runs.
+  'marking','interceptions','blocking','strength','sliding','recovery'];
+export const keeperAttributes=['reflexes','handling','distribution','positioning','aerial','discipline','experience',
+  // Finer goalkeeping: diving reach, one-on-ones, coming off the line (sweeping),
+  // commanding the box on crosses, and long kicking.
+  'diving','oneOnOne','sweeping','commanding','kicking'];
 // Which attributes the public sources measure directly (the others are estimates).
+// Character (1-100, 65 typical), used by the match engine for how a player acts
+// under a score state and with his mood: aggression (fouls, cards), composure
+// (finishing and decisions under pressure, mood swings), flair (dribbling,
+// risky passes), ambition (shoots rather than passes), leadership (steadies
+// team-mates after setbacks) and determination (keeps going when behind).
+export const personalityTraits=['aggression','composure','flair','ambition','leadership','determination'];
+const characterArchetypes={
+  GK:{aggression:-.6,composure:.3,flair:-1,ambition:-1.5,leadership:.4,determination:0},
+  CB:{aggression:.6,composure:.2,flair:-.9,ambition:-.8,leadership:.4,determination:.2},
+  FB:{aggression:.2,composure:-.1,flair:.1,ambition:-.4,leadership:-.2,determination:.4},
+  DM:{aggression:.7,composure:.3,flair:-.5,ambition:-.5,leadership:.4,determination:.4},
+  CM:{aggression:.1,composure:.3,flair:.2,ambition:-.1,leadership:.2,determination:.3},
+  AM:{aggression:-.4,composure:.1,flair:1,ambition:.5,leadership:-.1,determination:0},
+  W:{aggression:-.3,composure:-.2,flair:1.1,ambition:.6,leadership:-.4,determination:.1},
+  ST:{aggression:.1,composure:.1,flair:.4,ambition:1.2,leadership:0,determination:.2}};
 const measuredBy={finishing:'goals',vision:'assists',discipline:'cards',experience:'career',stamina:'minutes',reflexes:'conceded',aerial:'height',heading:'height'};
 
 // Archetypes by detailed position (slot codes from player-positions.json), in
 // z-units relative to a typical Serie A outfield player.
 const archetypes={
-  GK:{reflexes:.5,handling:.5,distribution:0,positioning:.3,aerial:.4},
-  CB:{finishing:-1.2,heading:.9,dribbling:-.8,passing:-.1,vision:-.7,crossing:-1,tackling:1.2,positioning:1.2,aerial:1.1,pace:-.3,stamina:.1},
-  FB:{finishing:-.8,heading:-.2,dribbling:.2,passing:0,vision:-.1,crossing:.9,tackling:.6,positioning:.5,aerial:-.2,pace:.8,stamina:.8},
-  DM:{finishing:-.6,heading:.1,dribbling:-.1,passing:.7,vision:.3,crossing:-.4,tackling:.9,positioning:.8,aerial:.2,pace:-.2,stamina:.7},
-  CM:{finishing:-.2,heading:-.2,dribbling:.3,passing:.8,vision:.7,crossing:.1,tackling:.3,positioning:.2,aerial:-.2,pace:0,stamina:.8},
-  AM:{finishing:.5,heading:-.5,dribbling:.9,passing:.7,vision:1.1,crossing:.4,tackling:-.6,positioning:-.6,aerial:-.6,pace:.3,stamina:.2},
-  W:{finishing:.5,heading:-.6,dribbling:1.1,passing:.2,vision:.5,crossing:1,tackling:-.5,positioning:-.6,aerial:-.6,pace:1.1,stamina:.4},
-  ST:{finishing:1.2,heading:.7,dribbling:.4,passing:-.2,vision:.1,crossing:-.5,tackling:-.9,positioning:-.9,aerial:.6,pace:.4,stamina:0}};
+  GK:{reflexes:.5,handling:.5,distribution:0,positioning:.3,aerial:.4,diving:.4,oneOnOne:.3,sweeping:0,commanding:.3,kicking:0},
+  CB:{finishing:-1.2,heading:.9,dribbling:-.8,passing:-.1,vision:-.7,crossing:-1,tackling:1.2,positioning:1.2,aerial:1.1,pace:-.3,stamina:.1,longShots:-.8,power:.2,technique:-.8,freeKicks:-.8,penalties:-.6,longPassing:.3,marking:1.2,interceptions:1,blocking:1.2,strength:.9,sliding:1,recovery:-.1},
+  FB:{finishing:-.8,heading:-.2,dribbling:.2,passing:0,vision:-.1,crossing:.9,tackling:.6,positioning:.5,aerial:-.2,pace:.8,stamina:.8,longShots:-.4,power:-.2,technique:-.2,freeKicks:0,penalties:-.4,longPassing:.1,marking:.6,interceptions:.5,blocking:.4,strength:-.1,sliding:.6,recovery:.7},
+  DM:{finishing:-.6,heading:.1,dribbling:-.1,passing:.7,vision:.3,crossing:-.4,tackling:.9,positioning:.8,aerial:.2,pace:-.2,stamina:.7,longShots:.1,power:.1,technique:0,freeKicks:-.1,penalties:-.2,longPassing:.8,marking:.8,interceptions:1,blocking:.6,strength:.4,sliding:.8,recovery:.2},
+  CM:{finishing:-.2,heading:-.2,dribbling:.3,passing:.8,vision:.7,crossing:.1,tackling:.3,positioning:.2,aerial:-.2,pace:0,stamina:.8,longShots:.3,power:.1,technique:.4,freeKicks:.3,penalties:.1,longPassing:.7,marking:.2,interceptions:.4,blocking:.1,strength:0,sliding:.2,recovery:.3},
+  AM:{finishing:.5,heading:-.5,dribbling:.9,passing:.7,vision:1.1,crossing:.4,tackling:-.6,positioning:-.6,aerial:-.6,pace:.3,stamina:.2,longShots:.7,power:.2,technique:1,freeKicks:.9,penalties:.5,longPassing:.2,marking:-.6,interceptions:-.3,blocking:-.6,strength:-.4,sliding:-.6,recovery:0},
+  W:{finishing:.5,heading:-.6,dribbling:1.1,passing:.2,vision:.5,crossing:1,tackling:-.5,positioning:-.6,aerial:-.6,pace:1.1,stamina:.4,longShots:.4,power:0,technique:.7,freeKicks:.4,penalties:.3,longPassing:-.3,marking:-.6,interceptions:-.4,blocking:-.7,strength:-.5,sliding:-.5,recovery:.4},
+  ST:{finishing:1.2,heading:.7,dribbling:.4,passing:-.2,vision:.1,crossing:-.5,tackling:-.9,positioning:-.9,aerial:.6,pace:.4,stamina:0,longShots:.3,power:.6,technique:.3,freeKicks:.1,penalties:.9,longPassing:-.8,marking:-.9,interceptions:-.7,blocking:-.8,strength:.6,sliding:-.8,recovery:-.1}};
 const slotGroup={GK:'GK',CB:'CB',LCB:'CB',RCB:'CB',LB:'FB',RB:'FB',LWB:'FB',RWB:'FB',WB:'FB',FB:'FB',DM:'DM',CDM:'DM',CM:'CM',LCM:'CM',RCM:'CM',
   M:'CM',WM:'W',LM:'W',RM:'W',AM:'AM',CAM:'AM',SS:'AM',W:'W',LW:'W',RW:'W',ST:'ST',CF:'ST',F:'ST'};
 // Wikidata often records only "Defender" or "Forward": those players get the mean
 // of the two archetypes of their line.
 const blend=(x,y)=>Object.fromEntries([...new Set([...Object.keys(x),...Object.keys(y)])].map(k=>[k,((x[k]??0)+(y[k]??0))/2]));
 archetypes.DF=blend(archetypes.CB,archetypes.FB);archetypes.FW=blend(archetypes.ST,archetypes.W);
+// Positions differ clearly: archetype offsets are stretched so a centre-back's
+// tackling and a winger's dribbling stand well apart from the other positions.
+const positionSpread=1.4;
+for(const a of Object.values(archetypes))for(const k of Object.keys(a))a[k]*=positionSpread;
+characterArchetypes.DF=blend(characterArchetypes.CB,characterArchetypes.FB);characterArchetypes.FW=blend(characterArchetypes.ST,characterArchetypes.W);
 const roleGroup={GK:'GK',DF:'DF',MF:'CM',FW:'FW'};
 // Overall weights per group (finishing matters for strikers, tackling for centre-backs, ...).
 const weights={
-  GK:{reflexes:4,handling:3,distribution:1.5,positioning:2.5,aerial:1.5,discipline:.5,experience:1},
-  CB:{tackling:3,positioning:3,aerial:2.5,heading:1.5,passing:1.5,pace:1,stamina:1,discipline:.5,experience:1,dribbling:.3,vision:.3},
-  FB:{tackling:2,positioning:2,pace:2,stamina:2,crossing:2,passing:1.5,dribbling:1,vision:.5,discipline:.5,experience:1},
-  DM:{tackling:2.5,positioning:2.5,passing:2.5,vision:1.2,stamina:2,aerial:.8,pace:.5,discipline:.5,experience:1},
-  CM:{passing:3,vision:2.5,stamina:2,dribbling:1.2,tackling:1.2,positioning:1,finishing:.8,pace:.5,discipline:.5,experience:1},
-  AM:{vision:3,passing:2.5,dribbling:2.5,finishing:2,pace:1,crossing:.8,stamina:.8,discipline:.3,experience:1},
-  W:{dribbling:3,pace:2.5,crossing:2,finishing:2,vision:1.5,passing:1.2,stamina:1,discipline:.3,experience:1},
-  ST:{finishing:4,heading:1.5,dribbling:1.5,pace:1.5,aerial:1,vision:1,passing:.6,stamina:.6,discipline:.3,experience:1}};
+  GK:{reflexes:4,handling:3,distribution:1.5,positioning:2.5,aerial:1.5,discipline:.5,experience:1,diving:1.5,oneOnOne:1.5,sweeping:.8,commanding:1,kicking:.5},
+  CB:{tackling:3,positioning:3,aerial:2.5,heading:1.5,passing:1.5,pace:1,stamina:1,discipline:.5,experience:1,dribbling:.3,vision:.3,longPassing:.6,marking:1.5,interceptions:1,blocking:1,strength:1,sliding:.5},
+  FB:{tackling:2,positioning:2,pace:2,stamina:2,crossing:2,passing:1.5,dribbling:1,vision:.5,discipline:.5,experience:1,technique:.3,longPassing:.3,marking:.8,recovery:1,interceptions:.5},
+  DM:{tackling:2.5,positioning:2.5,passing:2.5,vision:1.2,stamina:2,aerial:.8,pace:.5,discipline:.5,experience:1,longPassing:1.2,technique:.3,interceptions:1.5,marking:.8,strength:.5,sliding:.4},
+  CM:{passing:3,vision:2.5,stamina:2,dribbling:1.2,tackling:1.2,positioning:1,finishing:.8,pace:.5,discipline:.5,experience:1,longPassing:1,technique:.6,longShots:.4,interceptions:.5,recovery:.3},
+  AM:{vision:3,passing:2.5,dribbling:2.5,finishing:2,pace:1,crossing:.8,stamina:.8,discipline:.3,experience:1,technique:1.2,longShots:.6,freeKicks:.4},
+  W:{dribbling:3,pace:2.5,crossing:2,finishing:2,vision:1.5,passing:1.2,stamina:1,discipline:.3,experience:1,technique:1,longShots:.4},
+  ST:{finishing:4,heading:1.5,dribbling:1.5,pace:1.5,aerial:1,vision:1,passing:.6,stamina:.6,discipline:.3,experience:1,longShots:.5,power:.4,technique:.5,penalties:.2,strength:.6}};
 weights.DF=blend(weights.CB,weights.FB);weights.FW=blend(weights.ST,weights.W);
 // Goals and assists per 90 for a typical Serie A player in each group.
 const norms={DF:{g:.035,a:.06},FW:{g:.31,a:.13},CB:{g:.04,a:.03},FB:{g:.03,a:.09},DM:{g:.04,a:.06},CM:{g:.08,a:.1},AM:{g:.2,a:.18},W:{g:.22,a:.16},ST:{g:.4,a:.11},GK:{g:0,a:0}};
@@ -76,8 +104,31 @@ function age(birth,asOf){
 // input: {asOf:'YYYY-MM-DD', players:[{id,qid,club,role,positions,heightCm,birthDate}],
 //   seasons:[{season,weight,stats:{id:{games,starts,goals,assists,conceded,yellow,red,minutes}},clubGames:{club:n}}],
 //   career:{id:{apps,goals,caps,nationalGoals}}, clubs:{club:{attack,defence}}}
+// Web evidence (Tools/web-evidence.mjs): per concept, z-scores within the player's
+// line averaged across the websites that publish it. avgZ averages the concepts a
+// player has; a missing concept is simply not evidence.
+const avgZ=(z,keys,signs={})=>{const v=keys.filter(k=>Number.isFinite(z?.[k])).map(k=>z[k]*(signs[k]??1));return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};
+const webAttribute={
+  finishing:[.55,['xg','goals','shotsOnTarget']],heading:[.4,['headedShots','aerialRate']],dribbling:[.65,['dribbles','dribbleRate']],
+  passing:[.55,['passAccuracy','passes','lineBreaking']],longPassing:[.55,['longBalls','longAccuracy']],
+  marking:[.5,['dribbledPast','duelRate'],{dribbledPast:-1}],interceptions:[.6,['interceptions','recoveries']],blocking:[.6,['blocks','clearances']],
+  strength:[.45,['duelRate','aerialRate']],sliding:[.4,['tackles']],technique:[.3,['dribbleRate','passAccuracy']],vision:[.55,['xa','chances','bigChances']],crossing:[.6,['crosses','crossAccuracy']],
+  tackling:[.6,['tackles','duelRate','interceptions']],positioning:[.5,['interceptions','blocks','clearances','dribbledPast'],{dribbledPast:-1}],
+  aerial:[.6,['aerials','aerialRate']],pace:[.2,['dribbles','touchesInBox']],discipline:[.45,['fouls'],{fouls:-1}],
+  reflexes:[.6,['saveRate','goalsPrevented']],diving:[.4,['saveRate']],oneOnOne:[.5,['goalsPrevented','saveRate']],sweeping:[.6,['sweeper']],commanding:[.6,['claims']],kicking:[.5,['longAccuracy','longBalls']],handling:[.4,['claims','saveRate']],distribution:[.5,['longAccuracy','passAccuracy']]};
+// The same attributes in EA SPORTS FC's published ratings, used as one more opinion
+// whatever the playing time.
+const eaAttribute={finishing:['eaFinishing'],heading:['eaHeading'],dribbling:['eaDribbling','eaControl'],passing:['eaShortPass','eaLongPass'],vision:['eaVision'],
+  crossing:['eaCrossing'],tackling:['eaTackle'],positioning:['eaAwareness','eaInterceptions','eaGkPositioning'],aerial:['eaJumping','eaHeading','eaStrength'],
+  pace:['eaPace'],stamina:['eaStamina'],longShots:['eaLongShots'],power:['eaShotPower'],technique:['eaVolleys','eaControl','eaCurve'],
+  freeKicks:['eaFreeKick','eaCurve'],penalties:['eaPenalties'],longPassing:['eaLongPass'],
+  marking:['eaAwareness'],interceptions:['eaInterceptions'],blocking:['eaAwareness','eaTackle'],strength:['eaStrength'],sliding:['eaSliding'],recovery:['eaPace','eaStamina'],reflexes:['eaReflexes','eaDiving'],diving:['eaDiving'],oneOnOne:['eaReflexes','eaGkPositioning'],kicking:['eaKicking'],commanding:['eaHandling','eaJumping'],sweeping:['eaGkPositioning'],handling:['eaHandling'],distribution:['eaKicking']};
+const eaWeight=.55;
+// The overall also carries the player's level directly (market value, ratings,
+// coach trust), not only through the attributes it shapes.
+const levelWeight=3;
 export function buildRatings(input){
-  const {players,seasons,career={},clubs={},asOf}=input;
+  const {players,seasons,career={},clubs={},asOf,web={}}=input;
   const clubZ=(()=>{const ids=Object.keys(clubs),v=ids.map(c=>clubs[c].attack-clubs[c].defence),m=mean(v),s=sd(v);return Object.fromEntries(ids.map((c,i)=>[c,(v[i]-m)/s]))})();
   const rows=players.map(p=>{
     const g=group(p),n=norms[g];
@@ -110,12 +161,18 @@ export function buildRatings(input){
     const p=r.p,arch=archetypes[r.g],ageCurve=r.age==null?0:-.06*Math.max(0,24-r.age)**1.2-.05*Math.max(0,r.age-31)**1.3;
     // Evidence weight of the season statistics.
     const ev=r.minutes/(r.minutes+1500);
-    const Q=(.9*zTrust(r)*ev+.45*(clubZ[p.club]??0)+.4*zc(r)+.25*za(r)+.35*zInv(r)*ev+ageCurve)/1.35;
+    const wb=web[p.id],wz=wb?.z||{},wev=wb?.minutes>0?wb.minutes/(wb.minutes+600):0;
+    // Market value and average match rating from the web sources lift or lower the level.
+    const webLevel=(Number.isFinite(wz.marketValue)?.5*wz.marketValue:0)+(Number.isFinite(wz.matchRating)?.35*wz.matchRating*Math.min(1,wev+.3):0)+(Number.isFinite(wz.publishedRating)?.45*wz.publishedRating:0);
+    // A veteran who still plays well is not marked down for age alone.
+    const ageLevel=ageCurve*(1-.6*wev*(Number.isFinite(wz.matchRating)&&wz.matchRating>0?1:0));
+    const Q=(.9*zTrust(r)*ev+.45*(clubZ[p.club]??0)+.4*zc(r)+.25*za(r)+.35*zInv(r)*ev+ageLevel+webLevel)/(wb?1.6:1.35);
     const attrs={},measured=[];
-    const scale=v=>Math.round(clamp(65+11*v,20,97));
+    // Soft ceiling: differences stay visible at the top instead of piling up at the cap.
+    const scale=v=>Math.round(clamp(65+32*Math.tanh(11*v/32),20,97));
     const names=r.g==='GK'?keeperAttributes:outfieldAttributes;
     for(const a of names){
-      let v=(arch[a]??0)+.7*Q;
+      let v=(arch[a]??0)+(['diving','oneOnOne','sweeping','commanding','kicking','longShots','power','technique','freeKicks','penalties','longPassing','marking','interceptions','blocking','strength','sliding','recovery'].includes(a)?.4:.7)*Q;
       if(a==='finishing'&&r.g!=='GK'){v=arch[a]+.35*Q+ev*1.2*Math.log((r.goalRate+.02)/(norms[r.g].g+.02));if(ev>.15)measured.push(a)}
       if(a==='vision'&&r.g!=='GK'){v=arch[a]+.45*Q+ev*1.0*Math.log((r.assistRate+.02)/(norms[r.g].a+.02));if(ev>.15)measured.push(a)}
       if(a==='discipline'){v=-.9*zcard(r)*ev+.15*Q;if(ev>.15)measured.push(a)}
@@ -124,18 +181,83 @@ export function buildRatings(input){
       if((a==='aerial'||a==='heading')&&r.height){v=(arch[a]??0)*.6+.3*Q+.8*zh(r);measured.push(a)}
       if(a==='pace'&&r.age!=null)v+=-.07*Math.max(0,r.age-28);
       if(a==='reflexes'){v=arch[a]+.6*Q+3*r.keeperForm*Math.min(1,ev*2);if(ev>.15)measured.push(a)}
+      // The finer skills lean on the broad attribute they belong to.
+      const lean={diving:['reflexes',.4],oneOnOne:['reflexes',.35],commanding:['aerial',.4],kicking:['distribution',.5],sweeping:['positioning',.3],marking:['positioning',.4],interceptions:['positioning',.35],blocking:['positioning',.3],sliding:['tackling',.45],recovery:['pace',.45],strength:['aerial',.25],longShots:['finishing',.35],power:['finishing',.2],technique:['dribbling',.4],freeKicks:['crossing',.3],penalties:['finishing',.35],longPassing:['passing',.45]}[a];
+      if(lean&&Number.isFinite(attrs[lean[0]]))v+=lean[1]*(Math.atanh(clamp((attrs[lean[0]]-65)/32,-.99,.99))*32/11-(arch[lean[0]]??0));
+      const spec=webAttribute[a],webZ=spec&&avgZ(wz,spec[1],spec[2]);
+      if(webZ!=null&&wev>.2){v+=spec[0]*wev*webZ;measured.push(a)}
+      const eaZ=eaAttribute[a]&&avgZ(wz,eaAttribute[a]);
+      if(eaZ!=null){v+=eaWeight*eaZ;measured.push(a)}
       attrs[a]=scale(v);
     }
+    // Character from the same evidence: cards for aggression; age, caps and career
+    // for composure and leadership; scoring against creating for ambition; the
+    // share of matches played in full for determination.
+    const ch=characterArchetypes[r.g],years=r.age==null?0:clamp((r.age-26)/6,-1,1.2);
+    const shotTaste=r.g==='GK'?0:ev*clamp(Math.log((r.goalRate+.03)/(r.assistRate+.03))-Math.log((norms[r.g].g+.03)/(norms[r.g].a+.03)),-1.5,1.5);
+    const personality={
+      aggression:ch.aggression+.35*(avgZ(wz,['eaAggression'])??0)+.8*zcard(r)*ev-.15*years+wev*(.4*(avgZ(wz,['fouls'])??0)+.2*(avgZ(wz,['duels'])??0)),
+      composure:ch.composure+.35*(avgZ(wz,['eaComposure'])??0)+.35*Q+.3*zc(r)+.35*years-.25*wev*(avgZ(wz,['dispossessed','errors'])??0),
+      flair:ch.flair+.25*Q-.2*years+.25*((attrs.dribbling??65)-65)/11+.3*wev*(avgZ(wz,['dribbles','chances'])??0),
+      ambition:ch.ambition+.8*shotTaste+.15*Q+.4*wev*(avgZ(wz,['shots'])??0),
+      leadership:ch.leadership+.4*zc(r)+.3*za(r)+.45*years+.3*zTrust(r)*ev,
+      determination:ch.determination+.35*zmpg(r)*ev+.25*zTrust(r)*ev+.15*Q};
     const w=weights[r.g],wsum=Object.values(w).reduce((x,y)=>x+y,0);
     const raw=Object.entries(w).reduce((t,[a,k])=>t+k*(attrs[a]??65),0)/wsum;
-    out[p.id]={qid:p.qid||null,group:r.g,raw,attrs,measured:[...new Set(measured)],
+    out[p.id]={qid:p.qid||null,group:r.g,raw:raw+levelWeight*Q,attrs,personality,measured:[...new Set(measured)],
       confidence:+clamp(.25+.5*ev+(r.careerApps?.15:0)+(r.height?.05:0)+(r.age!=null?.05:0),0,1).toFixed(2),
       evidence:{minutes:Math.round(r.minutes),caps:r.caps,careerApps:r.careerApps}};
   }
-  // Overall on a league-relative scale: mean 70, sd 6, separately normalised for keepers.
-  for(const keepers of [true,false]){
-    const list=Object.values(out).filter(o=>(o.group==='GK')===keepers),m=mean(list.map(o=>o.raw)),s=sd(list.map(o=>o.raw));
-    for(const o of list)o.overall=Math.round(clamp(70+6*(o.raw-m)/s,45,94));
+  // Overall on a league-relative scale: mean 70, sd 6 within each position, so a
+  // centre-back is compared with centre-backs and a striker with strikers (groups
+  // with fewer than 25 players are pooled with their line).
+  const lineOfGroup={GK:'GK',CB:'D',FB:'D',DF:'D',DM:'M',CM:'M',AM:'M',W:'F',ST:'F',FW:'F'};
+  const all=Object.values(out),pools=new Map();
+  for(const o of all){const own=all.filter(x=>x.group===o.group).length>=25?o.group:lineOfGroup[o.group];if(!pools.has(own))pools.set(own,[]);pools.get(own).push(o)}
+  for(const list of pools.values()){
+    // Each position is centred on its own mean (small generic groups too), on the pool's spread.
+    const s=sd(list.map(o=>o.raw)),centre={};
+    for(const o of list)if(!(o.group in centre)){const own=list.filter(x=>x.group===o.group);centre[o.group]=mean((own.length>=8&&o.group!=="DF"&&o.group!=="FW"?own:list).map(x=>x.raw))}
+    for(const o of list)o.overall=Math.round(clamp(70+6*(o.raw-centre[o.group])/s,45,94));
+  }
+  // Character on a league-relative scale: each trait has mean 65 and sd 10 across
+  // all players, so positions keep their differences and a typical player is neutral.
+  for(const k of personalityTraits){
+    const list=Object.values(out),m=mean(list.map(o=>o.personality[k])),s=sd(list.map(o=>o.personality[k]));
+    for(const o of list)o.personality[k]=Math.round(clamp(65+10*(o.personality[k]-m)/s,25,97));
+  }
+  // Specialties: what a player is clearly better at than others in his position
+  // (at least one standard deviation above the position's mean and 72 or more),
+  // at most three, strongest first. The match engine reads the attributes; these
+  // tags name them for the player page.
+  const tagOf={finishing:'finisher',heading:'aerial',dribbling:'dribbler',vision:'throughBalls',crossing:'crosser',longPassing:'longBalls',longShots:'longShots',
+    power:'powerShot',technique:'technique',freeKicks:'freeKicks',penalties:'penalties',pace:'pace',tackling:'tackling',positioning:'reading',marking:'marking',interceptions:'interceptions',blocking:'blocking',strength:'strength',sliding:'sliding',recovery:'recovery',passing:'passing',
+    reflexes:'shotStopper',commanding:'commanding',distribution:'distribution',oneOnOne:'oneOnOne',sweeping:'sweeper',diving:'diving',kicking:'kicking'};
+  // Finer skills are named only where a source measures them, not from level alone.
+  const fine=new Set(['longShots','power','technique','freeKicks','penalties','sliding','recovery','strength']);
+  const byGroup=new Map();for(const o of Object.values(out)){const g=lineOfGroup[o.group]==='GK'?'GK':o.group;if(!byGroup.has(g))byGroup.set(g,[]);byGroup.get(g).push(o)}
+  for(const list of byGroup.values()){
+    const pool=list.length>=15?list:Object.values(out).filter(x=>(x.group==='GK')===(list[0].group==='GK'));
+    const stat={};for(const k of Object.keys(tagOf)){const v=pool.map(o=>o.attrs[k]).filter(Number.isFinite);if(v.length)stat[k]=[mean(v),sd(v)]}
+    for(const o of list)o.specialties=Object.keys(tagOf).filter(k=>(k in (weights[o.group]||{})||k==='freeKicks'&&o.attrs[k]>=85)&&stat[k]&&Number.isFinite(o.attrs[k])&&o.attrs[k]>=72&&(o.attrs[k]-stat[k][0])/stat[k][1]>=1&&(!fine.has(k)||o.measured.includes(k)))
+      .sort((a,b)=>(o.attrs[b]-stat[b][0])/stat[b][1]-(o.attrs[a]-stat[a][0])/stat[a][1]).slice(0,3).map(k=>tagOf[k]);
+  }
+  // Captain (an estimate): in each squad, the regular player with the most
+  // leadership, experience and standing. The engine lets him steady team-mates.
+  const clubOf=Object.fromEntries(players.map(p=>[p.id,p.club])),squads=new Map();
+  for(const [id,o] of Object.entries(out)){const c=clubOf[id];if(!squads.has(c))squads.set(c,[]);squads.get(c).push(o)}
+  // Club captains known from public reporting (2025/26); used while the player is
+  // in the squad, otherwise the estimate below decides.
+  const knownCaptains={INT:'Lautaro',JUV:'Locatelli',NAP:'Di Lorenzo',ROM:'Pellegrini',ATA:'de Roon',LAZ:'Zaccagni',FIO:'Ranieri'};
+  const nameOf=Object.fromEntries(players.map(p=>[p.id,[p.en,p.original].filter(Boolean).join(' ')]));
+  for(const [club,name] of Object.entries(knownCaptains)){
+    const hit=Object.keys(out).find(id=>clubOf[id]===club&&nameOf[id]?.toLowerCase().includes(name.toLowerCase()));
+    if(hit){out[hit].captain=true;squads.delete(club)}
+  }
+  for(const list of squads.values()){
+    const pool=list.filter(o=>o.evidence.minutes>=300),pick=(pool.length?pool:list).reduce((best,o)=>{
+      const v=o.personality.leadership+.5*(o.attrs.experience??65)+.3*o.overall+o.evidence.minutes/400;return !best||v>best[0]?[v,o]:best},null);
+    if(pick){pick[1].captain=true;pick[1].captainEstimated=true}
   }
   for(const o of Object.values(out)){o.engine=engineValues(o);delete o.raw}
   return out;

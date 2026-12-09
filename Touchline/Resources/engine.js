@@ -483,7 +483,63 @@ function anchors(s,side,ball,elapsed){
     return {id,side,number:team.squad[id].number,keeper:i===0,...flip(pos(x,y),mirror)};
   }).filter(Boolean);
 }
+// Character and mood (model.personality, personalityVersion 1). Each player's
+// published character (Tools/player-ratings.mjs, 65 = typical) becomes z-units;
+// a player without one plays neutrally. Mood starts from the side's recent form
+// and moves with what happens to the player and the team: composed players swing
+// less, and a leader on the pitch softens team-mates' setbacks.
+function personaOf(p){
+  const r=p.ratings?.personality,z=k=>Number.isFinite(r?.[k])?clamp((r[k]-65)/11,-2.5,2.5):0;
+  return {aggression:z('aggression'),composure:z('composure'),flair:z('flair'),ambition:z('ambition'),leadership:z('leadership'),determination:z('determination')};
+}
+function moodShift(s,side,id,delta){
+  const t=s.teams[side],p=id&&t?.squad[id];if(!p?.persona)return;
+  const C=s.personality,steady=clamp(p.persona.composure,-1,2);
+  if(delta<0){
+    const leader=Math.max(0,...t.ids.filter(x=>x&&x!==id).map(x=>t.squad[x].persona?.leadership??0));
+    delta*=(1-C.composureSwing*steady)*(1-C.leaderShield*clamp(leader,0,2)/2);
+  }else delta*=1-.5*C.composureSwing*steady;
+  p.mood=clamp(p.mood+delta,-1,1);
+}
+function moodTeam(s,side,delta){for(const id of s.teams[side].ids)if(id)moodShift(s,side,id,delta)}
+function moodEvent(s,kind,side,a,b){
+  const other=1-side;
+  if(kind==='goal'){moodTeam(s,side,.12);moodTeam(s,other,-.15);moodShift(s,side,a,.4);if(b&&b!==a)moodShift(s,side,b,.2);moodShift(s,other,s.teams[other].ids[0],-.12)}
+  else if(kind==='ownGoal'){moodTeam(s,other,.12);moodTeam(s,side,-.15);moodShift(s,side,a,-.3)}
+  else if(kind==='save'){moodShift(s,side,a,-.05);moodShift(s,other,b,.1)}
+  else if(kind==='miss')moodShift(s,side,a,-.08);
+  else if(kind==='tackle'){moodShift(s,side,a,.05);moodShift(s,other,b,-.06)}
+  else if(kind==='intercept'){moodShift(s,side,a,.03);moodShift(s,other,b,-.04)}
+  else if(kind==='yellow')moodShift(s,side,a,-.1);
+  else if(kind==='red')moodTeam(s,side,-.12);
+}
+// How the player on the ball acts now: by character, mood and the score late on.
+function characterEffects(s,holder,side,minute){
+  const C=s.personality,me=holder.persona;
+  if(!me)return {shot:1,carry:1,risk:1,finish:1,penalty:1};
+  holder.mood+=(holder.moodBase-holder.mood)*C.moodRecovery;
+  const gap=s.score[side]-s.score[1-side],late=clamp((minute-55)/35,0,1),feel=holder.mood;
+  const behind=gap<0?late*(1+C.determinationPush*clamp(me.determination,-1,2)):0,ahead=gap>0?late:0,tight=Math.abs(gap)<=1?late:0;
+  const nerves=1-.5*clamp(me.composure,-1,1);
+  return {
+    shot:Math.exp(C.ambitionShot*me.ambition+C.behindAmbition*behind*(1+clamp(me.ambition,-1,2)*.5)+C.moodShot*feel),
+    carry:Math.exp(C.flairCarry*me.flair+C.behindFlair*behind*(1+clamp(me.flair,-1,2)*.5)+C.moodCarry*feel),
+    risk:Math.exp(-C.flairRisk*me.flair+C.aheadSafety*ahead*nerves-C.behindRisk*behind),
+    finish:Math.exp(C.composureFinish*me.composure*tight+C.moodFinish*feel-C.nervesFinish*tight*Math.max(0,-me.composure)),
+    penalty:Math.exp(C.composurePenalty*me.composure+.5*C.moodFinish*feel)};
+}
+// A defender's challenge: aggressive players foul more, more still when frustrated
+// (behind late or in a bad mood), and are booked more often.
+function challengeTemper(s,p,side,minute){
+  const C=s.personality,me=p.persona;if(!me)return {foul:1,card:1};
+  const gap=s.score[side]-s.score[1-side],late=clamp((minute-55)/35,0,1);
+  // Centred so a league of average tempers fouls as often as before.
+  const frustration=(gap<0?late:0)+Math.max(0,-p.mood)-C.frustrationMean;
+  return {foul:Math.exp(C.aggressionFoul*me.aggression+C.frustration*frustration*(1+.5*clamp(me.aggression,0,2))),
+    card:Math.exp(C.aggressionCard*me.aggression+.5*C.frustration*frustration)};
+}
 function addEvent(s,kind,side,a=null,b=null){
+  if(s.personalityVersion===1)moodEvent(s,kind,side,a,b);
   s.events.push({id:s.events.length,kind,side,a,b,time:s.play,half:s.half,minute:s.half===1?Math.min(45,1+Math.floor(s.inHalf/60)):Math.min(90,46+Math.floor(s.inHalf/60)),added:Math.max(0,Math.floor((s.inHalf-2700)/60)+1)});
   if(s.rulesVersion===2&&['half','full','abandoned'].includes(kind))s.events.at(-1).added=Math.max(0,Math.ceil((s.inHalf-2700)/60));
 }
@@ -529,6 +585,63 @@ function shotOrigin(previous,side,shooter,half,time){
   if(previous.kind!=='pass'||previous.b!==shooter)return 'loose';
   return previous.move==='cross'?'cross':previous.move==='long'?'long':'pass';
 }
+// Pass and shot types (model.playTypes, measured by Tools/fit-play-types.mjs on
+// Wyscout's Serie A events). Positions are in the attacking direction, 105x68.
+// Crosses: a ground/driven cross, an early cross from the 45-degree channel, a
+// high cross from the byline, and a cut-back pulled from the byline. Other passes:
+// a through ball behind the line, a long ball from the back on the counter, a
+// switch of play, another long ball, or a short pass.
+function passTypeOf(o,d,c={}){
+  const dx=d.x-o.x,dy=Math.abs(d.y-o.y),len=Math.hypot(dx,dy),dc=Math.abs(d.y-34),box=d.x>=88.5&&dc<=20.16;
+  if(c.cross){
+    if(o.x>=92&&dx<=1&&box&&!c.high)return 'cutback';
+    if(!c.high)return 'lowCross';
+    return o.x>=88?'bylineCross':'earlyCross';
+  }
+  if(c.through&&dx>=5)return 'through';
+  if(len>=30&&dx>=20&&o.x<52.5&&c.counter)return 'counterLong';
+  if(len>=30&&dy>=30)return 'switch';
+  if(len>=30)return 'long';
+  return 'short';
+}
+function shotTypeOf(o,c={}){
+  if(c.penalty)return 'penalty';
+  if(c.freeKick)return 'freeKick';
+  if(c.header)return 'header';
+  const inBox=o.x>=88.5&&Math.abs(o.y-34)<=20.16;
+  if(c.rebound)return 'rebound';
+  if(c.oneOnOne)return 'oneOnOne';
+  if(c.aerial)return 'volley';
+  return inBox?'box':'longRange';
+}
+// Which attribute makes a player good at each type (1-100, 65 typical).
+const passSkill={lowCross:'crossing',earlyCross:'crossing',bylineCross:'crossing',cutback:'vision',through:'vision',counterLong:'longPassing',switch:'longPassing',long:'longPassing',short:'passing'};
+const shotSkill={longRange:'longShots',header:'heading',volley:'technique',rebound:'finishing',oneOnOne:'finishing',placed:'technique',power:'power',freeKick:'freeKicks',penalty:'penalties'};
+const passTypeStat={through:'throughBalls',counterLong:'counterBalls',switch:'switches',lowCross:'lowCrosses',earlyCross:'earlyCrosses',bylineCross:'bylineCrosses',cutback:'cutbacks'};
+// Skill relative to the player's position (model.playTypes.norms: the league mean
+// of each attribute per rating group), so a typical centre-back's tackling or a
+// typical striker's finishing is neutral and only real differences change play.
+let skillNorms=null;
+function skillZ(p,key){
+  const r=p?.ratings,v=r?.attrs?.[key];if(!Number.isFinite(v))return 0;
+  const m=skillNorms?.[r.group]?.[key]??65;return clamp((v-m)/11,-3,3);
+}
+// Team tactics: route (-1 patient build-up with through balls, +1 direct long balls
+// on the counter) and delivery (-1 low crosses and cut-backs, +1 high crosses).
+function passTypePreference(type,I,T,holder,receiver,counter){
+  let v=(T.skill??.25)*skillZ(holder,passSkill[type]);
+  const route=I?.route??0,delivery=I?.delivery??0;
+  if(type==='through')v+=-(T.route??.5)*route+(T.counterThrough??.3)*(counter?1:0);
+  if(type==='counterLong')v+=(T.route??.5)*route;
+  if(type==='long'||type==='switch')v+=.5*(T.route??.5)*route;
+  if(type==='short')v+=-.25*(T.route??.5)*route;
+  if(type==='lowCross'||type==='cutback')v+=-(T.delivery??.5)*delivery;
+  if(type==='earlyCross'||type==='bylineCross')v+=(T.delivery??.5)*delivery;
+  // A tall target invites a high cross; a small one a ball on the ground.
+  if(type==='earlyCross'||type==='bylineCross')v+=(T.target??.2)*skillZ(receiver,'heading');
+  if(type==='lowCross'||type==='cutback')v-=(T.target??.2)*skillZ(receiver,'heading');
+  return v;
+}
 function manpowerRate(difference,params){
   if(!difference)return 1;
   const factor=difference>0?params.oneMore:params.oneFewer;
@@ -538,8 +651,10 @@ function manpowerRate(difference,params){
 // Team instructions are FM-style levers with football trade-offs. Each value is
 // -1, 0 or 1; all zero reproduces the calibrated engine exactly. Effect sizes live
 // in model.instructionEffects and are checked by Tools/calibrate-instructions.mjs.
-const instructionKeys=['mentality','pressing','tempo','width'];
-function neutralInstructions(){return {mentality:0,pressing:0,tempo:0,width:0}}
+// route: -1 patient build-up and through balls, +1 direct long balls on the counter.
+// delivery: -1 low crosses and cut-backs, +1 high crosses (early or from the byline).
+const instructionKeys=['mentality','pressing','tempo','width','route','delivery'];
+function neutralInstructions(){return {mentality:0,pressing:0,tempo:0,width:0,route:0,delivery:0}}
 function normalizeInstructions(value){
   const out=neutralInstructions();
   if(value&&typeof value==='object')for(const k of instructionKeys){
@@ -561,13 +676,13 @@ function aiInstructions(s){
   if(s.instructionVersion!==1||![0,1].includes(s.controlled))return;
   const side=1-s.controlled,t=s.teams[side],probs=s.strengthPlan?.probs;
   const win=probs?probs[side===0?0:2]:null,lose=probs?probs[side===0?2:0]:null;
-  const next={mentality:0,pressing:0,tempo:0,width:t.instructions?.width??0};
+  const next={mentality:0,pressing:0,tempo:0,width:t.instructions?.width??0,route:t.instructions?.route??0,delivery:t.instructions?.delivery??0};
   if(win!==null&&lose!==null){
     if(win<.25&&lose>.5){next.mentality=-1}
     else if(win>.55){next.pressing=1}
   }
   const gap=s.score[side]-s.score[1-side],minute=s.half===2?45+s.inHalf/60:s.inHalf/60;
-  if(gap<0&&minute>=70){next.mentality=1;next.tempo=1;next.pressing=Math.max(next.pressing,0)}
+  if(gap<0&&minute>=70){next.mentality=1;next.tempo=1;next.pressing=Math.max(next.pressing,0);if(minute>=80){next.route=1;next.delivery=1}}
   else if(gap>0&&minute>=80){next.mentality=-1;next.tempo=-1;next.pressing=0}
   t.instructions=next;
 }
@@ -683,6 +798,26 @@ function make(input){
     s.defenceStatsVersion=1;
     for(const team of teams)for(const p of Object.values(team.squad))
       Object.assign(p.stats,{clearances:0,aerialWon:0,claims:0,concededOnPitch:0});
+  }
+  // Pass and shot types (model.playTypes) with the trained process model.
+  if(model.playTypes?.version===1&&model.processModel){s.playTypeVersion=1;s.playTypes=model.playTypes}
+  if(model.personality?.version===1){
+    s.personalityVersion=1;s.personality={...model.personality};
+    // Morale before kickoff: recent form, the current run of wins or losses, and the
+    // crowd (home lifts, away weighs a little). A club's heritage (model.clubHeritage,
+    // its long-run level) steadies its players under pressure. Home and away morale
+    // are symmetric, so the forecast's home edge is not counted twice on average.
+    const C=s.personality,heritage=model.clubHeritage?.clubs||{};
+    teams.forEach((team,i)=>{
+      const f=input.teamForm?.[i],form=Number.isInteger(f?.games)&&f.games>0?clamp(((f.attack||0)-(f.defence||0))*2.5,-.35,.35):0;
+      const run=Number.isInteger(f?.run)?clamp(f.run,-5,5)/5:0,crowd=s.neutral?0:(i===0?1:-1)*(C.crowdMood??0);
+      const base=clamp(form+(C.streakMood??0)*run+crowd,-.6,.6),pedigree=clamp(heritage[team.club]??0,-2,2)*(C.heritageComposure??0);
+      team.heritage=heritage[team.club]??0;
+      for(const p of Object.values(team.squad)){p.persona=personaOf(p);p.persona.composure+=pedigree;
+          // The captain leads: more leadership on the pitch and a steadier head.
+          if(p.ratings?.captain){p.persona.leadership+=C.captainLeadership??.6;p.persona.composure+=C.captainComposure??.2}
+          p.moodBase=base;p.mood=base}
+    });
   }
   const b=pos(52.5,34);const points=teams.flatMap((t,i)=>anchors(s,i,b,0));Object.assign(points.find(p=>p.id===s.owner),b);
   s.motion={begin:0,end:0,from:points,to:points,ballFrom:b,ballTo:b,travel:1,delay:0};
@@ -901,6 +1036,48 @@ function sampleInjuries(s,dt){
   const withdraw=random(stream)<(p.injury==='continues'?.55:.32);
   injuryStop(s,side,id,withdraw);
 }
+function awardCorner(s,side,y){
+  const t=s.teams[side],ids=t.ids.slice(1).filter(Boolean);
+  // The best crosser takes it: published crossing where known, otherwise passing skill.
+  const score=id=>{const p=t.squad[id];return (p.ratings?.attrs?.crossing??65)/100+p.skill.pass};
+  s.side=side;s.owner=ids.sort((a,b)=>score(b)-score(a))[0];s.assist=null;s.restart='corner';
+  s.cornerSide=y<34?0:1;
+  addEvent(s,'corner',side,s.owner);
+}
+// Who attacks a delivery: centre-backs and strikers go up, weighted by aerial ability.
+function aerialWeight(p,P){
+  const role=p.role==='DF'?P.engine.cornerDF:p.role==='FW'?1.4:p.role==='GK'?0:.7;
+  return role*((p.ratings?.attrs?.aerial??65)/65)**2;
+}
+function setPieceDelivery(s,side,ball,dir,points,op,P){
+  const t=s.teams[side],other=1-side,taker=t.squad[s.owner],corner=s.restart==='corner';
+  const loc=id=>points.find(p=>p.id===id);
+  const start=corner?flip(pos(104.3,s.cornerSide?67.2:.8),dir):ball;
+  Object.assign(loc(taker.id)||{},start);
+  const spot=flip(pos(94+random(s)*6,28+random(s)*12),dir);
+  const runners=t.ids.slice(1).filter(id=>id&&id!==taker.id);
+  const receiver=weighted(s,runners.map(id=>({id,w:aerialWeight(t.squad[id],P)})),x=>x.w).id;
+  taker.stats.passes++;if('crosses' in taker.stats)taker.stats.crosses++;
+  s.restart=null;delete s.cornerSide;
+  const keeper=op.squad[op.ids[0]],skill=(taker.ratings?.attrs?.crossing??65)/65;
+  if(random(s)<clamp(P.engine.cornerWin*skill*Math.sqrt(aerialWeight(t.squad[receiver],P)/1.4),.05,.8)){
+    // The attacker wins the first contact; the next action is a header or shot from a cross.
+    taker.stats.completed++;
+    Object.assign(loc(receiver)||{},spot);
+    s.owner=receiver;s.assist=taker.id;addEvent(s,'pass',side,taker.id,receiver);s.events.at(-1).move='cross';
+    if(s.defenceStatsVersion===1)t.squad[receiver].stats.aerialWon=(t.squad[receiver].stats.aerialWon||0)+1;
+  }else{
+    // Defenders or the keeper deal with it and the ball is cleared to the edge of the box.
+    const defenders=op.ids.filter(Boolean),claim=random(s)<.18&&op.ids[0];
+    const winner=claim?op.ids[0]:weighted(s,defenders.slice(1).map(id=>({id,w:aerialWeight(op.squad[id],P)})),x=>x.w).id;
+    const stats=op.squad[winner].stats;
+    if(s.defenceStatsVersion===1){if(claim)stats.claims++;else{stats.clearances++;stats.aerialWon++}}
+    else stats.interceptions++;
+    Object.assign(loc(winner)||{},spot);
+    s.side=other;s.owner=winner;s.assist=null;addEvent(s,'intercept',other,winner,taker.id);
+  }
+  return {target:spot,travel:Math.max(.8,dist(start,spot)/18)};
+}
 function action(s){
   const start=s.elapsed,indirectSetup=s.restart==='indirect';
   aiInstructions(s);
@@ -931,12 +1108,16 @@ function action(s){
   const loc=id=>points.find(p=>p.id===id),holder=t.squad[s.owner]||t.squad[onPitch(s,side)[0]];
   s.owner=holder.id;let carrier=loc(holder.id);
   if(!carrier){s.owner=t.ids.find(Boolean);carrier=loc(s.owner)}
+  const typed=s.playTypeVersion===1;skillNorms=typed?s.playTypes.norms||null:null;
   const receiverIDs=onPitch(s,side).filter(id=>id!==s.owner),opponents=onPitch(s,other).map(id=>{
     const defender=op.squad[id],lane=defender.playingTraits?.interceptionFrequency;
-    return {...old.get(id)||loc(id),speed:(4.6+2.4*defender.skill.work)*movementFactor(defender,32000,.8,.32),
-      laneDelay:.7-.20*(lane??0)};
+    // Reading passes cuts reaction time; recovery pace adds speed.
+    const read=typed?.05*skillZ(defender,'interceptions'):0,recover=typed?1+.03*skillZ(defender,'recovery'):1;
+    return {...old.get(id)||loc(id),speed:(4.6+2.4*defender.skill.work)*movementFactor(defender,32000,.8,.32)*recover,
+      laneDelay:.7-.20*(lane??0)-read};
   });
   const near=nearest(opponents,ball);
+  const tackler=op.squad[near.id];
   const style=holder.playingTraits;
   const contested=s.traitVersion===1&&(dir?ball.x-near.x:near.x-ball.x)>=-1&&
     Math.abs(near.y-ball.y)<=5&&dist(near,ball)<=8;
@@ -955,6 +1136,11 @@ function action(s){
   const levelRisk=plan && s.half===2 && s.score[0]===s.score[1]
     ? plan.lateRisk*clamp((s.inHalf-900)/900,0,1) : 0;
   const ip=instructionPair(s,side),I=ip?.own,J=ip?.opp,E=ip?.e;
+  // Pass and shot types: a move started by winning the ball in the own half within
+  // the last ten seconds is a counter-attack.
+  const PT=s.playTypeVersion===1?s.playTypes:null,TT=PT?.tactics||{};
+  if(PT&&s.possession?.side!==side)s.possession={side,time:s.play,x:o.x};
+  const counter=PT?s.play-s.possession.time<=10&&s.possession.x<52.5:false;
   // Attacking sides create more but also leave more space; the opponent's mentality
   // opens or closes the game for this side.
   const instructionShots=ip?Math.exp(E.shotOwn*I.mentality+E.shotAllowed*J.mentality+E.tempoShots*I.tempo+E.pressShots*J.pressing):1;
@@ -971,26 +1157,34 @@ function action(s){
   const origin=context||P?shotOrigin(s.events.at(-1),side,holder.id,s.half,s.play):null;
   const minute=(s.half===1?0:45)+s.inHalf/60;
   const choice=P?processAction(P,o,origin,s.score[side]-s.score[other],minute):null;
+  const mind=s.personalityVersion===1?characterEffects(s,holder,side,minute):null;
   const deliveryZone=context?.shotDelivery[inBox?'box':'outside'];
   // receiverIDs excludes the ball holder; sending-offs already remove passing options.
   const contextRate=context?(sp?1:context.shotRates[side])*manpowerRate(receiverIDs.length+1-opponents.length,context.manpower)
     *(P?1:deliveryZone.reception[origin]??1):1;
   // The learned model already knows how location and delivery change the shot rate.
-  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate)
-    :clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
+  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate*(mind?mind.shot:1)*(PT&&!inBox?Math.exp((TT.longShotAppetite??.12)*skillZ(holder,'longShots')):1)*(PT&&dist(near,ball)<=5?Math.exp(-(TT.marking??.08)*skillZ(tackler,'marking')):1))
+    :(mind?mind.shot:1)*clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
   // Defenders contest the ball more cautiously inside the penalty area. Calibrated
   // against 9,994 fouls and 126 penalty kicks in Wyscout's 380-match Italian sample.
   const challengeRate=op.squad[near.id].stats.yellow>0 ? .50 : 1;
   // With a trained policy, fouls in the box follow the attack's chance rate too: sides
   // that create more get more penalties, so penalties do not flatten the forecast.
   const challenge=s.decisionVersion>=3 ? (inBox ? (P?.engine.foulBoxRate!==undefined?P.engine.foulBoxRate*opportunity:.0025) : P?.engine.foulRate??.0325) : (inBox ? .00122 : .035);
-  const foulChance=(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1);
+  const temper=s.personalityVersion===1?challengeTemper(s,op.squad[near.id],other,minute):null;
+  const foulChance=(typed?Math.exp(.1*skillZ(tackler,'sliding')-.1*skillZ(tackler,'tackling')):1)*(temper?temper.foul:1)*(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1);
   const shot=random(s);const last=s.owner,delivery=s.passRestart;
   if(delivery)delete s.passRestart;
-  if(penalty||(!s.restart&&!delivery&&shot<shotChance&&!isKeeper)){
+  // Set pieces (trained policies with cornerWin): a free kick within shooting range can be struck directly.
+  const setPieces=P?.engine.cornerWin!==undefined;
+  const directFreeKick=setPieces&&s.restart==='freeKick'&&o.x>=74&&Math.abs(o.y-34)<=20&&!isKeeper&&random(s)<P.engine.freeKickShot*clamp((o.x-74)/14,.35,1);
+  if(penalty||directFreeKick||(!s.restart&&!delivery&&shot<shotChance&&!isKeeper)){
     // Conditional on taking an open-play shot, shot/shotChance is uniform on [0,1).
     // A player in controlled ground possession cannot head their own dribble.
-    const header=P?!penalty&&shot/shotChance<(P.header[inBox?'box':'outside'][origin]??0)
+    const prevPass=PT&&s.events.at(-1)?.kind==='pass'&&s.events.at(-1).side===side&&s.events.at(-1).b===holder.id?s.events.at(-1).passType:null;
+    // A ball on the ground is rarely headed; a high cross more often than the average cross.
+    const heightScale=prevPass==='lowCross'||prevPass==='cutback'?(TT.lowHeader??.4):prevPass==='earlyCross'||prevPass==='bylineCross'?(TT.highHeader??1.43):1;
+    const header=P?!penalty&&!directFreeKick&&shot/shotChance<(P.header[inBox?'box':'outside'][origin]??0)*heightScale
       :context?!penalty&&shot/shotChance<(deliveryZone.header[origin]??0)
       :Math.abs(o.y-34)>12&&random(s)<.28;
     const keeper=op.squad[op.ids[0]];
@@ -1001,7 +1195,28 @@ function action(s){
     // Space to set the ball and a central sight of goal reward a better chance.
     const clearLook=profile&&!penalty?clamp(dist(near,ball)/6,0,1)*clamp(1-Math.abs(o.y-34)/20,0,1):0;
     const oddsScale=profile&&!penalty?profile.openPlayOdds+profile.clearLookBonus*clearLook:1;
-    const prob=oddsScale===1?baseProb:baseProb*oddsScale/(1+baseProb*(oddsScale-1));
+    // Shot type: data odds against location xG (rebounds and one-on-ones beat it,
+    // volleys fall short), then the shooter's own skill at that kind of shot.
+    let shotType=null,typeOdds=1;
+    if(PT){
+      const rebound=!penalty&&!directFreeKick&&s.lastShot?.side===side&&s.play-s.lastShot.time<=6&&inBox;
+      const oneOnOne=(prevPass==='through'||origin==='carry'&&counter)&&inBox&&Math.abs(o.y-34)<=11&&dist(near,ball)>3;
+      const aerial=['earlyCross','bylineCross','long','switch','counterLong'].includes(prevPass);
+      shotType=shotTypeOf(o,{penalty,freeKick:directFreeKick,header,rebound,oneOnOne,aerial});
+      if(shotType==='box'){
+        // Power or placement: the shooter's taste, and power from further out.
+        const power=skillZ(holder,'power')-skillZ(holder,'technique')+(105-o.x>12?.6:-.4);
+        shotType=random(s)<1/(1+Math.exp(-power))?'power':'placed';
+      }
+      const data=PT.shots?.[shotType==='power'||shotType==='placed'?'box':shotType];
+      typeOdds=(data?(data.odds??1)*(TT.oddsNorm??1):1)*Math.exp((TT.shotSkill??.08)*skillZ(holder,shotSkill[shotType]));
+      // A close defender who blocks well, and the keeper's reach and one-on-one skill.
+      if(!penalty&&!directFreeKick&&dist(near,ball)<=4)typeOdds*=Math.exp(-(TT.blocking??.06)*skillZ(tackler,'blocking'));
+      typeOdds*=Math.exp(-(TT.keeperDiving??.04)*skillZ(keeper,'diving')-(shotType==='oneOnOne'?(TT.keeperOneOnOne??.1)*skillZ(keeper,'oneOnOne'):0));
+      s.lastShot={side,time:s.play};
+    }
+    const odds=oddsScale*(mind?penalty?mind.penalty:mind.finish:1)*typeOdds;
+    const prob=odds===1?baseProb:baseProb*odds/(1+baseProb*(odds-1));
     holder.stats.shots++;const goal=random(s)<prob, on=goal||random(s)<(profile&&!penalty?P?.engine.savedMissRate??profile.savedMissRate:s.referee ? .285 : .31);
     if(s.traitVersion===1&&!goal&&!penalty){
       const previous=s.events.at(-1);
@@ -1011,16 +1226,24 @@ function action(s){
     target=flip(pos(104.3,34+(random(s)-.5)*(on?6:17)),dir);
     if(goal){holder.stats.goals++;keeper.stats.conceded++;concededOnPitch(s,op);s.score[side]++;if(s.assist&&s.assist!==last)t.squad[s.assist].stats.assists++;addEvent(s,'goal',side,last,s.assist);if(s.referee)delayRestart(s,36+Math.floor(random(s)*20));else s.stoppages+=36}
     else if(on){keeper.stats.saves++;addEvent(s,'save',side,last,keeper.id)}else addEvent(s,'miss',side,last);
+    // A parried save or a blocked or deflected shot goes behind for a corner.
+    const corner=setPieces&&!goal&&!penalty&&random(s)<(on?P.engine.cornerSave:P.engine.cornerMiss);
     if(context){
-      Object.assign(s.events.at(-1),{shotBody:header?'head':'foot',shotOrigin:penalty?'penalty':origin,expectedGoals:prob,shotZone:inBox?'box':'outside'});
+      if(shotType)s.events.at(-1).shotType=shotType;
+      Object.assign(s.events.at(-1),{shotBody:header?'head':'foot',shotOrigin:penalty?'penalty':directFreeKick?'freeKick':origin,expectedGoals:prob,shotZone:inBox?'box':'outside'});
       holder.stats.simXG+=prob;
       if(header){holder.stats.headedShots++;if(goal)holder.stats.headedGoals++;if(s.defenceStatsVersion===1)holder.stats.aerialWon++}
       if(!penalty&&origin==='cross')holder.stats.shotsAfterCross++;
     }
     s.side=other;s.owner=goal?op.ids.filter(Boolean).at(-1):keeper.id;s.assist=null;
-    const heldSave=s.rulesVersion===2&&on&&!goal;
+    const heldSave=s.rulesVersion===2&&on&&!goal&&!corner;
     s.restart=heldSave?null:goal?'centre':'keeper';
+    if(corner)awardCorner(s,side,o.y);
     dead=!heldSave;travel=Math.max(.6,dist(ball,target)/23);
+  }else if(s.restart==='corner'||setPieces&&s.restart==='freeKick'&&o.x>=68&&(Math.abs(o.y-34)>=14||o.x>=80)&&random(s)<P.engine.freeKickCross){
+    // Corner or wide free kick: a delivery into the box, contested in the air.
+    const res=setPieceDelivery(s,side,ball,dir,points,op,P);
+    target=res.target;travel=res.travel;dead=false;
   }else if(s.restart){
     const isCentre=s.restart==='centre',indirect=s.restart==='indirect';
     target=isCentre?pos(52.5,34):s.restart==='freeKick'||indirect?ball:loc(s.owner);
@@ -1034,7 +1257,7 @@ function action(s){
     if(s.referee){
       const challenger=loc(near.id);
       challenger.x=ball.x;challenger.y=clamp(ball.y+.8,.8,67.2);
-      const severity=random(s),caution=severity>=.0032 && severity<(P?.engine.cardRate??.148);
+      const severity=random(s),caution=severity>=.0032 && severity<(P?.engine.cardRate??.148)*(temper?temper.card:1);
       const dismissal=severity<.0032?'straight':caution&&offender.stats.yellow>=1?'secondYellow':null;
       if(caution)addEvent(s,'yellow',other,offender.id);
       if(dismissal){addEvent(s,'red',other,offender.id);s.events.at(-1).reason=dismissal}
@@ -1051,9 +1274,12 @@ function action(s){
       if(red){offender.stats.red=1;offender.exited=s.play;op.ids[op.ids.indexOf(near.id)]=null;points=points.filter(p=>p.id!==near.id)}
       addEvent(s,red?'red':'yellow',other,near.id);}
     }
-  }else if(!delivery&&random(s)<(P?P.engine.carryScale*choice.carry/(choice.pass+choice.carry):.245)*(contested?1+.65*(style?.dribbleFrequency??0):1)&&!isKeeper){
+  }else if(!delivery&&random(s)<(P?P.engine.carryScale*choice.carry/(choice.pass+choice.carry):.245)*(contested?1+.65*(style?.dribbleFrequency??0):1)*(mind?mind.carry:1)&&!isKeeper){
     if(contested)holder.stats.dribbleAttempts++;
-    target=flip(pos(o.x+4+random(s)*9*run,o.y+(random(s)-.5)*10),dir);const carryRisk=P?.engine.carryRisk??.04,risk=clamp(carryRisk+(.20-Math.min(.2,dist(near,target)/60)),carryRisk,carryRisk+.2);
+    target=flip(pos(o.x+4+random(s)*9*run,o.y+(random(s)-.5)*10),dir);const carryRisk=P?.engine.carryRisk??.04;
+    // The duel: the defender's tackling, sliding and strength against the carrier's dribbling and strength.
+    const duel=typed?Math.exp(.15*((skillZ(tackler,'tackling')+skillZ(tackler,'sliding')+skillZ(tackler,'strength'))/3-(skillZ(holder,'dribbling')+skillZ(holder,'strength'))/2)):1;
+    const risk=clamp((carryRisk+(.20-Math.min(.2,dist(near,target)/60)))*duel,carryRisk*.6,carryRisk+.25);
     if(random(s)<risk){op.squad[near.id].stats.tackles++;s.side=other;s.owner=near.id;s.assist=null;addEvent(s,'tackle',other,near.id,last)}
     else {addEvent(s,'carry',side,last);if(contested)s.events.at(-1).move='takeOn'}
     travel=dt;
@@ -1088,6 +1314,16 @@ function action(s){
       }
       const direct=ip?1+E.direct*(I.mentality+I.tempo)/2:1,caution=ip?1-E.caution*I.mentality:1;
       const features=P?passFeatures(o,flip(dest,dir),fit):null;
+      let type=null;
+      if(PT){
+        const d=flip(dest,dir),isCross=P?features[8]===1:cross;
+        // Height of a cross: the data's share of high crosses, the side's delivery
+        // instruction and the crosser's and target's skills.
+        const high=isCross&&random(s)<1/(1+Math.exp(-((TT.highBase??.32)+(TT.delivery??.5)*(I?.delivery??0)+(TT.target??.2)*(skillZ(t.squad[id],'heading')-skillZ(holder,'technique')*.5))));
+        const through=modern&&!beyond&&advance>=12&&length<=40&&d.x>=line+1&&d.x>=70;
+        type=passTypeOf(o,d,{cross:isCross,high,through,counter});
+        preference+=passTypePreference(type,I,TT,holder,t.squad[id],counter);
+      }
       // A pass is judged by what it is worth if it arrives and what it costs if it is cut out.
       let value=0;
       if(P?.value){
@@ -1095,16 +1331,16 @@ function action(s){
         value=(P.engine.valueWeight+P.engine.valueSkill*(holder.skill.pass-.8))*gain*100;
       }
       // The learned destination model replaces the hand-set forward, threat and length terms.
-      const weight=P?Math.exp(clamp(dot(P.destination.coef,features)+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution+support+preference+value,-8,6))
+      const weight=P?Math.exp(clamp(dot(P.destination.coef,features)+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution*(mind?mind.risk:1)+support+preference+value,-8,6))
         :Math.exp(clamp(advance*.052*direct+gain*13-length*.026-risk*2.4*caution+support+preference,-5,4));
-      return {id,dest,risk,beyond,cross:P?features[8]===1:cross,length,features,weight:beyond?weight*(P?P.engine.offsideWeight:.028):weight}});
+      return {id,dest,risk,beyond,type,cross:P?features[8]===1:cross,length,features,weight:beyond?weight*(P?P.engine.offsideWeight:.028):weight}});
     const pick=weighted(s,options,x=>x.weight);target=pick.dest;travel=dist(ball,target)/15;holder.stats.passes++;
     const long=s.traitVersion===1&&pick.length>=30;
     if(long)holder.stats.longPasses++;
     if(pick.cross)holder.stats.crosses++;
     const instructionRisk=ip?E.pressPass*J.pressing+E.tempoPass*I.tempo:0;
     const success=P?clamp(1/(1+Math.exp(-(P.success.intercept+dot(P.success.coef,[...pick.features,o.x/105,origin==='loose'?1:0])
-        +P.engine.successShift+P.engine.successSkill*(holder.skill.pass-.8)-P.engine.successRisk*pick.risk)))-instructionRisk,.3,.985)
+        +P.engine.successShift+P.engine.successSkill*(holder.skill.pass-.8)-P.engine.successRisk*pick.risk+(pick.type&&pick.type!=='short'?(TT.passSkill??.15)*skillZ(holder,passSkill[pick.type]):0)-(pick.type==='through'?(TT.sweeping??.15)*skillZ(op.squad[op.ids[0]],'sweeping'):pick.type==='earlyCross'||pick.type==='bylineCross'?(TT.commanding??.15)*skillZ(op.squad[op.ids[0]],'commanding'):0))))-instructionRisk,.3,.985)
       :clamp(holder.skill.pass+.13-pick.risk*.31-(dist(ball,target)/270)*.28-instructionRisk,.48,.975);
     if(random(s)<success){
       if(pick.beyond){
@@ -1118,6 +1354,7 @@ function action(s){
       }else{
         holder.stats.completed++;s.assist=last;s.owner=pick.id;addEvent(s,'pass',side,last,pick.id);
         if(pick.cross||long)s.events.at(-1).move=pick.cross?'cross':'long';
+        if(pick.type){s.events.at(-1).passType=pick.type;const k=passTypeStat[pick.type];if(k)holder.stats[k]=(holder.stats[k]||0)+1}
       }
     }
     else{
@@ -1136,6 +1373,10 @@ function action(s){
         else stats.interceptions++;
         if(s.defenceStatsVersion===1&&!interceptor.keeper&&(pick.cross||long&&own.x>=70))stats.aerialWon++;
         addEvent(s,'intercept',other,interceptor.id,last);
+        // A ball cut out in the defenders' own box can go behind for a corner.
+        if(P?.engine.cornerWin!==undefined&&!interceptor.keeper&&own.x>=88.5&&Math.abs(own.y-34)<=20.16&&random(s)<P.engine.cornerClear){
+          awardCorner(s,side,flip(target,dir).y);dead=true;
+        }
       }
     }
   }
@@ -1275,11 +1516,13 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
 // data only: numbers for known engine parameters, each inside a safe range. Anything
 // else is refused and the bundled parameters stay in use. Matches already started
 // keep the parameters frozen into their state.
-const policyLevel=1;
+// Level 2: set pieces (corners, direct and crossed free kicks).
+const policyLevel=2;
 const policyBounds={tempoOffset:[0,6],shotScale:[.1,2],boxShotScale:[.2,3],carryScale:[.3,4],riskWeight:[.2,8],
   successSkill:[0,10],successRisk:[0,5],lengthBias:[-2,3],crossBias:[-2,4],offsideWeight:[.01,1.5],successShift:[-2,2],
   boxBias:[-4,2],valueWeight:[-2,4],valueSkill:[0,10],foulRate:[.005,.1],foulBoxRate:[.0002,.08],cardRate:[.03,.4],
-  savedMissRate:[.05,.6],carryRisk:[0,.2],shotDF:[.3,4],shotMF:[.3,4]};
+  savedMissRate:[.05,.6],carryRisk:[0,.2],shotDF:[.3,4],shotMF:[.3,4],
+  cornerClear:[0,.9],cornerSave:[0,.9],cornerMiss:[0,.6],cornerWin:[.02,.9],cornerDF:[.3,6],freeKickShot:[0,1],freeKickCross:[0,1]};
 const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.5,1.5]};
 function withPolicy(base,policy){
   const pm=base?.processModel,engine=policy?.engine,bundled=pm?.selfPlay?.version??0;
@@ -1299,6 +1542,6 @@ function withPolicy(base,policy){
   const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
   return {...base,strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},selfPlay}};
 }
-g.Engine={configure:m=>{model=m},withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
+g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
 })(globalThis);
 

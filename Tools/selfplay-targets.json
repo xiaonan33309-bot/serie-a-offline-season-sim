@@ -19,7 +19,8 @@
    "fouls": 12.902,
    "yellow": 2.181,
    "red": 0.104,
-   "goals": 1.36
+   "goals": 1.36,
+   "corners": 4.893
   },
   "goalsPerMatch": 2.719,
   "conversion": 0.1141,
@@ -108,7 +109,9 @@
    "offsides": 2.13,
    "carries": 37.23,
    "fouls": 13.15,
-   "penalties": 0.17
+   "penalties": 0.17,
+   "corners": 5.15,
+   "freeKickShots": 0.55
   },
   "passAccuracy": 0.8327,
   "onTargetShare": 0.3485,

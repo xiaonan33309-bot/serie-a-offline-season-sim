@@ -15,7 +15,7 @@ test('balanced instructions reproduce the calibrated engine exactly',()=>{
   const {instructionEffects,...without}=model;
   const a=play(without),b=play(model);
   assert.equal(b.instructionVersion,1);
-  assert.deepEqual(b.teams.map(t=>t.instructions),[{mentality:0,pressing:0,tempo:0,width:0},{mentality:0,pressing:0,tempo:0,width:0}]);
+  assert.deepEqual(b.teams.map(t=>t.instructions),[{mentality:0,pressing:0,tempo:0,width:0,route:0,delivery:0},{mentality:0,pressing:0,tempo:0,width:0,route:0,delivery:0}]);
   assert.deepEqual(a.score,b.score);
   assert.deepEqual(a.events.map(e=>[e.kind,e.time,e.a]),b.events.map(e=>[e.kind,e.time,e.a]));
 });
@@ -24,9 +24,9 @@ test('instructions validate values and change only the named levers',()=>{
   Engine.configure(model);
   const g=Engine.make(input({controlled:0}));
   Engine.tactics(g,0,'instructions',{mentality:1,width:-1});
-  assert.deepEqual(g.teams[0].instructions,{mentality:1,pressing:0,tempo:0,width:-1});
+  assert.deepEqual(g.teams[0].instructions,{mentality:1,pressing:0,tempo:0,width:-1,route:0,delivery:0});
   Engine.tactics(g,0,'instructions',{pressing:1});
-  assert.deepEqual(g.teams[0].instructions,{mentality:1,pressing:1,tempo:0,width:-1});
+  assert.deepEqual(g.teams[0].instructions,{mentality:1,pressing:1,tempo:0,width:-1,route:0,delivery:0});
   assert.throws(()=>Engine.tactics(g,0,'instructions',{mentality:2}),/control/);
   assert.throws(()=>Engine.tactics(g,1,'instructions',{mentality:1}),/control/);
 });
@@ -44,9 +44,9 @@ test('the opposing manager sits deep as an underdog and chases a late deficit',(
 
 test('attacking football raises goals at both ends over many matches',()=>{
   Engine.configure(model);
-  const total=ins=>{let gf=0,ga=0;for(let i=1;i<=60;i++){const g=Engine.make(input({seed:i*7919,instructions:[ins,{}]}));Engine.advance(g,110000);gf+=g.score[0];ga+=g.score[1]}return [gf,ga]};
+  const total=ins=>{let gf=0,ga=0;for(let i=1;i<=120;i++){const g=Engine.make(input({seed:i*7919,instructions:[ins,{}]}));Engine.advance(g,110000);gf+=g.score[0];ga+=g.score[1]}return [gf,ga]};
   const [bf,ba]=total({}),[af,aa]=total({mentality:1}),[df,da]=total({mentality:-1});
   assert.ok(af+aa>df+da,`attacking ${af+aa} vs defensive ${df+da}`);
-  assert.ok(af>df&&aa>da);
+  assert.ok(af>df&&aa>da,`for ${af} vs ${df}, against ${aa} vs ${da}`);
   assert.ok(bf+ba>0);
 });

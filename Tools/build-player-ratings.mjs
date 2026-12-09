@@ -89,26 +89,45 @@ export async function gather(){
     }
     career[p.id]=c;
   }
+  // Web evidence gathered just before (Tools/web-evidence.mjs): detailed positions
+  // replace generic ones, and this season's counts are the mean of the sources.
+  const wURL=new URL('Tools/web-evidence.json',root);
+  const web=fs.existsSync(wURL)?JSON.parse(fs.readFileSync(wURL)).players:{};
+  for(const p of players)if(web[p.id]?.positions?.length)p.positions=web[p.id].positions;
+  for(const [id,w] of Object.entries(web)){
+    const st=seasons[0].stats[id];if(!st)continue;
+    for(const k of ['minutes','goals','assists','yellow','red'])if(Number.isFinite(w[k])&&Number.isFinite(st[k]))st[k]=Math.round((st[k]+w[k])/2);
+      else if(Number.isFinite(w[k])&&st[k]==null)st[k]=w[k];
+  }
   const table=Ratings.season({params:model.ratingModel.params,history,clubs:season.clubs,fixtures:season.fixtures}).table;
   const clubs=Object.fromEntries(table.map(t=>[t.club,{attack:t.attack,defence:t.defence}]));
-  return {asOf,players,seasons,career,clubs};
+  return {asOf,players,seasons,career,clubs,web};
 }
 
 export function ratingsFile(input,players){
   const day=input.asOf.replace(/-/g,'');
   return {format:1,version:Number(day),generatedAt:input.asOf,
     method:'Touchline player ratings v1 (Tools/player-ratings.mjs): position archetypes + latent level + measured public evidence; overall league-relative, mean 70',
-    sources:['it.wikipedia.org club season articles (CC BY-SA 4.0)','Wikidata (CC0)','Touchline dynamic club ratings'],
+    sources:['it.wikipedia.org club season articles (CC BY-SA 4.0)','Wikidata (CC0)','Touchline dynamic club ratings','public football statistics websites, averaged (Tools/web-evidence.mjs)'],
     players:Object.fromEntries(Object.entries(players).map(([id,o])=>[id,o]))};
 }
 
 if(import.meta.url===`file://${process.argv[1]}`){
-  const input=await gather();
+  let input;
+  if(process.argv.includes('--offline')){
+    input=JSON.parse(fs.readFileSync(new URL('Tools/rating-input.json',root)));
+    const wURL=new URL('Tools/web-evidence.json',root);input.web=fs.existsSync(wURL)?JSON.parse(fs.readFileSync(wURL)).players:{};
+    for(const p of input.players)if(input.web[p.id]?.positions?.length)p.positions=input.web[p.id].positions;
+  }else input=await gather();
   const players=buildRatings(input),file=ratingsFile(input,players);
   const n=Object.keys(players).length,top=Object.entries(players).sort((a,b)=>b[1].overall-a[1].overall).slice(0,15);
   console.log(n,'players;',input.seasons.map(s=>s.season+': '+Object.keys(s.stats).length).join(', '),'; career records',Object.values(input.career).filter(c=>c.apps).length);
   for(const [id,o] of top)console.log(o.overall,input.players.find(p=>p.id===id).en,o.group,JSON.stringify(o.attrs));
   if(process.argv.includes('--write')){
+    // The open-licence inputs (Wikipedia statistics, Wikidata career) are kept so the
+    // algorithm can be re-run offline: node Tools/build-player-ratings.mjs --offline
+    const {web:_web,...open}=input;
+    fs.writeFileSync(new URL('Tools/rating-input.json',root),JSON.stringify(open)+'\n');
     const body=JSON.stringify(file)+'\n';
     fs.writeFileSync(new URL('Touchline/Resources/player-ratings.json',root),body);
     fs.mkdirSync(new URL('Models/',root),{recursive:true});

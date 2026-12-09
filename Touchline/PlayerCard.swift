@@ -98,7 +98,7 @@ enum CardRole {
         }
     }
     static let allKeys=["finishing","heading","dribbling","passing","vision","crossing","tackling","positioning","aerial",
-                        "pace","stamina","discipline","experience","reflexes","handling","distribution"]
+                        "pace","stamina","discipline","experience","reflexes","handling","distribution"]  // The finer skills are listed in the rating section below the card.
     @MainActor static func label(_ key:String,_ l:LeagueStore)->String {
         switch key {
         case "finishing": return l.tr("射门","Finishing","決定力")
@@ -117,6 +117,23 @@ enum CardRole {
         case "reflexes": return l.tr("反应","Reflexes","反応")
         case "handling": return l.tr("手型","Handling","キャッチ")
         case "distribution": return l.tr("出球","Distribution","配球")
+        case "longShots": return l.tr("远射","Long shots","ミドル")
+        case "power": return l.tr("力量","Shot power","シュート力")
+        case "technique": return l.tr("技术","Technique","テクニック")
+        case "freeKicks": return l.tr("任意球","Free kicks","FK")
+        case "penalties": return l.tr("点球","Penalties","PK")
+        case "longPassing": return l.tr("长传","Long passing","ロングパス")
+        case "marking": return l.tr("盯人","Marking","マーク")
+        case "interceptions": return l.tr("拦截","Interceptions","インターセプト")
+        case "blocking": return l.tr("封堵","Blocking","ブロック")
+        case "strength": return l.tr("对抗","Strength","フィジカル")
+        case "sliding": return l.tr("滑铲","Sliding tackle","スライディング")
+        case "recovery": return l.tr("回追","Recovery","戻り")
+        case "diving": return l.tr("扑救","Diving","ダイビング")
+        case "oneOnOne": return l.tr("单刀","One-on-ones","1対1")
+        case "sweeping": return l.tr("出击","Sweeping","飛び出し")
+        case "commanding": return l.tr("控区","Command of area","エリア支配")
+        case "kicking": return l.tr("开球","Kicking","キック")
         default: return key
         }
     }
@@ -124,7 +141,9 @@ enum CardRole {
     @MainActor static func short(_ key:String,_ l:LeagueStore)->String {
         let en:[String:String]=["finishing":"FIN","heading":"HEA","dribbling":"DRI","passing":"PAS","vision":"VIS","crossing":"CRO",
             "tackling":"TAC","positioning":"POS","aerial":"AER","pace":"PAC","stamina":"STA","discipline":"DSC","experience":"EXP",
-            "reflexes":"REF","handling":"HAN","distribution":"DST"]
+            "reflexes":"REF","handling":"HAN","distribution":"DST","longShots":"LSH","power":"POW","technique":"TEC","freeKicks":"FK",
+            "penalties":"PEN","longPassing":"LPA","marking":"MAR","interceptions":"INT","blocking":"BLK","strength":"STR","sliding":"SLI",
+            "recovery":"REC","diving":"DIV","oneOnOne":"1V1","sweeping":"SWP","commanding":"CMD","kicking":"KIC"]
         if l.language.resolved == .en { return en[key] ?? key }
         return label(key,l)
     }

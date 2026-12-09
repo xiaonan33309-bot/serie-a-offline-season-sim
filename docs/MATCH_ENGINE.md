@@ -33,7 +33,7 @@ The parameters are fitted by [fit-ratings.mjs](../Tools/fit-ratings.mjs) on a wa
 
 The app replays the bundled history plus this season's finished fixtures. A fixture's forecast uses only results from earlier days, so a past fixture shows what the model would have said before it was played. New results from the automatic update change all later forecasts.
 
-When a match starts, `strength: {goals, probs, asOf}` freezes a `strengthPlan` into the checkpoint. It replaces the static team model, the venue share and the recent-form multiplier: side `i` shoots `shotScale × (λi/1.35)^shotResponse` times as often and converts chances `finishScale × (λi/1.35)^finishResponse` times as well, before player skill, location, goalkeeper, score and manpower apply. Stronger sides therefore create more and better chances, as in shot and xG data. [calibrate-strength.mjs](../Tools/calibrate-strength.mjs) sets these four constants by playing the bundled season with the bundled squads: simulated goals regress on forecast goals with slope 0.96, the mean differs by 0.04 goals, and simulated home/draw/away rates of 42.2/26.4/31.4% compare with forecasts of 41.4/25.4/33.3%. On independent seeds the engine produced 2.86 goals, 26.3 shots and 8.6 attempts on target per match. Checkpoints without a strength plan keep the earlier team model and their original random sequence.
+When a match starts, `strength: {goals, probs, asOf}` freezes a `strengthPlan` into the checkpoint. It replaces the static team model, the venue share and the recent-form multiplier: side `i` shoots `shotScale × (λi/1.35)^shotResponse` times as often and converts chances `finishScale × (λi/1.35)^finishResponse` times as well, before player skill, location, goalkeeper, score and manpower apply. Stronger sides therefore create more and better chances, as in shot and xG data. [calibrate-strength.mjs](../Tools/calibrate-strength.mjs) sets these four constants by playing the bundled season with the bundled squads: simulated goals regress on forecast goals with slope 0.96, the mean differs by 0.04 goals, and simulated home/draw/away rates of 42.2/26.4/31.4% compare with forecasts of 41.4/25.4/33.3%. These figures are for decision version 3; the learned process below was recalibrated the same way. On independent seeds the engine produced 2.86 goals, 26.3 shots and 8.6 attempts on target per match. Checkpoints without a strength plan keep the earlier team model and their original random sequence.
 
 ## Players, lineups and team instructions
 
@@ -46,7 +46,7 @@ When a match starts, `strength: {goals, probs, asOf}` freezes a `strengthPlan` i
 ## Following one attack
 
 1. **Position the teams.** The 105 × 68 metre pitch uses an attacking coordinate system with the goal at `(105, 34)`. The teams switch ends at half-time. Formation slots follow the ball within bounds. The ball-side fullback can overlap, midfielders can offer support and the defending shape narrows. Players move toward these targets with finite speed. SpriteKit interpolates the committed motion for display.
-2. **Choose an action.** Ordinary decisions span three to seven simulated seconds, shortened at a half boundary. The engine considers a shot, a restart, a foul, a carry or a pass as the situation permits. The score and remaining time affect urgency. Playing short-handed changes available teammates, passing lanes and shot frequency. A numerical advantage disappears when both sides have the same number of players.
+2. **Choose an action.** Ordinary decisions follow the observed time between on-ball actions (decision version 4; three to seven seconds in earlier checkpoints), shortened at a half boundary. The engine considers a shot, a restart, a foul, a carry or a pass as the situation permits. The score and remaining time affect urgency. Playing short-handed changes available teammates, passing lanes and shot frequency. A numerical advantage disappears when both sides have the same number of players.
 3. **Pick a receiver.** For each teammate, the engine scores forward progress, change in expected threat (xT), pass length, interception risk, support and the players' habits. It samples from exponentially weighted choices. The xT surface uses 12 × 8 cells. The arrival model estimates whether defenders can reach the midpoint or end of a pass using reaction time, velocity and ball flight. A failed pass is intercepted at the first reachable quarter-flight sample when available. Offside is judged from the receiver's position at release and penalized when involved, with a direct goal-kick exception. [Expected threat model](https://socceraction.readthedocs.io/en/latest/documentation/valuing_actions/xT.html) · [Friends of Tracking pitch-control examples](https://github.com/Friends-of-Tracking-Data-FoTD/LaurieOnTracking)
 4. **Decide whether to shoot.** Distance upfield, team matchup, venue, score, the shooter's habits, recent form, manpower and the previous delivery determine the attempt rate. The venue plan allocates chances between the two sides using complementary factors `1 + tanh(edge / 2)` and `1 − tanh(edge / 2)`. A completed ball from a teammate is attributed to the shot only when the shooter received it, it was the immediately preceding event in the same half, and at most eight seconds elapsed. Cross, long-pass and ordinary-pass receptions have separate box and outside-box rates. A controlled dribble leads to a foot shot.
 5. **Resolve the attempt.** The location model uses logistic regression on an intercept, distance to goal divided by 15, angle subtended by the 7.32 m goal and a header indicator. The engine adjusts this base rate for finishing, opponent strength, goalkeeper ability and a clear look at goal. Its last open-play adjustment scales the odds: `pFinal = p × scale / (1 + p × (scale − 1))`. A fresh random draw determines the goal. Penalties use a separate base of 89 goals in 126 tagged Italian penalties, adjusted for taker and keeper. The final pre-outcome probability goes into the shooter's simulated xG. Own goals do not add an attempt or xG to a shooter.
@@ -123,6 +123,41 @@ assert.deepEqual(game.events, resumed.events);
 assert.deepEqual(engine.report(game), engine.report(resumed));
 console.log('Replay matched', game.score);
 ```
+
+## The learned match process
+
+New matches use decision version 4: the choices in an attack follow models trained on real match events rather than hand-set rules. [train-match-model.py](../Tools/train-match-model.py) fits them on the public Wyscout event data for 2017/18 (Pappalardo et al. 2019, CC BY 4.0): about 1,900 matches from Serie A, the Premier League, LaLiga, the Bundesliga, Ligue 1, the 2018 World Cup and Euro 2016. Serie A gameweeks 31–38 (80 matches) are held out from training and used only for validation. The models are stored in `model.json` under `processModel` and frozen into each new match, so a later refit never changes a match in progress.
+
+| Model | What it learns | Held-out check |
+| --- | --- | --- |
+| Action choice | Multinomial logistic regression for pass, carry/take-on or shot from the zone (nine depth bands, central, half-space and the box), how the player got the ball (pass, long ball, cross, own carry or loose ball), score and minute | Log loss 0.2877 against 0.3775 for constant rates; predicted shot share 2.31% against 2.34% |
+| Pass destination | Conditional logit over the 12 × 8 grid: forward and backward distance (each varying with the passer's depth), sideways distance, length, threat gained, the box, crosses and centrality. The engine scores each teammate's receiving point with it, then adds interception risk, support, habits and instructions | Per-cell log loss 3.6864 against 4.5643 for a uniform choice |
+| Pass success | Logistic regression on the same pass features, the passer's depth and whether the ball was won loose. The passer's skill and the defenders in the lane adjust it | AUC 0.7711; predicted completion 84.1% against 84.3% |
+| Tempo | The observed distribution of seconds between on-ball actions | — |
+| Headers | Share of shots that are headers by zone and delivery: crosses and loose balls in the box (aerial duels from set pieces) are headed about 39% of the time, a dribble almost never | — |
+| xG | Refitting the shot model on all seven competitions gave a held-out log loss of 0.2596 against 0.2592 for the existing Italian fit, so the existing coefficients stay | — |
+
+A few engine-side scales (`processModel.engine`) translate the learned rates to the engine's own positions and timing: seconds added to each action, a shot and a carry scale, a length and a cross preference, the offside penalty and a completion shift. [calibrate-process.mjs](../Tools/calibrate-process.mjs) sets them so that the bundled season matches the held-out real averages, and [compare-process.mjs](../Tools/compare-process.mjs) prints the comparison. Per team per match, over 760 simulated matches:
+
+| | Previous engine | Learned engine | Real Serie A (held out) |
+| --- | --- | --- | --- |
+| Passes | 374.74 | 429.99 | 432.94 |
+| Pass completion | 80.0% | 83.6% | 83.5% |
+| Crosses | 22.9 | 16.41 | 15.78 |
+| Long passes (≥ 30 m) | 84.61 | 70.05 | 72.01 |
+| Carries and take-ons | 115.18 | 36.36 | 36.41 |
+| Shots | 13.06 | 11.7 | 11.26 |
+| Headed shots | 0.48 | 1.93 | 1.73 |
+| Offsides | 2.07 | 1.93 | 1.99 |
+| Fouls | 13 | 14.31 | 13.04 |
+
+Results still come from the dynamic ratings. After the process change the strength plan was recalibrated (`shotResponse` 1.6, `finishResponse` 0.9, `finishScale` 0.95): on 1,520 matches simulated goals follow forecast goals with slope 0.946 (2.873 against 2.858 per match), home/draw/away rates are 40.5/24.8/34.7% against forecasts of 41.4/25.4/33.3%, and the ranked probability score against the forecasts is 0.1943 (0.1952 before). Pressing and tempo effects were retuned so that no instruction set wins points for free. Checkpoints saved with decision version 3 replay with the earlier rules.
+
+**Shooting when the chance is there.** The learned shot share is used as it is inside the penalty area (`boxShotScale` 1): a player in the central box shoots on about 71% of touches, against 73% in the real data. Only shots from outside the box are scaled to the engine's geometry (`shotScale`), and passes into the box that are not crosses carry a small penalty (`boxBias`), so the total number of shots stays at the real level instead of players passing around in front of goal.
+
+## Match speed
+
+A match can run at 1×, 2×, 4×, 8× or 16× the real clock; 4× is the default and plays 90 minutes in about 25. The speed changes only how fast the match clock moves, never the football. [device.js](../Touchline/Resources/device.js) keeps `pace = {speed, wall, sim}` in the checkpoint and maps the device clock onto match seconds; a change of speed re-anchors the mapping at the current moment, so the clock never jumps. A paused match resumes at the same match second and speed. The forecast full-time used for background wakes and `endedAt`, which settlement compares with the device clock, are in real time. Matches without `pace` run at 1×.
 
 ## Fitting and evaluating changes
 

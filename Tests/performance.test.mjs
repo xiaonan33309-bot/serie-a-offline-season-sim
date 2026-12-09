@@ -59,10 +59,13 @@ function mergeFrame(last,raw){
       for(const [i,p] of last.teams[side].players.entries()){
         p.played=team.played[i];p.yellow=team.yellow[i];p.appeared=team.appeared[i];
         if(team.fitness)p.fitness=team.fitness[i];
+        // As DisplayFrame.TeamUpdate.apply in Models.swift.
+        if(team.red)p.red=team.red[i];
+        if(team.injury)p.injury=team.injury[i];
       }
     });
   }
-  for(const key of ['clock','elapsed','interval'])last[key]=frame[key];
+  for(const key of ['clock','elapsed','interval','speed'])last[key]=frame[key];
   return last;
 }
 test('compact live frames reconstruct the full view including cards, edits, halftime, releases and full time',()=>{
@@ -78,7 +81,7 @@ test('compact live frames reconstruct the full view including cards, edits, half
     }
     const frame=Device.tickDisplay(f.id,t,revision);
     if(frame.game){last=frame.game;full++}
-    else {Object.assign(last,{elapsed:frame.elapsed,clock:frame.clock,interval:frame.interval});compact++}
+    else {Object.assign(last,{elapsed:frame.elapsed,clock:frame.clock,interval:frame.interval,speed:frame.speed});compact++}
     const expected=Device.tick(f.id,t);
     const changes=Device.tickChanges(f.id,t,cursor);
     if(changes.game)rosters++;

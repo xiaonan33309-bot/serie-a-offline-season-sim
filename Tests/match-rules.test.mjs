@@ -100,6 +100,8 @@ function foulState(straight,cautions){
 }
 function foulBy(index,{straight=false,cautions=0,shortHanded=false}={}){
   const s=game(),op=s.teams[1],id=op.ids[index];
+  // foulState counts the random draws of the earlier decision rules (one for the duration).
+  s.decisionVersion=3;delete s.process;
   if(shortHanded)for(const slot of [7,8,9,10])op.ids[slot]=null;
   op.squad[id].stats.yellow=cautions;
   for(const p of s.motion.to.filter(p=>p.side===1)){

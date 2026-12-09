@@ -1162,8 +1162,14 @@ function action(s){
   // receiverIDs excludes the ball holder; sending-offs already remove passing options.
   const contextRate=context?(sp?1:context.shotRates[side])*manpowerRate(receiverIDs.length+1-opponents.length,context.manpower)
     *(P?1:deliveryZone.reception[origin]??1):1;
+  // A striker on the ball in the box looks for goal first: forwards, closer and more
+  // central positions and an unmarked shooter tilt the odds towards the shot
+  // (model.playTypes.tactics box*; the learned model sees location but not role or space).
+  const boxLean=PT&&inBox&&!isKeeper?(holder.role==='FW'?TT.boxForward??0:0)
+    +(TT.boxClose??0)*clamp((o.x-88.5)/11,0,1)*(Math.abs(o.y-34)<9.16?1:.4)+(dist(near,ball)>3?TT.boxFree??0:0):0;
+  const lean=p=>boxLean?p*Math.exp(boxLean)/(1-p+p*Math.exp(boxLean)):p;
   // The learned model already knows how location and delivery change the shot rate.
-  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate*(mind?mind.shot:1)*(PT&&!inBox?Math.exp((TT.longShotAppetite??.12)*skillZ(holder,'longShots')):1)*(PT&&dist(near,ball)<=5?Math.exp(-(TT.marking??.08)*skillZ(tackler,'marking')):1))
+  const shotChance=P?Math.min(.95,lean(choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate*(mind?mind.shot:1)*(PT&&!inBox?Math.exp((TT.longShotAppetite??.12)*skillZ(holder,'longShots')):1)*(PT&&dist(near,ball)<=5?Math.exp(-(TT.marking??.08)*skillZ(tackler,'marking')):1)))
     :(mind?mind.shot:1)*clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
   // Defenders contest the ball more cautiously inside the penalty area. Calibrated
   // against 9,994 fouls and 126 penalty kicks in Wyscout's 380-match Italian sample.

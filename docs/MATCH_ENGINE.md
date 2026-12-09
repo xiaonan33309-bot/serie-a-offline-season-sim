@@ -245,6 +245,18 @@ titles through 2024/25).
 Events carry `passType` and `shotType`; players count throughBalls,
 counterBalls, switches, lowCrosses, earlyCrosses, bylineCrosses and cutbacks.
 
+### Shooting in the box
+
+The learned action model sees where the ball is but not who has it or how much
+space they have, so a striker in the box passed about four times in ten. Inside
+the box the shot odds are multiplied by `exp(boxForward + boxClose·closeness +
+boxFree)` (`model.playTypes.tactics`): `boxForward` 0.5 for forwards, `boxClose`
+1.4 scaled from the edge of the box to the six-yard line (0.4 of it for wide
+positions), and `boxFree` 0.6 when no defender is within 3 m. A central forward in
+the box now shoots about eight times in ten. Shots per team went from 10.0 to 12.1
+(real Serie A 11.3 to 12.5), and `strengthResponse` was refitted (finishScale 0.84,
+finishResponse 0.9) so goals still follow the forecast (2.85 against 2.86).
+
 ## Match speed
 
 A match can run at 1×, 2×, 4×, 8× or 16× the real clock; 4× is the default and plays 90 minutes in about 25. The speed changes only how fast the match clock moves, never the football. [device.js](../Touchline/Resources/device.js) keeps `pace = {speed, wall, sim}` in the checkpoint and maps the device clock onto match seconds; a change of speed re-anchors the mapping at the current moment, so the clock never jumps. A paused match resumes at the same match second and speed. The forecast full-time used for background wakes and `endedAt`, which settlement compares with the device clock, are in real time. Matches without `pace` run at 1×.

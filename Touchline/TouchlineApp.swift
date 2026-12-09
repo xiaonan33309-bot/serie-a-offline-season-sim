@@ -406,6 +406,18 @@ struct Matchday:View {
                 }
             }.font(.footnote.weight(.medium)).foregroundStyle(.white)
                 .padding(.horizontal,14).padding(.bottom,2)
+            // Starting (or getting back into) the simulation is the card's main
+            // action, so it sits right under the fixture instead of below the forecast.
+            if action == .start || action == .resume || action == .enter {
+                VStack(spacing:6) {
+                    FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
+                        .accessibilityIdentifier("matchday.start")
+                    if action == .start {
+                        Text(l.tr("随时可以开始，每场比赛只能模拟一次。","Start any time. Each fixture can be simulated once.","いつでも開始できます。各試合のシミュレーションは1回だけです。"))
+                            .font(.caption).foregroundStyle(.white.opacity(0.72))
+                    }
+                }.padding(.horizontal,12).padding(.bottom,12).padding(.top,4)
+            }
             if action == .lineup || action == .start {
                 ForecastPanel(fixture:f,dark:true).padding(.horizontal,14).padding(.bottom,10)
                 Rectangle().fill(.white.opacity(0.14)).frame(height:1)
@@ -413,16 +425,16 @@ struct Matchday:View {
                 Rectangle().fill(.white.opacity(0.14)).frame(height:1)
                 MatchdayLineupBoard(club:team,fixture:f.id,editable:action == .start)
             }
-            VStack(alignment:.leading,spacing:6) {
-                if case .unavailable(let message)=action {
-                    Text(l.message(message)).font(.footnote)
-                } else {
-                    FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
-                }
-                Text(l.tr("随时可以开始，每场比赛只能模拟一次。","Start any time. Each fixture can be simulated once.","いつでも開始できます。各試合のシミュレーションは1回だけです。"))
-                    .font(.caption).foregroundStyle(.white.opacity(0.72)).frame(maxWidth:.infinity,alignment:.leading)
-            }.padding(.horizontal,10).padding(.bottom,10).padding(.top,3)
-                .frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white)
+            if action != .start && action != .resume && action != .enter {
+                VStack(alignment:.leading,spacing:6) {
+                    if case .unavailable(let message)=action {
+                        Text(l.message(message)).font(.footnote)
+                    } else {
+                        FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
+                    }
+                }.padding(.horizontal,10).padding(.bottom,10).padding(.top,3)
+                    .frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white)
+            }
         }
         .background(LinearGradient(colors:[Color(hex:"173D34"),Color(hex:"102F28")],
                                    startPoint:.topLeading,endPoint:.bottomTrailing))
@@ -801,6 +813,7 @@ struct FixtureView:View{
                     VStack(alignment:.leading,spacing:10){
                         SectionTitle(title:l.tr("模拟比赛","Simulation","シミュレーション"),detail:managed ? l.tr("你执教","You manage","あなたが指揮") : l.tr("观战","Watch","観戦"),systemImage:"play.circle")
                         FixtureActionButton(f:f,action:action).buttonStyle(.borderedProminent).tint(Ink.green)
+                            .controlSize(.large).frame(maxWidth:.infinity)
                         if action == .start && managed {FixtureActionButton(f:f,action:.lineup)}
                         if action == .start {
                             Text(managed ? l.tr("你执教本队，可以换人和调整阵型。每场比赛只能模拟一次。","You manage this side, with substitutions and formation changes. Each fixture can be simulated once.","あなたが指揮し、交代やフォーメーション変更ができます。各試合のシミュレーションは1回だけです。")

@@ -242,6 +242,23 @@ export function buildRatings(input){
     for(const o of list)o.specialties=Object.keys(tagOf).filter(k=>stat[k]&&Number.isFinite(o.attrs[k])&&o.attrs[k]>=72&&(o.attrs[k]-stat[k][0])/stat[k][1]>=1&&(!fine.has(k)||o.measured.includes(k)))
       .sort((a,b)=>(o.attrs[b]-stat[b][0])/stat[b][1]-(o.attrs[a]-stat[a][0])/stat[a][1]).slice(0,3).map(k=>tagOf[k]);
   }
+  // Captain (an estimate): in each squad, the regular player with the most
+  // leadership, experience and standing. The engine lets him steady team-mates.
+  const clubOf=Object.fromEntries(players.map(p=>[p.id,p.club])),squads=new Map();
+  for(const [id,o] of Object.entries(out)){const c=clubOf[id];if(!squads.has(c))squads.set(c,[]);squads.get(c).push(o)}
+  // Club captains known from public reporting (2025/26); used while the player is
+  // in the squad, otherwise the estimate below decides.
+  const knownCaptains={INT:'Lautaro',JUV:'Locatelli',NAP:'Di Lorenzo',ROM:'Pellegrini',ATA:'de Roon',LAZ:'Zaccagni',FIO:'Ranieri'};
+  const nameOf=Object.fromEntries(players.map(p=>[p.id,[p.en,p.original].filter(Boolean).join(' ')]));
+  for(const [club,name] of Object.entries(knownCaptains)){
+    const hit=Object.keys(out).find(id=>clubOf[id]===club&&nameOf[id]?.toLowerCase().includes(name.toLowerCase()));
+    if(hit){out[hit].captain=true;squads.delete(club)}
+  }
+  for(const list of squads.values()){
+    const pool=list.filter(o=>o.evidence.minutes>=300),pick=(pool.length?pool:list).reduce((best,o)=>{
+      const v=o.personality.leadership+.5*(o.attrs.experience??65)+.3*o.overall+o.evidence.minutes/400;return !best||v>best[0]?[v,o]:best},null);
+    if(pick){pick[1].captain=true;pick[1].captainEstimated=true}
+  }
   for(const o of Object.values(out)){o.engine=engineValues(o);delete o.raw}
   return out;
 }

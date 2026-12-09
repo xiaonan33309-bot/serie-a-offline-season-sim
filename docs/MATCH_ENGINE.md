@@ -235,7 +235,10 @@ against the carrier's dribbling and strength decide a carry duel, sliding adds
 fouls and tackling removes them, a close marker lowers the chance to shoot and a
 close blocker the shot's odds; the keeper's diving lowers every shot's odds,
 one-on-one skill those of one-on-ones, sweeping the completion of through balls
-and command of the area that of high crosses. Club heritage (model.clubHeritage)
+and command of the area that of high crosses. Each squad has a captain (ratings `captain`: a known club captain while in the
+squad, otherwise the regular with the most leadership, experience and standing,
+marked `captainEstimated`). On the pitch the captain's leadership counts 0.6 sd
+higher and his composure 0.2 sd, so setbacks shake team-mates less. Club heritage (model.clubHeritage)
 is half the long-run rating level and half honours (Serie A, European and cup
 titles through 2024/25).
 

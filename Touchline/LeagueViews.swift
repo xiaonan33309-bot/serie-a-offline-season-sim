@@ -1120,6 +1120,11 @@ struct PlayerView:View{
             HStack(alignment:.firstTextBaseline,spacing:10) {
                 Text(String(r.overall)).font(.system(size:44,weight:.bold).monospacedDigit()).foregroundStyle(Ink.forest)
                 Text(l.tr("总评","Overall","総合")).font(.headline).foregroundStyle(Ink.green)
+                if r.captain == true {
+                    Text((r.captainEstimated == true ? "≈ " : "")+l.tr("队长","Captain","キャプテン"))
+                        .font(.caption.weight(.bold)).padding(.horizontal,8).padding(.vertical,3)
+                        .background(Ink.green.opacity(0.15),in:Capsule()).foregroundStyle(Ink.forest)
+                }
             }.accessibilityElement(children:.combine)
             ForEach(groups,id:\.0){item in
                 Text(item.0).font(.caption.weight(.semibold)).foregroundStyle(Ink.green)

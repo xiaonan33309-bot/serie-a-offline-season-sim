@@ -154,7 +154,6 @@ export function buildRatings(input){
       ambition:ch.ambition+.8*shotTaste+.15*Q,
       leadership:ch.leadership+.4*zc(r)+.3*za(r)+.45*years+.3*zTrust(r)*ev,
       determination:ch.determination+.35*zmpg(r)*ev+.25*zTrust(r)*ev+.15*Q};
-    for(const k of personalityTraits)personality[k]=scale(personality[k]);
     const w=weights[r.g],wsum=Object.values(w).reduce((x,y)=>x+y,0);
     const raw=Object.entries(w).reduce((t,[a,k])=>t+k*(attrs[a]??65),0)/wsum;
     out[p.id]={qid:p.qid||null,group:r.g,raw,attrs,personality,measured:[...new Set(measured)],
@@ -165,6 +164,12 @@ export function buildRatings(input){
   for(const keepers of [true,false]){
     const list=Object.values(out).filter(o=>(o.group==='GK')===keepers),m=mean(list.map(o=>o.raw)),s=sd(list.map(o=>o.raw));
     for(const o of list)o.overall=Math.round(clamp(70+6*(o.raw-m)/s,45,94));
+  }
+  // Character on a league-relative scale: each trait has mean 65 and sd 10 across
+  // all players, so positions keep their differences and a typical player is neutral.
+  for(const k of personalityTraits){
+    const list=Object.values(out),m=mean(list.map(o=>o.personality[k])),s=sd(list.map(o=>o.personality[k]));
+    for(const o of list)o.personality[k]=Math.round(clamp(65+10*(o.personality[k]-m)/s,25,97));
   }
   for(const o of Object.values(out)){o.engine=engineValues(o);delete o.raw}
   return out;

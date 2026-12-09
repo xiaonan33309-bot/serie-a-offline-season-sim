@@ -133,14 +133,13 @@ function shape(o,path='',depth=0,out=[]){
 const textCells=row=>[...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>m[1].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());
 if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--inspect')){
   const client=new PoliteClient({minDelay:4000});
-  for(const url of ['https://www.ea.com/games/ea-sports-fc/ratings?league=31','https://www.ea.com/games/ea-sports-fc/ratings?league=31&page=2']){
-    const r=await client.get(url);console.log('==',url,r.status??r.skipped,r.text?.length);
-    if(!r.text)continue;
-    const nd=nextData(r.text)?.props?.pageProps;
-    const txt=JSON.stringify(nd||{});
-    console.log('keys',Object.keys(nd||{}).join(' '));
-    for(const k of ['ratingDetails','items','players','totalItems']){const j=txt.indexOf('"'+k+'"');if(j>=0)console.log(k,txt.slice(j,j+3500))}
-    const rows=(r.text.split(/<table/i)[1]||'').split(/<tr/i).slice(1);console.log('row1',textCells(rows[1]||'').join(' | '),'|| row100',textCells(rows[100]||'').join(' | '));
-    console.log('paging',[...new Set(r.text.match(/href="[^"]*page=\d+[^"]*"/g)||[])].slice(0,10).join(' '));
-  }
+  const r=await client.get('https://www.ea.com/games/ea-sports-fc/ratings');
+  const nd=nextData(r.text)?.props?.pageProps;
+  console.log('params',JSON.stringify(nd?.params),'pageContext',JSON.stringify(nd?.pageContext).slice(0,600));
+  const aux=nd?.auxData?.defaultLocaleFilters||{};console.log('aux keys',Object.keys(aux).join(' '));
+  for(const [k,v] of Object.entries(aux))if(Array.isArray(v))console.log(k,JSON.stringify(v.filter(x=>/serie|ital/i.test(JSON.stringify(x))).slice(0,5)).slice(0,800));
+  console.log('filters',JSON.stringify(nd?.ratingsFilters).slice(0,2500));
+  console.log('hrefs',[...new Set(r.text.match(/href="[^"]*ratings[^"]*"/g)||[])].slice(0,40).join(' '));
+  const it=nd?.ratingDetails?.items?.[0];if(it)console.log('stat keys',Object.keys(it.stats).join(' '),'| team',JSON.stringify(it.team).slice(0,200),'| height',it.height);
+  console.log(JSON.stringify(await client.get('https://www.ea.com/robots.txt')).slice(0,1200));
 }

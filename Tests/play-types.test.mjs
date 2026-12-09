@@ -33,12 +33,19 @@ test('the attacking route instruction moves the mix between through balls and lo
   assert.ok(patient.through>direct.through*1.2,JSON.stringify({patient,direct}));
 });
 
-test('forwards on the ball in the box shoot more often than the location model alone says',()=>{
-  const share=m=>{Engine.configure(m);let fw=0,all=0;
-    for(let i=0;i<40;i++){const s=play(i);for(const t of s.teams)for(const p of Object.values(t.squad)){all+=p.stats.shots||0;if(p.role==='FW')fw+=p.stats.shots||0}}
-    return {fw,all}};
-  const tactics={...model.playTypes.tactics,boxForward:0,boxClose:0,boxFree:0};
-  const off=share({...model,playTypes:{...model.playTypes,tactics}}),on=share(model);
-  assert.ok(on.fw>off.fw*1.08,JSON.stringify({off,on}));
-  assert.ok(on.fw/on.all>off.fw/off.all,JSON.stringify({off,on}));
+test('in the box the shot goes to the better chance, and saves and blocks can be followed up',()=>{
+  const run=m=>{Engine.configure(m);const r={fw:0,box:0,xg:0,rebound:0,cutbackHeader:0};
+    for(let i=0;i<40;i++){const s=play(i);for(const [j,e] of s.events.entries()){
+      if(!e.shotType)continue;
+      if(e.shotZone==='box'&&e.shotOrigin!=='penalty'){r.box++;r.xg+=e.expectedGoals}
+      if(e.shotType==='rebound')r.rebound++;
+      if(e.shotBody==='head'&&s.events[j-1]?.passType==='cutback')r.cutbackHeader++;
+    }}
+    return {...r,meanXG:r.xg/r.box}};
+  const tactics={...model.playTypes.tactics,boxQuality:0,parry:0,cutbackHeader:.4};
+  const off=run({...model,playTypes:{...model.playTypes,tactics}}),on=run(model);
+  // Better-placed shots: chances from tight angles are passed on instead.
+  assert.ok(on.meanXG>off.meanXG*1.05,JSON.stringify({off,on}));
+  assert.ok(on.rebound>off.rebound*2,JSON.stringify({off,on}));
+  assert.equal(on.cutbackHeader,0);
 });

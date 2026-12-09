@@ -51,8 +51,10 @@ function attempt(s,seed){
   Engine.advance(copy,copy.start+copy.next);
   return copy.events.slice(s.events.length).find(e=>outcomes.has(e.kind));
 }
+// The first decision version keeps the fitted header shares from model.matchContext.
+function v3(state){state.decisionVersion=3;delete state.process;return state}
 test('a central cross can produce a header; new possession, a carry and stale deliveries remove it',()=>{
-  const fromCross=situation({});
+  const fromCross=v3(situation({}));
   let headedSeed;
   for(let seed=1;seed<=1000;seed++){
     const e=attempt(fromCross,seed);
@@ -63,11 +65,24 @@ test('a central cross can produce a header; new possession, a carry and stale de
     [{kind:'intercept'},'loose'],[{side:1},'loose'],[{b:'not-the-shooter'},'loose'],
     [{time:380},'loose'],[{half:2},'loose'],[{kind:'carry',a:fromCross.owner},'carry']
   ]){
-    const e=attempt(situation(previous),headedSeed);
+    const e=attempt(v3(situation(previous)),headedSeed);
     assert.equal(e?.shotOrigin,origin);assert.equal(e.shotBody,'foot');
   }
-  assert.equal(attempt(situation({move:'long'}),headedSeed)?.shotOrigin,'long');
-  assert.equal(attempt(situation({move:undefined}),headedSeed)?.shotOrigin,'pass');
+  assert.equal(attempt(v3(situation({move:'long'})),headedSeed)?.shotOrigin,'long');
+  assert.equal(attempt(v3(situation({move:undefined})),headedSeed)?.shotOrigin,'pass');
+});
+
+test('the learned process heads crosses and loose balls in the box, as in the event data, but never a dribble',()=>{
+  const bodies=(previous)=>{
+    const counts={head:0,foot:0};
+    for(let seed=1;seed<=1500;seed++){const e=attempt(situation(previous),seed);if(e)counts[e.shotBody]++}
+    return counts;
+  };
+  assert.equal(situation({}).decisionVersion,4);
+  const cross=bodies({}),loose=bodies({kind:'intercept'}),carry=bodies({kind:'carry',a:situation({}).owner}),pass=bodies({move:undefined});
+  for(const c of [cross,loose])assert.ok(c.head>0&&c.head/(c.head+c.foot)>.2,JSON.stringify(c));
+  assert.ok(pass.head/(pass.head+pass.foot)<.1,JSON.stringify(pass));
+  assert.ok(carry.head/(carry.head+carry.foot)<.02,JSON.stringify(carry));
 });
 
 test('penalty conversion and contact are independent of previous crosses, open-play form and man advantage',()=>{

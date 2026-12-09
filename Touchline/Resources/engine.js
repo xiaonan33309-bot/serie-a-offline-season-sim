@@ -330,6 +330,31 @@ function xG(p,side,header,fit=model){
   p=flip(p,side);const dx=Math.max(.15,105-p.x),dy=Math.abs(p.y-34),f=[1,Math.hypot(dx,dy)/15,Math.atan2(7.32*dx,dx*dx+dy*dy-3.66**2),header?1:0];
   return 1/(1+Math.exp(-fit.xg.reduce((sum,c,i)=>sum+c*f[i],0)));
 }
+// Learned match process (model.processModel, Tools/train-match-model.py). Positions are
+// in the attacking direction, 105x68 metres. Each function mirrors the training features.
+function processAction(P,o,origin,scoreDiff,minute){
+  const A=P.action,c=Math.abs(o.y-34),f=[];let k=0;
+  for(let i=0;i<A.xBins.length;i++)if(o.x>=A.xBins[i])k=i;
+  for(let i=0;i<A.xBins.length;i++)f.push(i===k?1:0);
+  const final=o.x>=70?1:0,inBox=o.x>=88.5&&c<=20.16?1:0;
+  f.push(final*(c<9.16),final*(c>=9.16&&c<20.16),inBox,inBox*(c<9.16));
+  for(const g of ['loose','long','carry','cross'])f.push(origin===g?1:0);
+  const d=clamp(scoreDiff,-2,2);
+  f.push(inBox*(origin==='cross'),d,d*clamp((minute-60)/30,0,1),minute/90);
+  const u=A.coef.map(w=>w.reduce((t,v,i)=>t+v*f[i],0)),top=Math.max(...u),z=u.map(v=>Math.exp(v-top)),sum=z[0]+z[1]+z[2];
+  return {pass:z[0]/sum,carry:z[1]/sum,shot:z[2]/sum};
+}
+function passFeatures(o,d,fit){
+  const dx=d.x-o.x,L=Math.hypot(dx,d.y-o.y)/10,oc=Math.abs(o.y-34),dc=Math.abs(d.y-34),ox=o.x/105,back=Math.max(0,-dx)/10;
+  const inBox=d.x>=88.5&&dc<=20.16?1:0,cross=o.x>=65&&oc>=18&&d.x>=88.5&&dc<=14?1:0;
+  return [dx/10,dx/10*ox,Math.abs(d.y-o.y)/10,L,L*L,L*ox,(xT(d,0,fit)-xT(o,0,fit))*10,inBox,cross,dc/34,back,back*ox];
+}
+const dot=(w,f)=>w.reduce((t,v,i)=>t+v*f[i],0);
+function sampleSeconds(s,dist){
+  let r=random(s);
+  for(let i=0;i<dist.length;i++){r-=dist[i];if(r<0)return i+1}
+  return dist.length;
+}
 // Spearman / Friends of Tracking arrival model, evaluated at the receiver and along the passing lane.
 function arrival(p,target,travel,vmax=6.2){
   const reaction=.7;const t=reaction+Math.hypot(target.x-p.x-(p.vx||0)*reaction,target.y-p.y-(p.vy||0)*reaction)/vmax;
@@ -406,7 +431,7 @@ function kitPair(h,a,match){
 function anchors(s,side,ball,elapsed){
   const team=s.teams[side],attack=s.side===side,mirror=(s.half===2?1:0)^side;
   let line=Infinity;
-  if(attack && s.decisionVersion===3 && s.motion){
+  if(attack && s.decisionVersion>=3 && s.motion){
     const opponent=s.teams[1-side];
     line=offsideLine(ball,s.motion.to.filter(p=>p.side!==side&&opponent.ids.includes(p.id)),mirror);
   }
@@ -569,7 +594,7 @@ function make(input){
   const teams=clubs.map((c,i)=>makeSide(c,players[i],drafts?.[i]?.shape||'4-3-3',drafts?.[i]?.ids,colors[i],drafts?.[i]?.bench));
   for(const team of teams)for(const p of Object.values(team.squad))p.stats.offsides=0;
   const s={version:1,rulesVersion:2,referee:{lost:0,delay:0,waiting:false},model:model.version,coefficients:{xg:model.xg,xt:model.xt,teamModel:model.teamModel},fixture:f.id,realKickoff:f.kickoff,start:now,verifiedAt:input.verifiedAt??now,seed:(seed>>>0)||1,rng:(seed>>>0)||1,
-    decisionVersion:3,reportNameVersion:2,controlled:input.controlled??-1,kitConfirmed:!!(kits?.[0]&&kits?.[1]),teams,score:[0,0],side:0,owner:teams[0].ids[9],assist:null,half:1,phase:'playing',play:0,inHalf:0,elapsed:0,next:0,stoppages:0,added:null,events:[],pending:[null,null],lastAction:'kickoff'};
+    decisionVersion:model.processModel?4:3,reportNameVersion:2,controlled:input.controlled??-1,kitConfirmed:!!(kits?.[0]&&kits?.[1]),teams,score:[0,0],side:0,owner:teams[0].ids[9],assist:null,half:1,phase:'playing',play:0,inHalf:0,elapsed:0,next:0,stoppages:0,added:null,events:[],pending:[null,null],lastAction:'kickoff'};
   if(input.dataMode)Object.assign(s,{dataMode:input.dataMode,dataChannel:input.dataChannel,rosterAsOf:input.rosterAsOf,availabilityAsOf:input.availabilityAsOf,usedCachedData:input.usedCachedData});
   if(input.incidentVersion===1 || input.dataMode){
     // Independent draws keep the calibrated football action sequence unchanged until an incident occurs.
@@ -583,6 +608,8 @@ function make(input){
   }
   const plan=venuePlan(teams,model);
   if(plan)s.venuePlan=plan;
+  // The learned process is frozen with the match so a later model refit cannot change it.
+  if(model.processModel){const {action,destination,success,tempo,header,engine}=model.processModel;s.process={action,destination,success,tempo,header,engine}}
   let strengthInput=input.strength;
   if(Array.isArray(strengthInput?.goals)&&strengthInput.goals.length===2){
     const effects=teams.map(t=>lineupEffect(Object.values(t.squad),t.ids,t.shape));
@@ -849,7 +876,9 @@ function sampleInjuries(s,dt){
 function action(s){
   const start=s.elapsed,indirectSetup=s.restart==='indirect';
   aiInstructions(s);
-  let duration=3+Math.floor(random(s)*5);
+  const P=s.decisionVersion===4?s.process:null;
+  // Seconds on the ball follow the observed time between on-ball actions.
+  let duration=P?Math.max(2,Math.floor(P.engine.tempoOffset+sampleSeconds(s,P.tempo.pass)+random(s))):3+Math.floor(random(s)*5);
   const tp=instructionPair(s,s.side);
   // A higher tempo releases the ball sooner; a patient side keeps it longer.
   if(tp&&tp.own.tempo)duration=Math.max(2,Math.round(duration*(1-tp.e.tempoTime*tp.own.tempo)));
@@ -885,14 +914,14 @@ function action(s){
     Math.abs(near.y-ball.y)<=5&&dist(near,ball)<=8;
   const fit=s.coefficients||model,o=flip(ball,dir),tm=fit.teamModel;
   const isKeeper=s.rulesVersion===2?s.owner===t.ids[0]:holder.role==='GK';
-  const plan=s.decisionVersion===3?s.venuePlan:null;
+  const plan=s.decisionVersion>=3?s.venuePlan:null;
   // A frozen strength plan carries the pre-match expected goals of both sides from
   // the dynamic ratings. It replaces the static team model, venue share and form.
   const sp=s.strengthPlan;
   const h=tm.teams[t.official]||[0,0],a=tm.teams[op.official]||[0,0];const strength=sp?1:Math.exp(clamp(h[0]+a[1]+(side||plan?0:tm.home),-.9,.9));
   const run=movementFactor(holder,23500,.72,.42);let target=ball,travel=1,dead=false,offsideReceiver=null;
   const urgency=s.play>4200 ? clamp(1+.09*(s.score[other]-s.score[side]),.85,1.23):1;
-  const closeChance=s.decisionVersion===3?1+.15*clamp((o.x-67)/26,0,1):1;
+  const closeChance=s.decisionVersion>=3?1+.15*clamp((o.x-67)/26,0,1):1;
   // Level teams can push for a winner from 60' on. The lead obtained from a shot
   // ends that phase immediately. Stoppage time and penalties follow the same rules.
   const levelRisk=plan && s.half===2 && s.score[0]===s.score[1]
@@ -911,23 +940,28 @@ function action(s){
   const shotRate=profile?profile.attemptRate*(holder.matchStyle?.shoot??1)*(1+chase):1;
   const inBox=o.x>=88.5&&Math.abs(o.y-34)<=20.16;
   const context=s.matchContext;
-  const origin=context?shotOrigin(s.events.at(-1),side,holder.id,s.half,s.play):null;
+  const origin=context||P?shotOrigin(s.events.at(-1),side,holder.id,s.half,s.play):null;
+  const minute=(s.half===1?0:45)+s.inHalf/60;
+  const choice=P?processAction(P,o,origin,s.score[side]-s.score[other],minute):null;
   const deliveryZone=context?.shotDelivery[inBox?'box':'outside'];
   // receiverIDs excludes the ball holder; sending-offs already remove passing options.
   const contextRate=context?(sp?1:context.shotRates[side])*manpowerRate(receiverIDs.length+1-opponents.length,context.manpower)
-    *(deliveryZone.reception[origin]??1):1;
-  const shotChance=clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
+    *(P?1:deliveryZone.reception[origin]??1):1;
+  // The learned model already knows how location and delivery change the shot rate.
+  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate)
+    :clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
   // Defenders contest the ball more cautiously inside the penalty area. Calibrated
   // against 9,994 fouls and 126 penalty kicks in Wyscout's 380-match Italian sample.
   const challengeRate=op.squad[near.id].stats.yellow>0 ? .50 : 1;
-  const challenge=s.decisionVersion===3 ? (inBox ? .0025 : .0325) : (inBox ? .00122 : .035);
+  const challenge=s.decisionVersion>=3 ? (inBox ? .0025 : .0325) : (inBox ? .00122 : .035);
   const foulChance=(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1);
   const shot=random(s);const last=s.owner,delivery=s.passRestart;
   if(delivery)delete s.passRestart;
   if(penalty||(!s.restart&&!delivery&&shot<shotChance&&!isKeeper)){
     // Conditional on taking an open-play shot, shot/shotChance is uniform on [0,1).
     // A player in controlled ground possession cannot head their own dribble.
-    const header=context?!penalty&&shot/shotChance<(deliveryZone.header[origin]??0)
+    const header=P?!penalty&&shot/shotChance<(P.header[inBox?'box':'outside'][origin]??0)
+      :context?!penalty&&shot/shotChance<(deliveryZone.header[origin]??0)
       :Math.abs(o.y-34)>12&&random(s)<.28;
     const keeper=op.squad[op.ids[0]];
     const keeperAbility=keeper.skill.keeper*(s.rulesVersion===2&&keeper.role!=='GK' ? .65 : 1);
@@ -962,7 +996,7 @@ function action(s){
     target=isCentre?pos(52.5,34):s.restart==='freeKick'||indirect?ball:loc(s.owner);
     if(indirect)Object.assign(carrier,ball);
     if(!indirect||dt===duration){
-      if(s.decisionVersion===3 && (s.restart==='keeper'||indirect))s.passRestart=indirect?'indirect':'goalKick';
+      if(s.decisionVersion>=3 && (s.restart==='keeper'||indirect))s.passRestart=indirect?'indirect':'goalKick';
       s.restart=null;addEvent(s,isCentre?'kickoff':'restart',side,s.owner);
     }
   }else if(!delivery&&random(s)<foulChance&&!isKeeper&&(!s.referee||dist(near,ball)<=near.speed*dt+1)){
@@ -987,7 +1021,7 @@ function action(s){
       if(red){offender.stats.red=1;offender.exited=s.play;op.ids[op.ids.indexOf(near.id)]=null;points=points.filter(p=>p.id!==near.id)}
       addEvent(s,red?'red':'yellow',other,near.id);}
     }
-  }else if(!delivery&&random(s)<.245*(contested?1+.65*(style?.dribbleFrequency??0):1)&&!isKeeper){
+  }else if(!delivery&&random(s)<(P?P.engine.carryScale*choice.carry/(choice.pass+choice.carry):.245)*(contested?1+.65*(style?.dribbleFrequency??0):1)&&!isKeeper){
     if(contested)holder.stats.dribbleAttempts++;
     target=flip(pos(o.x+4+random(s)*9*run,o.y+(random(s)-.5)*10),dir);const risk=clamp(.04+(.20-Math.min(.2,dist(near,target)/60)),.04,.24);
     if(random(s)<risk){op.squad[near.id].stats.tackles++;s.side=other;s.owner=near.id;s.assist=null;addEvent(s,'tackle',other,near.id,last)}
@@ -995,7 +1029,7 @@ function action(s){
     travel=dt;
   }else{
     const pressure=s.rulesVersion===2?clamp(1-dist(near,ball)/9,0,1):0;
-    const modern=s.decisionVersion===3;
+    const modern=s.decisionVersion>=3;
     const line=modern && delivery!=='goalKick'?offsideLine(ball,opponents,dir):Infinity;
     const ballThreat=xT(ball,dir,fit);
     const options=receiverIDs.map(id=>{
@@ -1023,13 +1057,19 @@ function action(s){
         preference+=(style.chanceCreation??0)*.85*clamp((endX-72)/18,0,1)*clamp(1-Math.abs(rel.y-34)/28,0,1)*(1-risk);
       }
       const direct=ip?1+E.direct*(I.mentality+I.tempo)/2:1,caution=ip?1-E.caution*I.mentality:1;
-      const weight=Math.exp(clamp(advance*.052*direct+gain*13-length*.026-risk*2.4*caution+support+preference,-5,4));
-      return {id,dest,risk,beyond,cross,length,weight:beyond?weight*.028:weight}});
+      const features=P?passFeatures(o,flip(dest,dir),fit):null;
+      // The learned destination model replaces the hand-set forward, threat and length terms.
+      const weight=P?Math.exp(clamp(dot(P.destination.coef,features)+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution+support+preference,-8,6))
+        :Math.exp(clamp(advance*.052*direct+gain*13-length*.026-risk*2.4*caution+support+preference,-5,4));
+      return {id,dest,risk,beyond,cross:P?features[8]===1:cross,length,features,weight:beyond?weight*(P?P.engine.offsideWeight:.028):weight}});
     const pick=weighted(s,options,x=>x.weight);target=pick.dest;travel=dist(ball,target)/15;holder.stats.passes++;
     const long=s.traitVersion===1&&pick.length>=30;
     if(long)holder.stats.longPasses++;
     if(pick.cross)holder.stats.crosses++;
-    const success=clamp(holder.skill.pass+.13-pick.risk*.31-(dist(ball,target)/270)*.28-(ip?E.pressPass*J.pressing+E.tempoPass*I.tempo:0),.48,.975);
+    const instructionRisk=ip?E.pressPass*J.pressing+E.tempoPass*I.tempo:0;
+    const success=P?clamp(1/(1+Math.exp(-(P.success.intercept+dot(P.success.coef,[...pick.features,o.x/105,origin==='loose'?1:0])
+        +P.engine.successShift+P.engine.successSkill*(holder.skill.pass-.8)-P.engine.successRisk*pick.risk)))-instructionRisk,.3,.985)
+      :clamp(holder.skill.pass+.13-pick.risk*.31-(dist(ball,target)/270)*.28-instructionRisk,.48,.975);
     if(random(s)<success){
       if(pick.beyond){
         const receiver=t.squad[pick.id],where=old.get(pick.id)||loc(pick.id);

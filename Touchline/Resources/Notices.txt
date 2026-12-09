@@ -19,7 +19,7 @@ Player labels, citizenship (P27), country for sport (P1532), football positions 
 
 Pietro Terracciano's preferred foot is also documented in AC Milan's official player profile. https://www.acmilan.com/it/squadre/prima-squadra-maschile/giocatori/pietro-terracciano
 
-Action data: Pappalardo et al., A public data set of spatio-temporal match events in soccer. Wyscout / Figshare, CC BY 4.0. Italian 2017/18 events transformed into shot coefficients, 12 × 8 expected-threat values, per-position action rates, shooting rates by on-field player count, and shooting and heading frequencies by preceding delivery. https://figshare.com/collections/Soccer_match_event_dataset/4415000 • https://creativecommons.org/licenses/by/4.0/
+Action data: Pappalardo et al., A public data set of spatio-temporal match events in soccer. Wyscout / Figshare, CC BY 4.0. Italian 2017/18 events transformed into shot coefficients, and 2017/18 events from Serie A, the Premier League, LaLiga, the Bundesliga, Ligue 1, the 2018 World Cup and Euro 2016 transformed into the learned match-process model (action choice, pass destination and success, tempo and header shares), 12 × 8 expected-threat values, per-position action rates, shooting rates by on-field player count, and shooting and heading frequencies by preceding delivery. https://figshare.com/collections/Soccer_match_event_dataset/4415000 • https://creativecommons.org/licenses/by/4.0/
 
 Team strengths: local implementation of time-weighted Dixon–Coles score modeling. https://doi.org/10.1111/1467-9876.00065
 

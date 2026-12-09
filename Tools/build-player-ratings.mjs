@@ -113,12 +113,21 @@ export function ratingsFile(input,players){
 }
 
 if(import.meta.url===`file://${process.argv[1]}`){
-  const input=await gather();
+  let input;
+  if(process.argv.includes('--offline')){
+    input=JSON.parse(fs.readFileSync(new URL('Tools/rating-input.json',root)));
+    const wURL=new URL('Tools/web-evidence.json',root);input.web=fs.existsSync(wURL)?JSON.parse(fs.readFileSync(wURL)).players:{};
+    for(const p of input.players)if(input.web[p.id]?.positions?.length)p.positions=input.web[p.id].positions;
+  }else input=await gather();
   const players=buildRatings(input),file=ratingsFile(input,players);
   const n=Object.keys(players).length,top=Object.entries(players).sort((a,b)=>b[1].overall-a[1].overall).slice(0,15);
   console.log(n,'players;',input.seasons.map(s=>s.season+': '+Object.keys(s.stats).length).join(', '),'; career records',Object.values(input.career).filter(c=>c.apps).length);
   for(const [id,o] of top)console.log(o.overall,input.players.find(p=>p.id===id).en,o.group,JSON.stringify(o.attrs));
   if(process.argv.includes('--write')){
+    // The open-licence inputs (Wikipedia statistics, Wikidata career) are kept so the
+    // algorithm can be re-run offline: node Tools/build-player-ratings.mjs --offline
+    const {web:_web,...open}=input;
+    fs.writeFileSync(new URL('Tools/rating-input.json',root),JSON.stringify(open)+'\n');
     const body=JSON.stringify(file)+'\n';
     fs.writeFileSync(new URL('Touchline/Resources/player-ratings.json',root),body);
     fs.mkdirSync(new URL('Models/',root),{recursive:true});

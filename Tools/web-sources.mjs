@@ -133,23 +133,13 @@ function shape(o,path='',depth=0,out=[]){
 const textCells=row=>[...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>m[1].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());
 if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--inspect')){
   const client=new PoliteClient({minDelay:4000});
-  const squad=await client.get('https://www.fotmob.com/teams/8636/squad/inter');
-  const links=[...new Set(squad.text?.match(/\/players\/\d+\/[a-z0-9-]+/g)||[])];
-  console.log('fotmob squad links',links.length,links.slice(0,40).join(' '));
-  const sd=squad.text&&nextData(squad.text);
-  if(sd){const txt=JSON.stringify(sd.props?.pageProps);const k=txt.indexOf('"squad"');console.log('squad json',k,txt.slice(k,k+2500))}
-  for(const link of links.filter(l=>/lautaro|barella|bastoni/.test(l)).slice(0,2)){
-    const pl=await client.get('https://www.fotmob.com'+link);const d=pl.text&&nextData(pl.text)?.props?.pageProps?.data;
-    if(!d){console.log('player',link,pl.skipped);continue}
-    console.log('player',link,JSON.stringify({positionDescription:d.positionDescription,playerInformation:d.playerInformation,traits:d.traits,mainLeague:d.mainLeague,statSeasons:d.statSeasons?.slice(0,2)}).slice(0,5000));
-    console.log('firstSeasonStats',JSON.stringify(d.firstSeasonStats).slice(0,9000));
-  }
-  const y=await client.get('https://sports.yahoo.com/soccer/serie-a/stats/individual/');
-  if(y.text){
-    const t=y.text.split(/<table/i)[1]||'';const rows=t.split(/<tr/i).slice(1);
-    console.log('yahoo header',textCells(rows[0]).join(' | '));console.log('yahoo row',textCells(rows[1]).join(' | '));
-    console.log('yahoo row html',rows[1].slice(0,1500));
-    console.log('yahoo hrefs',[...new Set(y.text.match(/href="[^"]*(individual|page|offset|count|sortStat)[^"]*"/g)||[])].slice(0,40).join(' '));
-    console.log('yahoo selects',(y.text.match(/<select[\s\S]{0,1500}?<\/select>/g)||[]).map(x=>x.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,400)).join(' || '));
+  for(const url of ['https://www.fantacalcio.it/statistiche-serie-a','https://www.fantacalcio.it/quotazioni-fantacalcio','https://www.livescore.com/en/football/italy/serie-a/stats/','https://www.foxsports.com/soccer/serie-a/stats','https://www.ea.com/games/ea-sports-fc/ratings?league=31']){
+    const r=await client.get(url);console.log('==',url,r.status??r.skipped,r.text?.length);
+    if(!r.text)continue;
+    for(const t of r.text.split(/<table/i).slice(1,4)){const rows=t.split(/<tr/i).slice(1);console.log('  table',rows.length,'|',textCells(rows[0]||'').slice(0,24).join(' | '),'||',textCells(rows[1]||'').slice(0,24).join(' | '),'||',textCells(rows[2]||'').slice(0,24).join(' | '))}
+    const nd=nextData(r.text);if(nd)console.log(shape(nd.props?.pageProps,'next').slice(0,120).join('\n'));
+    const scripts=[...r.text.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m=>m[1]).filter(x=>x.length>2000).map(x=>x.slice(0,300).replace(/\s+/g,' '));
+    console.log('  big scripts',scripts.length,scripts.slice(0,4).join(' ## '));
+    console.log('  links',[...new Set(r.text.match(/href="[^"]*(serie-a|squadre|statistiche|giocator|player)[^"]*"/g)||[])].slice(0,25).join(' '));
   }
 }

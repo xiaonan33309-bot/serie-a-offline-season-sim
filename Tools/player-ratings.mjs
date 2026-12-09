@@ -142,8 +142,10 @@ export function buildRatings(input){
     const ev=r.minutes/(r.minutes+1500);
     const wb=web[p.id],wz=wb?.z||{},wev=wb?.minutes>0?wb.minutes/(wb.minutes+600):0;
     // Market value and average match rating from the web sources lift or lower the level.
-    const webLevel=(Number.isFinite(wz.marketValue)?.35*wz.marketValue:0)+(Number.isFinite(wz.matchRating)?.3*wz.matchRating*wev:0);
-    const Q=(.9*zTrust(r)*ev+.45*(clubZ[p.club]??0)+.4*zc(r)+.25*za(r)+.35*zInv(r)*ev+ageCurve+webLevel)/(wb?1.5:1.35);
+    const webLevel=(Number.isFinite(wz.marketValue)?.5*wz.marketValue:0)+(Number.isFinite(wz.matchRating)?.35*wz.matchRating*Math.min(1,wev+.3):0);
+    // A veteran who still plays well is not marked down for age alone.
+    const ageLevel=ageCurve*(1-.6*wev*(Number.isFinite(wz.matchRating)&&wz.matchRating>0?1:0));
+    const Q=(.9*zTrust(r)*ev+.45*(clubZ[p.club]??0)+.4*zc(r)+.25*za(r)+.35*zInv(r)*ev+ageLevel+webLevel)/(wb?1.6:1.35);
     const attrs={},measured=[];
     const scale=v=>Math.round(clamp(65+11*v,20,97));
     const names=r.g==='GK'?keeperAttributes:outfieldAttributes;
@@ -179,9 +181,14 @@ export function buildRatings(input){
       confidence:+clamp(.25+.5*ev+(r.careerApps?.15:0)+(r.height?.05:0)+(r.age!=null?.05:0),0,1).toFixed(2),
       evidence:{minutes:Math.round(r.minutes),caps:r.caps,careerApps:r.careerApps}};
   }
-  // Overall on a league-relative scale: mean 70, sd 6, separately normalised for keepers.
-  for(const keepers of [true,false]){
-    const list=Object.values(out).filter(o=>(o.group==='GK')===keepers),m=mean(list.map(o=>o.raw)),s=sd(list.map(o=>o.raw));
+  // Overall on a league-relative scale: mean 70, sd 6 within each position, so a
+  // centre-back is compared with centre-backs and a striker with strikers (groups
+  // with fewer than 25 players are pooled with their line).
+  const lineOfGroup={GK:'GK',CB:'D',FB:'D',DF:'D',DM:'M',CM:'M',AM:'M',W:'F',ST:'F',FW:'F'};
+  const all=Object.values(out),pools=new Map();
+  for(const o of all){const own=all.filter(x=>x.group===o.group).length>=25?o.group:lineOfGroup[o.group];if(!pools.has(own))pools.set(own,[]);pools.get(own).push(o)}
+  for(const list of pools.values()){
+    const m=mean(list.map(o=>o.raw)),s=sd(list.map(o=>o.raw));
     for(const o of list)o.overall=Math.round(clamp(70+6*(o.raw-m)/s,45,94));
   }
   // Character on a league-relative scale: each trait has mean 65 and sd 10 across

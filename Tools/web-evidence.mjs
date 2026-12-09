@@ -83,7 +83,9 @@ async function fotmob(client,log){
   return out;
 }
 
-const cells=row=>[...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>m[1].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());
+const entities=t=>t.replace(/&#x([0-9a-f]+);/gi,(_,h)=>String.fromCodePoint(parseInt(h,16))).replace(/&#(\d+);/g,(_,d)=>String.fromCodePoint(Number(d)))
+  .replace(/&amp;/g,'&').replace(/&apos;|&#39;/g,"'").replace(/&quot;/g,'"').replace(/&nbsp;/g,' ');
+const cells=row=>[...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>entities(m[1].replace(/<[^>]+>/g,' ')).replace(/\s+/g,' ').trim());
 async function yahoo(client,log){
   const r=await client.get('https://sports.yahoo.com/soccer/serie-a/stats/individual/');
   if(r.skipped){log('yahoo',r.skipped);return []}
@@ -113,7 +115,9 @@ async function fantacalcio(client,log){
     for(const row of rows){
       const c=cells(row).filter(x=>x!=='');if(c.length<4)continue;
       const club=clubOf(c[1]);if(!club)continue;
-      const key=club+'|'+c[0];const e=out.get(key)||{source:'fantacalcio',club,name:c[0],rates:{}};read(e,c);out.set(key,e);n++;
+      // "Martinez L." -> "L. Martinez", the order the shared name matcher expects.
+      const name=c[0].replace(/^(.+?)\s+((?:[A-Z][a-z]?\.\s*)+)$/,'$2 $1');
+      const key=club+'|'+name;const e=out.get(key)||{source:'fantacalcio',club,name,rates:{}};read(e,c);out.set(key,e);n++;
     }
     log('fantacalcio',url,n,'rows');
   };
@@ -155,11 +159,20 @@ export function matchRow(row,byClub,births){
   // A source whose club codes we do not know: match the name across the league, uniquely.
   if(!row.club)return Feeds.matchPlayer(row.name,[...byClub.values()].flat());
   const squad=byClub.get(row.club)||[];if(!squad.length)return null;
-  const hit=Feeds.matchPlayer(row.name,squad);if(hit)return hit;
+  const hit=Feeds.matchPlayer(row.name,squad);
+  if(hit){
+    // A known birth date that disagrees rules the match out; a match on a shared
+    // first name only (no common surname) needs the birth date to agree.
+    const born=births[hit.qid];
+    if(row.birthDate&&born&&born!==row.birthDate)return null;
+    const last=plain(row.name).split(' ').at(-1),names=[hit.en,hit.original].map(n=>plain(n).split(' '));
+    if(names.some(t=>t.includes(last))||row.birthDate&&born===row.birthDate)return hit;
+    return null;
+  }
   const tokens=new Set(plain(row.name).split(' ').filter(t=>t.length>2));
   const named=squad.filter(p=>[p.en,p.original].some(n=>plain(n).split(' ').some(t=>tokens.has(t))));
   if(row.birthDate){const born=named.filter(p=>births[p.qid]===row.birthDate);if(born.length===1)return born[0]}
-  return named.length===1?named[0]:null;
+  return null;
 }
 
 const mean=a=>a.reduce((x,y)=>x+y,0)/(a.length||1);

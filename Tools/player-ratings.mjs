@@ -147,7 +147,8 @@ export function buildRatings(input){
     const ageLevel=ageCurve*(1-.6*wev*(Number.isFinite(wz.matchRating)&&wz.matchRating>0?1:0));
     const Q=(.9*zTrust(r)*ev+.45*(clubZ[p.club]??0)+.4*zc(r)+.25*za(r)+.35*zInv(r)*ev+ageLevel+webLevel)/(wb?1.6:1.35);
     const attrs={},measured=[];
-    const scale=v=>Math.round(clamp(65+11*v,20,97));
+    // Soft ceiling: differences stay visible at the top instead of piling up at the cap.
+    const scale=v=>Math.round(clamp(65+32*Math.tanh(11*v/32),20,97));
     const names=r.g==='GK'?keeperAttributes:outfieldAttributes;
     for(const a of names){
       let v=(arch[a]??0)+.7*Q;

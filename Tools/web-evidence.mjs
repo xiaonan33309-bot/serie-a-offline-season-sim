@@ -38,6 +38,7 @@ const concepts={
   fouls:{fotmob:/^fouls(_committed)?$/,yahoo:'FC'},fouled:{fotmob:/was_fouled|fouls_won/,yahoo:'FS'},
   saves:{fotmob:/^saves$/},saveRate:{fotmob:/save_percentage|saves_percent/,rate:true},goalsPrevented:{fotmob:/goals_prevented/},conceded:{fotmob:/goals_conceded/},
   claims:{fotmob:/high_claim/},sweeper:{fotmob:/sweeper/},
+  matchRating:{fotmob:'rating',fantacalcio:'mark'},marketValue:{fotmob:'value',fantacalcio:'price'},
 };
 
 async function fotmob(client,log){
@@ -95,6 +96,32 @@ async function yahoo(client,log){
   return out;
 }
 
+// Fantacalcio.it: the season table (games with a newspaper mark, average mark,
+// goals, assists, cards) and the official game prices (a market-value proxy).
+// Names are surnames, so rows match within the club.
+const num=x=>{const n=Number(String(x??'').replace(',','.'));return Number.isFinite(n)?n:null};
+async function fantacalcio(client,log){
+  const out=new Map();
+  const table=async(url,read)=>{
+    const r=await client.get(url);if(r.skipped){log('fantacalcio',r.skipped);return}
+    const rows=(r.text.split(/<table/i)[1]||'').split(/<tr/i).slice(2);let n=0;
+    for(const row of rows){
+      const c=cells(row).filter(x=>x!=='');if(c.length<4)continue;
+      const club=clubOf(c[1]);if(!club)continue;
+      const key=club+'|'+c[0];const e=out.get(key)||{source:'fantacalcio',club,name:c[0],rates:{}};read(e,c);out.set(key,e);n++;
+    }
+    log('fantacalcio',url,n,'rows');
+  };
+  // Calciatore Sq PV MV FM Gol GS Rig RP Ass Amm Esp
+  await table('https://www.fantacalcio.it/statistiche-serie-a',(e,c)=>{
+    const games=num(c[2]);e.games=games;e.goals=num(c[5]);e.assists=num(c[9]);e.yellow=num(c[10]);e.red=num(c[11]);
+    if(games>=3&&num(c[3])!=null)e.rates.mark=num(c[3]);
+  });
+  // Calciatore Sq QI QA FVM ...
+  await table('https://www.fantacalcio.it/quotazioni-fantacalcio',(e,c)=>{const v=num(c[4]);if(v>0)e.price=Math.log(v)});
+  return [...out.values()];
+}
+
 // Which registered player a source row is: same club, then the shared name matcher,
 // then birth date with a shared surname token.
 export function matchRow(row,byClub,births){
@@ -109,47 +136,57 @@ export function matchRow(row,byClub,births){
 }
 
 const mean=a=>a.reduce((x,y)=>x+y,0)/(a.length||1);
+const sdOf=a=>{const m=mean(a);return Math.sqrt(mean(a.map(x=>(x-m)**2)))||1};
+// One source's value of a concept for a row (per 90, a rate, a mark or a log price).
+function sourceValue(row,spec){
+  const key=spec[row.source];if(!key)return null;
+  if(key==='rating')return Number.isFinite(row.matchRating)?row.matchRating:null;
+  if(key==='value')return row.marketValue>0?Math.log(row.marketValue):null;
+  if(key==='price')return Number.isFinite(row.price)?row.price:null;
+  if(typeof key==='string')return Number.isFinite(row.rates[key])?row.rates[key]:null;
+  const k=Object.keys(row.rates).find(k=>key.test(k));return k?row.rates[k]:null;
+}
+// Our own combination: every source is first put on its own scale (a z-score
+// among the players of the same line that it covers, minimum playing time
+// applied); a source that only lists leaders (under 100 players) is put on the
+// scale of the largest source of the same concept instead, since a leaders list
+// has no typical player. The z-scores of all sources are then averaged.
 export function reduceEvidence(rows,players,births){
   const byClub=new Map();for(const p of players){if(!byClub.has(p.club))byClub.set(p.club,[]);byClub.get(p.club).push(p)}
-  const per={};
+  const per={},line=new Map(players.map(p=>[p.id,p.role||'MF']));
   for(const row of rows){
     const p=matchRow(row,byClub,births);if(!p)continue;
-    (per[p.id]??={id:p.id,role:p.role,sources:{}}).sources[row.source]=row;
+    (per[p.id]??={id:p.id,sources:{}}).sources[row.source]=row;
   }
   const avg=(e,k)=>{const v=Object.values(e.sources).map(s=>s[k]).filter(Number.isFinite);return v.length?mean(v):null};
-  const value=(e,c)=>{
-    const spec=concepts[c],v=[];
-    for(const [src,key] of Object.entries(spec)){
-      if(src==='rate')continue;const s=e.sources[src];if(!s)continue;
-      if(typeof key==='string'){if(Number.isFinite(s.rates[key]))v.push(s.rates[key])}
-      else{const k=Object.keys(s.rates).find(k=>key.test(k));if(k)v.push(s.rates[k])}
-    }
-    return v.length?mean(v):null;
-  };
   const out={};
   for(const e of Object.values(per)){
     const f=e.sources.fotmob;
     out[e.id]={sources:Object.keys(e.sources).sort(),minutes:avg(e,'minutes'),goals:avg(e,'goals'),assists:avg(e,'assists'),yellow:avg(e,'yellow'),red:avg(e,'red'),
-      positions:f?.positions||[],heightCm:f?.heightCm??null,raw:{},z:{}};
-    for(const c of Object.keys(concepts)){const v=value(e,c);if(v!=null)out[e.id].raw[c]=v}
-    if(Number.isFinite(f?.marketValue)&&f.marketValue>0)out[e.id].raw.marketValue=Math.log(f.marketValue);
-    if(Number.isFinite(f?.matchRating))out[e.id].raw.matchRating=f.matchRating;
+      positions:f?.positions||[],heightCm:f?.heightCm??null,z:{}};
   }
-  // z within the line, among players with at least 270 minutes (market value: everyone).
-  const lineOf=id=>players.find(p=>p.id===id)?.role||'MF';
-  for(const line of ['GK','DF','MF','FW']){
-    const ids=Object.keys(out).filter(id=>lineOf(id)===line);
-    for(const c of [...Object.keys(concepts),'marketValue','matchRating']){
-      const pool=ids.filter(id=>out[id].raw[c]!=null&&(c==='marketValue'||(out[id].minutes??0)>=270)),v=pool.map(id=>out[id].raw[c]);
-      if(v.length<8)continue;
-      const m=mean(v),sd=Math.sqrt(mean(v.map(x=>(x-m)**2)))||1;
-      for(const id of ids)if(out[id].raw[c]!=null)out[id].z[c]=+Math.max(-3,Math.min(3,(out[id].raw[c]-m)/sd)).toFixed(2);
+  const playing=(id,src)=>{const s=per[id].sources[src];return src==='fantacalcio'?(s.games??0)>=3:(s.minutes??out[id].minutes??0)>=270};
+  for(const [concept,spec] of Object.entries(concepts)){
+    const sources=Object.keys(spec).filter(k=>k!=='rate');
+    const zs={};
+    for(const role of ['GK','DF','MF','FW']){
+      const ids=Object.keys(per).filter(id=>line.get(id)===role);
+      const stats={};
+      for(const src of sources){
+        const pool=ids.filter(id=>per[id].sources[src]&&(concept==='marketValue'||playing(id,src))).map(id=>[id,sourceValue(per[id].sources[src],spec)]).filter(x=>x[1]!=null);
+        stats[src]={pool,m:mean(pool.map(x=>x[1])),sd:sdOf(pool.map(x=>x[1]))};
+      }
+      const largest=sources.filter(s=>stats[s].pool.length>=8).sort((a,b)=>stats[b].pool.length-stats[a].pool.length)[0];
+      for(const src of sources){
+        const st=stats[src];if(st.pool.length<8&&!(largest&&largest!==src))continue;
+        const scale=st.pool.length<100&&largest&&largest!==src?stats[largest]:st;
+        if(scale.pool.length<8)continue;
+        for(const [id,v] of st.pool)(zs[id]??=[]).push(Math.max(-3,Math.min(3,(v-scale.m)/scale.sd)));
+      }
     }
+    for(const [id,list] of Object.entries(zs))out[id].z[concept]=+mean(list).toFixed(2);
   }
-  for(const o of Object.values(out)){
-    delete o.raw;
-    for(const k of ['minutes','goals','assists','yellow','red'])if(o[k]!=null)o[k]=Math.round(o[k]);
-  }
+  for(const o of Object.values(out))for(const k of ['minutes','goals','assists','yellow','red'])if(o[k]!=null)o[k]=Math.round(o[k]);
   return out;
 }
 
@@ -158,7 +195,7 @@ if(import.meta.url===`file://${process.argv[1]}`){
   const client=new PoliteClient({minDelay:3500,log});
   const season=res('season.json'),births=res('player-birthdates.json');
   const limit=Number(process.argv.find(a=>a.startsWith('--limit='))?.slice(8))||Infinity;
-  const rows=[...(await yahoo(client,log)),...(await fotmob(client,log)).slice(0,limit)];
+  const rows=[...(await yahoo(client,log)),...(await fantacalcio(client,log)),...(await fotmob(client,log)).slice(0,limit)];
   const keys=new Set(rows.filter(r=>r.source==='fotmob').flatMap(r=>Object.keys(r.rates)));
   log('fotmob rows',rows.filter(r=>r.source==='fotmob').length,'stat keys:',[...keys].sort().join(' '));
   const unmatched=rows.filter(r=>!matchRow(r,new Map(Object.entries(Object.groupBy(season.players,p=>p.club))),births));

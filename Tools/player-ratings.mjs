@@ -106,6 +106,12 @@ const webAttribute={
   tackling:[.6,['tackles','duelRate','interceptions']],positioning:[.5,['interceptions','blocks','clearances','dribbledPast'],{dribbledPast:-1}],
   aerial:[.6,['aerials','aerialRate']],pace:[.2,['dribbles','touchesInBox']],discipline:[.45,['fouls'],{fouls:-1}],
   reflexes:[.6,['saveRate','goalsPrevented']],handling:[.4,['claims','saveRate']],distribution:[.5,['longAccuracy','passAccuracy']]};
+// The same attributes in EA SPORTS FC's published ratings, used as one more opinion
+// whatever the playing time.
+const eaAttribute={finishing:['eaFinishing'],heading:['eaHeading'],dribbling:['eaDribbling','eaControl'],passing:['eaShortPass','eaLongPass'],vision:['eaVision'],
+  crossing:['eaCrossing'],tackling:['eaTackle'],positioning:['eaAwareness','eaInterceptions','eaGkPositioning'],aerial:['eaJumping','eaHeading','eaStrength'],
+  pace:['eaPace'],stamina:['eaStamina'],reflexes:['eaReflexes','eaDiving'],handling:['eaHandling'],distribution:['eaKicking']};
+const eaWeight=.55;
 export function buildRatings(input){
   const {players,seasons,career={},clubs={},asOf,web={}}=input;
   const clubZ=(()=>{const ids=Object.keys(clubs),v=ids.map(c=>clubs[c].attack-clubs[c].defence),m=mean(v),s=sd(v);return Object.fromEntries(ids.map((c,i)=>[c,(v[i]-m)/s]))})();
@@ -142,7 +148,7 @@ export function buildRatings(input){
     const ev=r.minutes/(r.minutes+1500);
     const wb=web[p.id],wz=wb?.z||{},wev=wb?.minutes>0?wb.minutes/(wb.minutes+600):0;
     // Market value and average match rating from the web sources lift or lower the level.
-    const webLevel=(Number.isFinite(wz.marketValue)?.5*wz.marketValue:0)+(Number.isFinite(wz.matchRating)?.35*wz.matchRating*Math.min(1,wev+.3):0);
+    const webLevel=(Number.isFinite(wz.marketValue)?.5*wz.marketValue:0)+(Number.isFinite(wz.matchRating)?.35*wz.matchRating*Math.min(1,wev+.3):0)+(Number.isFinite(wz.publishedRating)?.45*wz.publishedRating:0);
     // A veteran who still plays well is not marked down for age alone.
     const ageLevel=ageCurve*(1-.6*wev*(Number.isFinite(wz.matchRating)&&wz.matchRating>0?1:0));
     const Q=(.9*zTrust(r)*ev+.45*(clubZ[p.club]??0)+.4*zc(r)+.25*za(r)+.35*zInv(r)*ev+ageLevel+webLevel)/(wb?1.6:1.35);
@@ -162,6 +168,8 @@ export function buildRatings(input){
       if(a==='reflexes'){v=arch[a]+.6*Q+3*r.keeperForm*Math.min(1,ev*2);if(ev>.15)measured.push(a)}
       const spec=webAttribute[a],webZ=spec&&avgZ(wz,spec[1],spec[2]);
       if(webZ!=null&&wev>.2){v+=spec[0]*wev*webZ;measured.push(a)}
+      const eaZ=eaAttribute[a]&&avgZ(wz,eaAttribute[a]);
+      if(eaZ!=null){v+=eaWeight*eaZ;measured.push(a)}
       attrs[a]=scale(v);
     }
     // Character from the same evidence: cards for aggression; age, caps and career
@@ -170,8 +178,8 @@ export function buildRatings(input){
     const ch=characterArchetypes[r.g],years=r.age==null?0:clamp((r.age-26)/6,-1,1.2);
     const shotTaste=r.g==='GK'?0:ev*clamp(Math.log((r.goalRate+.03)/(r.assistRate+.03))-Math.log((norms[r.g].g+.03)/(norms[r.g].a+.03)),-1.5,1.5);
     const personality={
-      aggression:ch.aggression+.8*zcard(r)*ev-.15*years+wev*(.4*(avgZ(wz,['fouls'])??0)+.2*(avgZ(wz,['duels'])??0)),
-      composure:ch.composure+.35*Q+.3*zc(r)+.35*years-.25*wev*(avgZ(wz,['dispossessed','errors'])??0),
+      aggression:ch.aggression+.35*(avgZ(wz,['eaAggression'])??0)+.8*zcard(r)*ev-.15*years+wev*(.4*(avgZ(wz,['fouls'])??0)+.2*(avgZ(wz,['duels'])??0)),
+      composure:ch.composure+.35*(avgZ(wz,['eaComposure'])??0)+.35*Q+.3*zc(r)+.35*years-.25*wev*(avgZ(wz,['dispossessed','errors'])??0),
       flair:ch.flair+.25*Q-.2*years+.25*((attrs.dribbling??65)-65)/11+.3*wev*(avgZ(wz,['dribbles','chances'])??0),
       ambition:ch.ambition+.8*shotTaste+.15*Q+.4*wev*(avgZ(wz,['shots'])??0),
       leadership:ch.leadership+.4*zc(r)+.3*za(r)+.45*years+.3*zTrust(r)*ev,

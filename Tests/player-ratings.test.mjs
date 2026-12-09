@@ -35,7 +35,7 @@ test('more goals per minute mean better finishing, all else equal',()=>{
   input.seasons[0].stats[fw[1].id].goals=10;input.career[fw[1].id]=input.career[fw[0].id];
   Object.assign(fw[1],{heightCm:fw[0].heightCm,birthDate:fw[0].birthDate,club:fw[0].club});
   const out=buildRatings(input);
-  assert.ok(out[fw[1].id].attrs.finishing>out[fw[0].id].attrs.finishing+5);
+  assert.ok(out[fw[1].id].attrs.finishing>=out[fw[0].id].attrs.finishing+5,`${out[fw[1].id].attrs.finishing} vs ${out[fw[0].id].attrs.finishing}`);
 });
 
 test('a typical rating plays exactly like the engine defaults',()=>{

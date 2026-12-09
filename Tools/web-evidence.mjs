@@ -17,7 +17,7 @@ import {PoliteClient} from './web-sources.mjs';
 const root=new URL('../',import.meta.url),res=f=>JSON.parse(fs.readFileSync(new URL('Touchline/Resources/'+f,root)));
 const nextData=html=>{const m=html?.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);try{return m?JSON.parse(m[1]):null}catch{return null}};
 export const plain=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/ø/g,'o').replace(/ł/g,'l').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
-const clubAliases={internazionale:'INT',inter:'INT',milan:'MIL','ac milan':'MIL',juventus:'JUV',napoli:'NAP',roma:'ROM','as roma':'ROM',atalanta:'ATA',bologna:'BOL',cagliari:'CAG',como:'COM',fiorentina:'FIO',frosinone:'FRO',genoa:'GEN',lazio:'LAZ',lecce:'LEC',monza:'MON',parma:'PAR',sassuolo:'SAS',torino:'TOR',udinese:'UDI',venezia:'VEN',
+const clubAliases={'milano fc':'INT','lombardia fc':'MIL','bergamo calcio':'ATA','ssc napoli':'NAP','ss lazio':'LAZ',internazionale:'INT',inter:'INT',milan:'MIL','ac milan':'MIL',juventus:'JUV',napoli:'NAP',roma:'ROM','as roma':'ROM',atalanta:'ATA',bologna:'BOL',cagliari:'CAG',como:'COM',fiorentina:'FIO',frosinone:'FRO',genoa:'GEN',lazio:'LAZ',lecce:'LEC',monza:'MON',parma:'PAR',sassuolo:'SAS',torino:'TOR',udinese:'UDI',venezia:'VEN',
   int:'INT',mil:'MIL',juv:'JUV',nap:'NAP',rom:'ROM',ata:'ATA',bol:'BOL',cag:'CAG',com:'COM',fio:'FIO',fro:'FRO',gen:'GEN',laz:'LAZ',lec:'LEC',mon:'MON',par:'PAR',sas:'SAS',tor:'TOR',udi:'UDI',ven:'VEN'};
 export const clubOf=name=>clubAliases[plain(name)]??clubAliases[plain(name).split(' ').find(w=>clubAliases[w])]??null;
 
@@ -39,6 +39,11 @@ const concepts={
   saves:{fotmob:/^saves$/},saveRate:{fotmob:/save_percentage|saves_percent/,rate:true},goalsPrevented:{fotmob:/goals_prevented/},conceded:{fotmob:/goals_conceded/},
   claims:{fotmob:/high_claim/},sweeper:{fotmob:/sweeper/},
   matchRating:{fotmob:'rating',fantacalcio:'mark'},marketValue:{fotmob:'value',fantacalcio:'price'},
+  // EA SPORTS FC's published ratings: one more opinion, put on our scale like the rest.
+  publishedRating:{ea:'overall'},eaPace:{ea:'pace'},eaFinishing:{ea:'finishing'},eaHeading:{ea:'headingAccuracy'},eaDribbling:{ea:'dribbling'},eaControl:{ea:'ballControl'},
+  eaShortPass:{ea:'shortPassing'},eaLongPass:{ea:'longPassing'},eaVision:{ea:'vision'},eaCrossing:{ea:'crossing'},eaTackle:{ea:'tackle'},eaAwareness:{ea:'defensiveAwareness'},
+  eaInterceptions:{ea:'interceptions'},eaJumping:{ea:'jumping'},eaStrength:{ea:'strength'},eaStamina:{ea:'stamina'},eaAggression:{ea:'aggression'},eaComposure:{ea:'composure'},
+  eaReflexes:{ea:'gkReflexes'},eaDiving:{ea:'gkDiving'},eaHandling:{ea:'gkHandling'},eaKicking:{ea:'gkKicking'},eaGkPositioning:{ea:'gkPositioning'},
 };
 
 async function fotmob(client,log){
@@ -122,6 +127,28 @@ async function fantacalcio(client,log){
   return [...out.values()];
 }
 
+// EA SPORTS FC ratings, one page per Serie A club (the team filter of the public
+// ratings page).
+async function ea(client,log){
+  const base='https://www.ea.com/games/ea-sports-fc/ratings';
+  const first=await client.get(base);if(first.skipped){log('ea',first.skipped);return []}
+  const group=(nextData(first.text)?.props?.pageProps?.auxData?.defaultLocaleFilters?.teamGroups||[]).find(g=>/serie a/i.test(g.label));
+  const out=[];
+  for(const team of group?.teams||[]){
+    const club=clubOf(team.label);if(!club){log('ea unknown club',team.label);continue}
+    const r=await client.get(base+'?team='+team.id);if(r.skipped){log('ea stopped',r.skipped);break}
+    for(const it of nextData(r.text)?.props?.pageProps?.ratingDetails?.items||[]){
+      const st=Object.fromEntries(Object.entries(it.stats||{}).map(([k,v])=>[k,v?.value]));
+      const [m,d,y]=String(it.birthdate||'').split(' ')[0].split('/');
+      out.push({source:'ea',club,name:it.commonName||[it.firstName,it.lastName].filter(Boolean).join(' '),
+        birthDate:y?`${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`:null,
+        rates:{...st,overall:it.overallRating,pace:(st.acceleration+st.sprintSpeed)/2,tackle:(st.standingTackle+st.slidingTackle)/2}});
+    }
+  }
+  log('ea rows',out.length);
+  return out;
+}
+
 // Which registered player a source row is: same club, then the shared name matcher,
 // then birth date with a shared surname token.
 export function matchRow(row,byClub,births){
@@ -165,7 +192,7 @@ export function reduceEvidence(rows,players,births){
     out[e.id]={sources:Object.keys(e.sources).sort(),minutes:avg(e,'minutes'),goals:avg(e,'goals'),assists:avg(e,'assists'),yellow:avg(e,'yellow'),red:avg(e,'red'),
       positions:f?.positions||[],heightCm:f?.heightCm??null,z:{}};
   }
-  const playing=(id,src)=>{const s=per[id].sources[src];return src==='fantacalcio'?(s.games??0)>=3:(s.minutes??out[id].minutes??0)>=270};
+  const playing=(id,src)=>{const s=per[id].sources[src];if(src==='ea')return true;return src==='fantacalcio'?(s.games??0)>=3:(s.minutes??out[id].minutes??0)>=270};
   for(const [concept,spec] of Object.entries(concepts)){
     const sources=Object.keys(spec).filter(k=>k!=='rate');
     const zs={};
@@ -195,7 +222,7 @@ if(import.meta.url===`file://${process.argv[1]}`){
   const client=new PoliteClient({minDelay:3500,log});
   const season=res('season.json'),births=res('player-birthdates.json');
   const limit=Number(process.argv.find(a=>a.startsWith('--limit='))?.slice(8))||Infinity;
-  const rows=[...(await yahoo(client,log)),...(await fantacalcio(client,log)),...(await fotmob(client,log)).slice(0,limit)];
+  const rows=[...(await yahoo(client,log)),...(await fantacalcio(client,log)),...(await ea(client,log)),...(await fotmob(client,log)).slice(0,limit)];
   const keys=new Set(rows.filter(r=>r.source==='fotmob').flatMap(r=>Object.keys(r.rates)));
   log('fotmob rows',rows.filter(r=>r.source==='fotmob').length,'stat keys:',[...keys].sort().join(' '));
   const unmatched=rows.filter(r=>!matchRow(r,new Map(Object.entries(Object.groupBy(season.players,p=>p.club))),births));

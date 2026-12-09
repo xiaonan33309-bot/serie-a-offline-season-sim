@@ -747,6 +747,11 @@ struct PlayerView:View{
         let fitness=l.fitness(p)
         List{
             Section{
+                PlayerStarCard(model:PlayerCardModel(p,l:l,age:fitness?.ageYears))
+                    .frame(maxWidth:.infinity).padding(.vertical,18)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
+            Section{
                 HStack(spacing:9) {
                     if let number=p.number { Text("#\(number)").font(.headline.monospacedDigit()).foregroundStyle(Ink.green) }
                     let availability=["available","out","suspended","doubtful"].contains(p.availability) ? l.health(p.availability) : nil

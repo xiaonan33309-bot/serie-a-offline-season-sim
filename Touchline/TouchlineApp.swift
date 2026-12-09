@@ -352,6 +352,7 @@ struct Matchday:View {
                             Text(p.name(l.language)).font(.subheadline.bold())
                             Spacer()
                             Text(positionName(p.role,l:l)).font(.caption).foregroundStyle(Ink.quiet)
+                            RatingChip(rating:p.ratings,role:p.role)
                         }.foregroundStyle(Ink.black).frame(minHeight:44).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
@@ -930,10 +931,51 @@ struct RosterView:View{
     @EnvironmentObject var l:LeagueStore
     let club:Club
     @State private var search=""
+    @AppStorage("rosterCards") private var cards=false
     var body:some View{
-        List { ClubRosterRows(club:club,search:search) }
-            .listStyle(.plain).navigationBarTitleDisplayMode(.inline)
+        Group {
+            if cards { ClubCardWall(club:club,search:search) }
+            else { List { ClubRosterRows(club:club,search:search) }.listStyle(.plain) }
+        }
+            .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(club.name(l.language)).searchable(text:$search,prompt:l.tr("搜索球员","Find a player","選手を検索"))
+            .toolbar {
+                ToolbarItem(placement:.topBarTrailing) {
+                    Button { withAnimation{cards.toggle()} } label: {
+                        Image(systemName:cards ? "list.bullet" : "square.grid.3x2.fill")
+                    }
+                    .accessibilityLabel(cards ? l.tr("列表","List","リスト") : l.tr("球星卡","Player cards","選手カード"))
+                }
+            }
+    }
+}
+/// The squad as a wall of player cards, best first within each line.
+private struct ClubCardWall:View {
+    @EnvironmentObject private var l:LeagueStore
+    let club:Club
+    let search:String
+    var body:some View {
+        let players=(l.book?.players ?? []).filter{p in
+            p.club==club.id && (p.matchesName(search) || p.original?.localizedCaseInsensitiveContains(search)==true)
+        }
+        let roles=["GK","DF","MF","FW"]+Set(players.map(\.role)).subtracting(["GK","DF","MF","FW"]).sorted()
+        let columns=[GridItem(.adaptive(minimum:104,maximum:150),spacing:10)]
+        ScrollView {
+            if players.isEmpty && !search.isEmpty { ContentUnavailableView.search(text:search) }
+            LazyVStack(alignment:.leading,spacing:16) {
+                ForEach(roles,id:\.self){role in
+                    let group=players.filter{$0.role==role}.sorted{($0.ratings?.overall ?? 0,-($0.number ?? 999))>($1.ratings?.overall ?? 0,-($1.number ?? 999))}
+                    if !group.isEmpty {
+                        Text(positionName(role,l:l)).font(.headline).foregroundStyle(Ink.forest).padding(.horizontal,4)
+                        LazyVGrid(columns:columns,spacing:10) {
+                            ForEach(group){p in
+                                NavigationLink{PlayerView(p:p)}label:{MiniPlayerCard(model:PlayerCardModel(p,l:l))}.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }.padding(14)
+        }.background(Ink.paper)
     }
 }
 private struct ClubRosterRows:View {
@@ -962,6 +1004,8 @@ private struct ClubRosterRows:View {
                                     Text([l.health(p.availability),p.reason,selectionTrait(p,l.language)].compactMap{$0}.joined(separator:" · "))
                                         .font(.caption).foregroundStyle(["out","suspended"].contains(p.availability) ? Color(hex:"92411C"):Ink.quiet)
                                 }
+                                Spacer(minLength:4)
+                                RatingChip(rating:p.ratings,role:p.role)
                             }.frame(minHeight:44)
                         }
                     }

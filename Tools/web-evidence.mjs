@@ -31,10 +31,10 @@ const concepts={
   passes:{fotmob:/^successful_passes$/,yahoo:'SP'},passAccuracy:{fotmob:/^successful_passes_accuracy$/,yahoo:'SP%',rate:true},
   longBalls:{fotmob:/^long_balls_accurate$/},longAccuracy:{fotmob:/^long_ball_succe+ded_accuracy$/,rate:true},lineBreaking:{fotmob:/^line_breaking_passes$/},
   crosses:{fotmob:/^crosses_succe+ded$/},crossAccuracy:{fotmob:/^crosses_succe+ded_accuracy$/,rate:true},
-  dribbles:{fotmob:/^dribbles_succe+ded$/},dribbleRate:{fotmob:/^won_contest_subtitle$/,rate:true},touches:{fotmob:/^touches$/},touchesInBox:{fotmob:/touches_in_opp(osition)?_box/},
+  dribbles:{fotmob:/^dribbles_succe+ded$/},dribbleRate:{fotmob:/^won_contest_subtitle$/,rate:true},touches:{fotmob:/^touches$/},touchesInBox:{fotmob:/touches_(in_)?opp(osition)?_box/},
   duels:{fotmob:/^duel_won$/},duelRate:{fotmob:/^duel_won_percent$/,rate:true},aerials:{fotmob:/^aerials_won$/},aerialRate:{fotmob:/^aerials_won_percent$/,rate:true},
-  tackles:{fotmob:/tackles?_(won|succe)|^tackles?$/,yahoo:'TW'},interceptions:{fotmob:/interception/},recoveries:{fotmob:/recover/},clearances:{fotmob:/clearance/,yahoo:'CLR'},
-  blocks:{fotmob:/block/},dribbledPast:{fotmob:/dribbled_past/},possessionWonFinalThird:{fotmob:/poss(ession)?_won_att/},
+  tackles:{fotmob:/tackles?_(won|succe)|^tackles?$|headers\.tackles$/,yahoo:'TW'},interceptions:{fotmob:/interception/},recoveries:{fotmob:/recover/},clearances:{fotmob:/clearance/,yahoo:'CLR'},
+  blocks:{fotmob:/block/},defensiveActions:{fotmob:/^defensive_actions$/},dispossessed:{fotmob:/^dispossessed$/},errors:{fotmob:/error_led_to_goal/},dribbledPast:{fotmob:/dribbled_past/},possessionWonFinalThird:{fotmob:/poss(ession)?_won_att/},
   fouls:{fotmob:/^fouls(_committed)?$/,yahoo:'FC'},fouled:{fotmob:/was_fouled|fouls_won/,yahoo:'FS'},
   saves:{fotmob:/^saves$/},saveRate:{fotmob:/save_percentage|saves_percent/,rate:true},goalsPrevented:{fotmob:/goals_prevented/},conceded:{fotmob:/goals_conceded/},
   claims:{fotmob:/high_claim/},sweeper:{fotmob:/sweeper/},
@@ -91,13 +91,15 @@ async function yahoo(client,log){
     if(v('SP%')!=null)rates['SP%']=v('SP%');
     out.push({source:'yahoo',club:clubOf(c[1]),name:c[0],minutes,goals:v('G'),assists:v('A'),yellow:v('Y'),red:v('R'),rates});
   }
-  log('yahoo rows',out.length);
+  log('yahoo rows',out.length,'team codes',[...new Set(rows.slice(1).map(r=>cells(r)[1]))].join(' '));
   return out;
 }
 
 // Which registered player a source row is: same club, then the shared name matcher,
 // then birth date with a shared surname token.
 export function matchRow(row,byClub,births){
+  // A source whose club codes we do not know: match the name across the league, uniquely.
+  if(!row.club)return Feeds.matchPlayer(row.name,[...byClub.values()].flat());
   const squad=byClub.get(row.club)||[];if(!squad.length)return null;
   const hit=Feeds.matchPlayer(row.name,squad);if(hit)return hit;
   const tokens=new Set(plain(row.name).split(' ').filter(t=>t.length>2));

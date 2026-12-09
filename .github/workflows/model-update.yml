@@ -10,7 +10,7 @@ on:
   # A change to the rating algorithm on a work branch rebuilds the ratings there.
   push:
     branches: ['claude/**']
-    paths: ['Tools/player-ratings.mjs', 'Tools/build-player-ratings.mjs', 'Tools/web-sources.mjs', '.github/workflows/model-update.yml']
+    paths: ['Tools/player-ratings.mjs', 'Tools/build-player-ratings.mjs', 'Tools/web-sources.mjs', 'Tools/web-evidence.mjs', '.github/workflows/model-update.yml']
   workflow_dispatch:
     inputs:
       retrain:
@@ -52,9 +52,12 @@ jobs:
           node Tools/self-train.mjs --generations=60 --matches=190 --write
           node Tools/publish-policy.mjs
 
-      - name: Check which public football sites allow our reader
+      # Public football websites, read politely (robots.txt, rate limits, no evasion).
+      # If a site refuses, the previous evidence file is kept.
+      - name: Gather web evidence for player ratings
         continue-on-error: true
-        run: node Tools/web-sources.mjs --inspect
+        timeout-minutes: 75
+        run: node Tools/web-evidence.mjs --write
 
       - name: Rebuild player ratings
         run: node Tools/build-player-ratings.mjs --write
@@ -63,6 +66,7 @@ jobs:
 
       - name: Publish
         run: |
+          if [ -f Tools/web-evidence.json ]; then git add Tools/web-evidence.json; fi
           git add Models Touchline/Resources/player-ratings.json Touchline/Resources/model.json Tools/selfplay-targets.json Tools/self-train-report.json
           if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

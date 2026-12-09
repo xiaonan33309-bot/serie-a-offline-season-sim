@@ -169,6 +169,9 @@ export function matchRow(row,byClub,births){
     if(names.some(t=>t.includes(last))||row.birthDate&&born===row.birthDate)return hit;
     return null;
   }
+  // Surname-only sources ("De Bruyne", "A. Gudmundsson"): the registered full name ends with it.
+  const tail=plain(row.name).replace(/^([a-z] )+/,'');
+  if(tail.length>2){const ends=squad.filter(p=>[p.en,p.original].some(n=>{const f=plain(n);return f===tail||f.endsWith(' '+tail)}));if(ends.length===1)return ends[0]}
   const tokens=new Set(plain(row.name).split(' ').filter(t=>t.length>2));
   const named=squad.filter(p=>[p.en,p.original].some(n=>plain(n).split(' ').some(t=>tokens.has(t))));
   if(row.birthDate){const born=named.filter(p=>births[p.qid]===row.birthDate);if(born.length===1)return born[0]}

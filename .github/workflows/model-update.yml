@@ -10,7 +10,7 @@ on:
   # A change to the rating algorithm on a work branch rebuilds the ratings there.
   push:
     branches: ['claude/**']
-    paths: ['Tools/player-ratings.mjs', 'Tools/build-player-ratings.mjs', '.github/workflows/model-update.yml']
+    paths: ['Tools/player-ratings.mjs', 'Tools/build-player-ratings.mjs', 'Tools/web-sources.mjs', '.github/workflows/model-update.yml']
   workflow_dispatch:
     inputs:
       retrain:
@@ -51,6 +51,10 @@ jobs:
           python3 Tools/build-selfplay-targets.py "$RUNNER_TEMP/football-data" "$RUNNER_TEMP/wyscout"
           node Tools/self-train.mjs --generations=60 --matches=190 --write
           node Tools/publish-policy.mjs
+
+      - name: Check which public football sites allow our reader
+        continue-on-error: true
+        run: node Tools/web-sources.mjs --probe
 
       - name: Rebuild player ratings
         run: node Tools/build-player-ratings.mjs --write

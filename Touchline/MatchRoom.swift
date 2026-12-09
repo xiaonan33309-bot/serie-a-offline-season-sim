@@ -129,6 +129,10 @@ struct MatchRoom:View{
         switch e.kind{
         case "abandoned":return l.message("abandoned")
         case "penaltyAwarded":return l.tr("\(b) 在禁区内犯规，裁判判罚点球，\(a) 主罚。","\(b) concedes a penalty. \(a) steps up to take it.","\(b)がエリア内でファウル。PKのキッカーは\(a)。")
+        case "corner":return l.tr("\(a) 主罚角球。","\(a) takes the corner.","\(a)のコーナーキック。")
+        case "goal" where e.shotOrigin=="freeKick":return l.tr("\(a) 直接任意球破门！","\(a) scores direct from the free kick!","\(a)が直接フリーキックを決めた！")
+        case "save" where e.shotOrigin=="freeKick":return l.tr("\(a) 直接任意球攻门，\(b) 扑出。","\(b) saves \(a)’s free kick.","\(a)の直接フリーキックを\(b)がセーブ。")
+        case "miss" where e.shotOrigin=="freeKick":return l.tr("\(a) 的直接任意球偏出。","\(a)’s free kick goes wide.","\(a)の直接フリーキックは枠外。")
         case "goal":return b.isEmpty ? l.tr("\(a) 破门！","\(a) scores!","\(a)がゴール！"):l.tr("\(b) 助攻，\(a) 破门！","\(b) sets up \(a) for the goal!","\(b)のアシストから\(a)がゴール！")
         case "ownGoal":return l.tr("\(b) 传中，\(a) 将球碰入自家大门。","\(a) deflects \(b)’s cross into their own net.","\(b)のクロスが\(a)に当たりオウンゴール。")
         case "save":return l.tr("\(a) 射门，\(b) 扑出。","\(b) saves from \(a).","\(a)のシュートを\(b)がセーブ。")

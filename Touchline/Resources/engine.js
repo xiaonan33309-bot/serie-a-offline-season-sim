@@ -1280,7 +1280,7 @@ const policyBounds={tempoOffset:[0,6],shotScale:[.1,2],boxShotScale:[.2,3],carry
   successSkill:[0,10],successRisk:[0,5],lengthBias:[-2,3],crossBias:[-2,4],offsideWeight:[.01,1.5],successShift:[-2,2],
   boxBias:[-4,2],valueWeight:[-2,4],valueSkill:[0,10],foulRate:[.005,.1],foulBoxRate:[.0002,.08],cardRate:[.03,.4],
   savedMissRate:[.05,.6],carryRisk:[0,.2],shotDF:[.3,4],shotMF:[.3,4]};
-const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3]};
+const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.5,1.5]};
 function withPolicy(base,policy){
   const pm=base?.processModel,engine=policy?.engine,bundled=pm?.selfPlay?.version??0;
   if(!pm||policy?.format!==1||!Number.isInteger(policy.version)||policy.version<=bundled||!(policy.requires<=policyLevel))return null;

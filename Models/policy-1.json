@@ -1,0 +1,42 @@
+{
+ "format": 1,
+ "version": 1,
+ "requires": 1,
+ "trainedAt": "2026-12-09",
+ "engine": {
+  "tempoOffset": 2.3595,
+  "shotScale": 0.58927,
+  "carryScale": 1.2282,
+  "riskWeight": 1.7542,
+  "successSkill": 5,
+  "successRisk": 1.3963,
+  "lengthBias": 0.43686,
+  "crossBias": 1.4699,
+  "offsideWeight": 0.22846,
+  "successShift": 0.39449,
+  "boxShotScale": 0.85,
+  "boxBias": -0.68339,
+  "valueSkill": 4,
+  "valueWeight": -0.12552,
+  "foulRate": 0.031029,
+  "foulBoxRate": 0.025693,
+  "cardRate": 0.18045,
+  "savedMissRate": 0.28161,
+  "shotDF": 1.1476,
+  "shotMF": 0.78154
+ },
+ "strength": {
+  "shotResponse": 2.5,
+  "finishResponse": 0.71626,
+  "finishScale": 1
+ },
+ "training": {
+  "method": "CMA-ES self-play over the bundled season with rating forecasts; common random numbers per generation",
+  "sources": [
+   "football-data.co.uk via datahub.io football-datasets (ODC-PDDL 1.0), 9 seasons",
+   "Wyscout public match events, Serie A 2017/18 (Pappalardo et al. 2019, CC BY 4.0)"
+  ],
+  "lossBefore": 0.8609,
+  "lossAfter": 0.3285
+ }
+}

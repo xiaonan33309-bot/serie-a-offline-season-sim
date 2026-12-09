@@ -11,7 +11,7 @@ const forecasts=Ratings.season({params:baseModel.ratingModel.params,history,club
 const club=new Map(league.clubs.map(c=>[c.id,c]));
 const roster=new Map(league.clubs.map(c=>[c.id,league.players.filter(p=>p.club===c.id).map(p=>({...p,statsCovered:true,availability:'available'}))]));
 export const slope=({n,x,y,xx,xy})=>(xy-x*y/n)/(xx-x*x/n);
-export const strengthKeys=['shotResponse','finishResponse'];
+export const strengthKeys=['shotResponse','finishResponse','finishScale'];
 export const fixtureCount=league.fixtures.length;
 const roles=['GK','DF','MF','FW'];
 const counts=['passes','completed','crosses','longPasses','shots','onTarget','goals','fouls','offsides','headedShots','yellow','tackles'];

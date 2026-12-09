@@ -10,7 +10,7 @@ on:
   # A change to the rating algorithm on a work branch rebuilds the ratings there.
   push:
     branches: ['claude/**']
-    paths: ['Tools/player-ratings.mjs', 'Tools/build-player-ratings.mjs']
+    paths: ['Tools/player-ratings.mjs', 'Tools/build-player-ratings.mjs', '.github/workflows/model-update.yml']
   workflow_dispatch:
     inputs:
       retrain:

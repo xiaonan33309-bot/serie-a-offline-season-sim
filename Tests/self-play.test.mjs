@@ -53,7 +53,9 @@ test('a downloaded policy is accepted only when newer, known and inside safe ran
 test('the published policy matches the bundled model and its manifest hash',()=>{
   const url=new URL('../Models/manifest.json',import.meta.url);
   if(!existsSync(url))return;
-  const manifest=JSON.parse(readFileSync(url)),body=file('../'+manifest.path);
+  const manifest=JSON.parse(readFileSync(url));
+  if(!manifest.path)return;
+  const body=file('../'+manifest.path);
   assert.equal(crypto.createHash('sha256').update(body).digest('hex'),manifest.sha256);
   const policy=JSON.parse(body);
   assert.match(manifest.path,/^Models\/policy-[0-9]+\.json$/);

@@ -13,7 +13,7 @@ const model=JSON.parse(fs.readFileSync(new URL('Touchline/Resources/model.json',
 const pm=model.processModel,meta=pm.selfPlay;
 if(!meta?.version)throw Error('model.json has no self-play version: run Tools/self-train.mjs --write first');
 const policy={format:1,version:meta.version,requires:Engine.policyLevel,trainedAt:meta.trainedAt,engine:pm.engine,
-  strength:{shotResponse:model.strengthResponse.shotResponse,finishResponse:model.strengthResponse.finishResponse},
+  strength:{shotResponse:model.strengthResponse.shotResponse,finishResponse:model.strengthResponse.finishResponse,finishScale:model.strengthResponse.finishScale},
   training:{method:meta.method,sources:meta.sources,lossBefore:meta.lossBefore,lossAfter:meta.lossAfter}};
 // The app runs the same check; refuse to publish what it would refuse to install.
 if(!Engine.withPolicy({...model,processModel:{...pm,selfPlay:{version:meta.version-1}}},policy))throw Error('policy fails the engine checks');

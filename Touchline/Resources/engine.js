@@ -618,7 +618,14 @@ function shotTypeOf(o,c={}){
 const passSkill={lowCross:'crossing',earlyCross:'crossing',bylineCross:'crossing',cutback:'vision',through:'vision',counterLong:'longPassing',switch:'longPassing',long:'longPassing',short:'passing'};
 const shotSkill={longRange:'longShots',header:'heading',volley:'technique',rebound:'finishing',oneOnOne:'finishing',placed:'technique',power:'power',freeKick:'freeKicks',penalty:'penalties'};
 const passTypeStat={through:'throughBalls',counterLong:'counterBalls',switch:'switches',lowCross:'lowCrosses',earlyCross:'earlyCrosses',bylineCross:'bylineCrosses',cutback:'cutbacks'};
-function skillZ(p,key){const v=p?.ratings?.attrs?.[key];return Number.isFinite(v)?(v-65)/11:0}
+// Skill relative to the player's position (model.playTypes.norms: the league mean
+// of each attribute per rating group), so a typical centre-back's tackling or a
+// typical striker's finishing is neutral and only real differences change play.
+let skillNorms=null;
+function skillZ(p,key){
+  const r=p?.ratings,v=r?.attrs?.[key];if(!Number.isFinite(v))return 0;
+  const m=skillNorms?.[r.group]?.[key]??65;return clamp((v-m)/11,-3,3);
+}
 // Team tactics: route (-1 patient build-up with through balls, +1 direct long balls
 // on the counter) and delivery (-1 low crosses and cut-backs, +1 high crosses).
 function passTypePreference(type,I,T,holder,receiver,counter){
@@ -1098,12 +1105,16 @@ function action(s){
   const loc=id=>points.find(p=>p.id===id),holder=t.squad[s.owner]||t.squad[onPitch(s,side)[0]];
   s.owner=holder.id;let carrier=loc(holder.id);
   if(!carrier){s.owner=t.ids.find(Boolean);carrier=loc(s.owner)}
+  const typed=s.playTypeVersion===1;skillNorms=typed?s.playTypes.norms||null:null;
   const receiverIDs=onPitch(s,side).filter(id=>id!==s.owner),opponents=onPitch(s,other).map(id=>{
     const defender=op.squad[id],lane=defender.playingTraits?.interceptionFrequency;
-    return {...old.get(id)||loc(id),speed:(4.6+2.4*defender.skill.work)*movementFactor(defender,32000,.8,.32),
-      laneDelay:.7-.20*(lane??0)};
+    // Reading passes cuts reaction time; recovery pace adds speed.
+    const read=typed?.05*skillZ(defender,'interceptions'):0,recover=typed?1+.03*skillZ(defender,'recovery'):1;
+    return {...old.get(id)||loc(id),speed:(4.6+2.4*defender.skill.work)*movementFactor(defender,32000,.8,.32)*recover,
+      laneDelay:.7-.20*(lane??0)-read};
   });
   const near=nearest(opponents,ball);
+  const tackler=op.squad[near.id];
   const style=holder.playingTraits;
   const contested=s.traitVersion===1&&(dir?ball.x-near.x:near.x-ball.x)>=-1&&
     Math.abs(near.y-ball.y)<=5&&dist(near,ball)<=8;
@@ -1149,7 +1160,7 @@ function action(s){
   const contextRate=context?(sp?1:context.shotRates[side])*manpowerRate(receiverIDs.length+1-opponents.length,context.manpower)
     *(P?1:deliveryZone.reception[origin]??1):1;
   // The learned model already knows how location and delivery change the shot rate.
-  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate*(mind?mind.shot:1)*(PT&&!inBox?Math.exp((TT.longShotAppetite??.12)*skillZ(holder,'longShots')):1))
+  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate*(mind?mind.shot:1)*(PT&&!inBox?Math.exp((TT.longShotAppetite??.12)*skillZ(holder,'longShots')):1)*(PT&&dist(near,ball)<=5?Math.exp(-(TT.marking??.08)*skillZ(tackler,'marking')):1))
     :(mind?mind.shot:1)*clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
   // Defenders contest the ball more cautiously inside the penalty area. Calibrated
   // against 9,994 fouls and 126 penalty kicks in Wyscout's 380-match Italian sample.
@@ -1158,7 +1169,7 @@ function action(s){
   // that create more get more penalties, so penalties do not flatten the forecast.
   const challenge=s.decisionVersion>=3 ? (inBox ? (P?.engine.foulBoxRate!==undefined?P.engine.foulBoxRate*opportunity:.0025) : P?.engine.foulRate??.0325) : (inBox ? .00122 : .035);
   const temper=s.personalityVersion===1?challengeTemper(s,op.squad[near.id],other,minute):null;
-  const foulChance=(temper?temper.foul:1)*(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1);
+  const foulChance=(typed?Math.exp(.1*skillZ(tackler,'sliding')-.1*skillZ(tackler,'tackling')):1)*(temper?temper.foul:1)*(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1);
   const shot=random(s);const last=s.owner,delivery=s.passRestart;
   if(delivery)delete s.passRestart;
   // Set pieces (trained policies with cornerWin): a free kick within shooting range can be struck directly.
@@ -1196,6 +1207,9 @@ function action(s){
       }
       const data=PT.shots?.[shotType==='power'||shotType==='placed'?'box':shotType];
       typeOdds=(data?(data.odds??1)*(TT.oddsNorm??1):1)*Math.exp((TT.shotSkill??.08)*skillZ(holder,shotSkill[shotType]));
+      // A close defender who blocks well, and the keeper's reach and one-on-one skill.
+      if(!penalty&&!directFreeKick&&dist(near,ball)<=4)typeOdds*=Math.exp(-(TT.blocking??.06)*skillZ(tackler,'blocking'));
+      typeOdds*=Math.exp(-(TT.keeperDiving??.04)*skillZ(keeper,'diving')-(shotType==='oneOnOne'?(TT.keeperOneOnOne??.1)*skillZ(keeper,'oneOnOne'):0));
       s.lastShot={side,time:s.play};
     }
     const odds=oddsScale*(mind?penalty?mind.penalty:mind.finish:1)*typeOdds;
@@ -1259,7 +1273,10 @@ function action(s){
     }
   }else if(!delivery&&random(s)<(P?P.engine.carryScale*choice.carry/(choice.pass+choice.carry):.245)*(contested?1+.65*(style?.dribbleFrequency??0):1)*(mind?mind.carry:1)&&!isKeeper){
     if(contested)holder.stats.dribbleAttempts++;
-    target=flip(pos(o.x+4+random(s)*9*run,o.y+(random(s)-.5)*10),dir);const carryRisk=P?.engine.carryRisk??.04,risk=clamp(carryRisk+(.20-Math.min(.2,dist(near,target)/60)),carryRisk,carryRisk+.2);
+    target=flip(pos(o.x+4+random(s)*9*run,o.y+(random(s)-.5)*10),dir);const carryRisk=P?.engine.carryRisk??.04;
+    // The duel: the defender's tackling, sliding and strength against the carrier's dribbling and strength.
+    const duel=typed?Math.exp(.15*((skillZ(tackler,'tackling')+skillZ(tackler,'sliding')+skillZ(tackler,'strength'))/3-(skillZ(holder,'dribbling')+skillZ(holder,'strength'))/2)):1;
+    const risk=clamp((carryRisk+(.20-Math.min(.2,dist(near,target)/60)))*duel,carryRisk*.6,carryRisk+.25);
     if(random(s)<risk){op.squad[near.id].stats.tackles++;s.side=other;s.owner=near.id;s.assist=null;addEvent(s,'tackle',other,near.id,last)}
     else {addEvent(s,'carry',side,last);if(contested)s.events.at(-1).move='takeOn'}
     travel=dt;
@@ -1320,7 +1337,7 @@ function action(s){
     if(pick.cross)holder.stats.crosses++;
     const instructionRisk=ip?E.pressPass*J.pressing+E.tempoPass*I.tempo:0;
     const success=P?clamp(1/(1+Math.exp(-(P.success.intercept+dot(P.success.coef,[...pick.features,o.x/105,origin==='loose'?1:0])
-        +P.engine.successShift+P.engine.successSkill*(holder.skill.pass-.8)-P.engine.successRisk*pick.risk+(pick.type&&pick.type!=='short'?(TT.passSkill??.15)*skillZ(holder,passSkill[pick.type]):0))))-instructionRisk,.3,.985)
+        +P.engine.successShift+P.engine.successSkill*(holder.skill.pass-.8)-P.engine.successRisk*pick.risk+(pick.type&&pick.type!=='short'?(TT.passSkill??.15)*skillZ(holder,passSkill[pick.type]):0)-(pick.type==='through'?(TT.sweeping??.15)*skillZ(op.squad[op.ids[0]],'sweeping'):pick.type==='earlyCross'||pick.type==='bylineCross'?(TT.commanding??.15)*skillZ(op.squad[op.ids[0]],'commanding'):0))))-instructionRisk,.3,.985)
       :clamp(holder.skill.pass+.13-pick.risk*.31-(dist(ball,target)/270)*.28-instructionRisk,.48,.975);
     if(random(s)<success){
       if(pick.beyond){

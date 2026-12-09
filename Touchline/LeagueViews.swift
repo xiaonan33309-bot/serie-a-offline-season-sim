@@ -1099,17 +1099,22 @@ struct PlayerView:View{
             "experience":l.tr("经验","Experience","経験"),"reflexes":l.tr("扑救","Reflexes","反応"),"handling":l.tr("手型与出击","Handling","キャッチング"),
             "distribution":l.tr("出球","Distribution","配球"),
             "longShots":l.tr("远射","Long shots","ミドルシュート"),"power":l.tr("射门力量","Shot power","シュート力"),"technique":l.tr("技术","Technique","テクニック"),
+            "marking":l.tr("盯人","Marking","マーク"),"interceptions":l.tr("拦截预判","Interceptions","インターセプト"),"blocking":l.tr("封堵","Blocking","シュートブロック"),
+            "strength":l.tr("身体对抗","Strength","フィジカル"),"sliding":l.tr("滑铲","Sliding tackle","スライディング"),"recovery":l.tr("回追","Recovery pace","戻りの速さ"),
+            "diving":l.tr("扑救范围","Diving","ダイビング"),"oneOnOne":l.tr("单刀扑救","One-on-ones","1対1"),"sweeping":l.tr("出击清道","Sweeping","飛び出し"),
+            "commanding":l.tr("控制禁区","Command of area","エリア支配"),"kicking":l.tr("大脚开球","Kicking","キック"),
             "freeKicks":l.tr("任意球","Free kicks","フリーキック"),"penalties":l.tr("点球","Penalties","PK"),"longPassing":l.tr("长传","Long passing","ロングパス"),
             "aggression":l.tr("侵略性","Aggression","闘争心"),"composure":l.tr("冷静","Composure","冷静さ"),"flair":l.tr("创造力","Flair","閃き"),
             "ambition":l.tr("射门欲望","Shooting appetite","シュート意欲"),"leadership":l.tr("领导力","Leadership","リーダーシップ"),"determination":l.tr("斗志","Determination","不屈")]
         let groups:[(String,[String])] = r.group=="GK" ? [
-            (l.tr("门将","Goalkeeping","GK"),["reflexes","handling","positioning","aerial","distribution"]),
+            (l.tr("门将","Goalkeeping","GK"),["reflexes","diving","handling","oneOnOne","positioning"]),
+            (l.tr("出击与出球","Sweeping and distribution","飛び出しと配球"),["aerial","commanding","sweeping","distribution","kicking"]),
             (l.tr("心理","Mental","メンタル"),["discipline","experience"])] : [
             (l.tr("进攻","Attacking","攻撃"),["finishing","longShots","power","heading","dribbling","technique"]),
             (l.tr("组织","Playmaking","組み立て"),["passing","vision","crossing","longPassing"]),
             (l.tr("定位球","Set pieces","セットプレー"),["freeKicks","penalties"]),
-            (l.tr("防守","Defending","守備"),["tackling","positioning","aerial"]),
-            (l.tr("身体与心理","Physical and mental","フィジカル・メンタル"),["pace","stamina","discipline","experience"])]
+            (l.tr("防守","Defending","守備"),["tackling","sliding","marking","interceptions","blocking","positioning","aerial"]),
+            (l.tr("身体与心理","Physical and mental","フィジカル・メンタル"),["pace","recovery","strength","stamina","discipline","experience"])]
         let measured=Set(r.measured ?? [])
         Section(l.tr("球员评分 · 满分 100","Player rating · out of 100","選手評価 · 100点満点")){
             HStack(alignment:.firstTextBaseline,spacing:10) {
@@ -1166,6 +1171,16 @@ struct PlayerView:View{
         case "passing": l.tr("短传组织","Passing","パス")
         case "shotStopper": l.tr("扑救","Shot stopping","セービング")
         case "commanding": l.tr("出击控制禁区","Commanding the box","エリア支配")
+        case "marking": l.tr("盯人","Marking","マーク")
+        case "interceptions": l.tr("拦截预判","Interceptions","インターセプト")
+        case "blocking": l.tr("封堵射门","Blocking","シュートブロック")
+        case "strength": l.tr("身体对抗","Strength","フィジカル")
+        case "sliding": l.tr("滑铲","Sliding tackles","スライディング")
+        case "recovery": l.tr("回追","Recovery pace","戻りの速さ")
+        case "oneOnOne": l.tr("单刀扑救","One-on-ones","1対1")
+        case "sweeper": l.tr("门将出击","Sweeper keeper","飛び出し")
+        case "diving": l.tr("扑救范围","Diving reach","ダイビング")
+        case "kicking": l.tr("大脚开球","Long kicking","ロングキック")
         case "distribution": l.tr("门将出球","Distribution","配球")
         default: key
         }

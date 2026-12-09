@@ -43,7 +43,7 @@ const concepts={
   publishedRating:{ea:'overall'},eaPace:{ea:'pace'},eaFinishing:{ea:'finishing'},eaHeading:{ea:'headingAccuracy'},eaDribbling:{ea:'dribbling'},eaControl:{ea:'ballControl'},
   eaShortPass:{ea:'shortPassing'},eaLongPass:{ea:'longPassing'},eaVision:{ea:'vision'},eaCrossing:{ea:'crossing'},eaTackle:{ea:'tackle'},eaAwareness:{ea:'defensiveAwareness'},
   eaInterceptions:{ea:'interceptions'},eaJumping:{ea:'jumping'},eaStrength:{ea:'strength'},eaStamina:{ea:'stamina'},eaAggression:{ea:'aggression'},eaComposure:{ea:'composure'},
-  eaLongShots:{ea:'longShots'},eaShotPower:{ea:'shotPower'},eaVolleys:{ea:'volleys'},eaCurve:{ea:'curve'},eaFreeKick:{ea:'freeKickAccuracy'},eaPenalties:{ea:'penalties'},
+  eaSliding:{ea:'slidingTackle'},eaLongShots:{ea:'longShots'},eaShotPower:{ea:'shotPower'},eaVolleys:{ea:'volleys'},eaCurve:{ea:'curve'},eaFreeKick:{ea:'freeKickAccuracy'},eaPenalties:{ea:'penalties'},
   eaReflexes:{ea:'gkReflexes'},eaDiving:{ea:'gkDiving'},eaHandling:{ea:'gkHandling'},eaKicking:{ea:'gkKicking'},eaGkPositioning:{ea:'gkPositioning'},
 };
 

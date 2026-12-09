@@ -69,6 +69,12 @@ final class LeagueStore: ObservableObject {
     @Published private(set) var outlook: SeasonOutlook?
     /// True while the automatic update that runs when the app opens is in progress.
     @Published private(set) var autoUpdating=false
+    /// The data sync shown when the app opens: share done and the current step.
+    /// Nil when no sync is on screen (none running, finished or cancelled).
+    @Published private(set) var openSync:OpenSyncProgress?
+    private var openSyncTask:Task<Void,Never>?
+    /// The first sync after launch always runs; later returns to the app follow quickUpdateInterval.
+    private var launchSyncDone=false
     @Published private(set) var lastAutoUpdate: Date?
     private var autoUpdateStarted: Double = -.infinity
     private var lastFullUpdate: Date?
@@ -283,7 +289,7 @@ final class LeagueStore: ObservableObject {
         // Simulations run offline. Losing the network only ends this connection epoch;
         // coming back online refreshes public data in the background.
         if !connected {connectionEpoch+=1}
-        if connected && previous != true {Task{await refreshOnOpen()}}
+        if connected && previous != true {startOpenSync()}
         catchUp()
     }
     func settleInBackground() async {
@@ -447,10 +453,12 @@ final class LeagueStore: ObservableObject {
                 }catch{publicOK=false}
             }
         }
+        syncStep(channel == .openData ? 0.35:0.5,"fixtures")
         if let current=book,scoreFeed != nil || calendarFeed != nil {
             do {book?.fixtures=try vm.call("Feeds","openSchedule",[try clubList.object(),try current.fixtures.object(),
                 scoreFeed as Any? ?? NSNull(),calendarFeed as Any? ?? NSNull(),now])}catch{publicOK=false}
         }
+        if channel == .openData {syncStep(0.45,"players")}
         if channel == .calendar || channel == .openData {
             let englishTitles: [String] = (try? vm.call("Feeds","bookingPages",[])) ?? []
             async let bookingPage = try? matchSources.bookings(englishTitles)
@@ -484,6 +492,7 @@ final class LeagueStore: ObservableObject {
             } catch { publicOK=false }
             updatePublicPlayerStats(italian:italianPages,english:englishPages)
         }
+        if channel == .openData {syncStep(0.65,"squads")}
         if channel == .roster || channel == .openData {do {
             let roster=try await fetchOpenRoster(before:now)
             if roster.hash != book?.rosterHash {
@@ -503,6 +512,7 @@ final class LeagueStore: ObservableObject {
             }
             book?.rosterDate=roster.date;book?.rosterHash=roster.hash
         }catch{publicOK=false}}
+        if channel == .openData {syncStep(0.8,"names")}
         if channel == .wikidata || channel == .openData {
             let ids=Array(Set((book?.players ?? []).compactMap(\.qid))).sorted()
             let updated=await updateLabels(ids);publicOK=publicOK && updated
@@ -571,7 +581,11 @@ final class LeagueStore: ObservableObject {
                 try refreshRecentProfiles(clubGames:clubGames,teamIDs:byClub,before:loadCutoff)
                 try persist()
             }catch{sourceState=error.localizedDescription=="access" ? "access":error.localizedDescription=="rate" ? "rate":"partial"}
-        }else{sourceState=publicOK ? "public":"offline"}
+        }else{
+            // A cancelled sync keeps what arrived but does not count as an update.
+            if Task.isCancelled {catchUp();return}
+            sourceState=publicOK ? "public":"offline"
+        }
         do {if publicOK || licensedOK {try recordUpdate(channel)};try db.set("source-status",sourceState);try persist()}catch{notice=error.localizedDescription}
         catchUp()
         await startOtherGames()
@@ -597,25 +611,62 @@ final class LeagueStore: ObservableObject {
               force || now-autoUpdateStarted>Self.quickUpdateInterval else{return}
         autoUpdateStarted=now
         autoUpdating=true;defer{autoUpdating=false}
+        syncStep(0.05,"model")
         await checkPolicyUpdate()
+        guard !Task.isCancelled else{return}
         let full=force || lastFullUpdate.map{Date().timeIntervalSince($0)>Self.fullUpdateInterval} ?? true
+        syncStep(0.15,"scores")
         if full {
             await refresh(channel:.openData)
+            guard !Task.isCancelled else{return}
             if sourceState=="public" {
                 lastFullUpdate=Date()
                 try? db?.set("full-update",lastFullUpdate)
             }
         } else {
             await refresh(channel:.openfootball)
+            guard !Task.isCancelled else{return}
+            syncStep(0.6,"leaders")
             await refresh(channel:.calendar)
+            guard !Task.isCancelled else{return}
         }
         let publicOK=sourceState=="public"
-        if full && hasProvider {await refresh(channel:.sportmonks)}
+        if full && hasProvider {syncStep(0.9,"provider");await refresh(channel:.sportmonks)}
+        guard !Task.isCancelled else{return}
         if publicOK {
             lastAutoUpdate=Date()
             try? db?.set("auto-update",lastAutoUpdate)
         }
+        syncStep(0.97,"ratings")
         recomputeOutlook()
+    }
+    /// Opening the app syncs first, on screen, with progress and a cancel button.
+    /// The first sync after launch always runs; returning to the app later follows
+    /// the usual interval. Simulations never wait for it: they run on saved data.
+    func startOpenSync() {
+        guard openSyncTask == nil,automaticUpdates,book != nil,foreground,online==true,!syncing,!autoUpdating,
+              !launchSyncDone || now-autoUpdateStarted>Self.quickUpdateInterval else{return}
+        let force = !launchSyncDone
+        launchSyncDone=true
+        openSync=OpenSyncProgress(fraction:0,step:"model")
+        openSyncTask=Task{[weak self] in
+            await self?.refreshOnOpen(force:force)
+            guard let self else{return}
+            if !Task.isCancelled {
+                self.openSync=OpenSyncProgress(fraction:1,step:"done")
+                try? await Task.sleep(for:.milliseconds(350))
+            }
+            self.openSync=nil;self.openSyncTask=nil
+        }
+    }
+    /// Stop the sync shown on open; the app carries on with the data it has.
+    func cancelOpenSync() {
+        openSyncTask?.cancel();openSyncTask=nil
+        openSync=nil
+    }
+    private func syncStep(_ fraction:Double,_ step:String) {
+        guard let current=openSync,fraction>current.fraction else{return}
+        openSync=OpenSyncProgress(fraction:fraction,step:step)
     }
     static let policyKey="match-policy-v1"
     static let ratingsKey="player-ratings-v1"
@@ -1267,4 +1318,7 @@ final class LeagueStore: ObservableObject {
         }
     }
 }
-
+struct OpenSyncProgress:Equatable {
+    var fraction:Double
+    var step:String
+}

@@ -60,6 +60,12 @@ struct RootView: View {
             }
         }
         .modifier(LeagueNewsLifecycle())
+        .overlay {
+            if l.book != nil,!l.clubID.isEmpty,let progress=l.openSync {
+                OpenSyncCover(progress:progress).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration:0.2),value:l.openSync == nil)
         .preferredColorScheme(.light)
         .onChange(of:l.syncing){_,updating in if updating { launchUpdateAnswered=true }}
         .onChange(of:l.live?.fixture){_,id in
@@ -87,6 +93,54 @@ struct RootView: View {
     private var settingsLink:some View {
         NavigationLink { SettingsView() } label:{
             Label(l.tr("设置","Settings","設定"),systemImage:"gearshape")
+        }
+    }
+}
+/// Shown while the app syncs on open: what is being updated, how far it is, and a
+/// way to skip it and use the saved data.
+struct OpenSyncCover:View {
+    @EnvironmentObject private var l:LeagueStore
+    let progress:OpenSyncProgress
+    private var step:String {
+        switch progress.step {
+        case "model": return l.tr("检查比赛模型和球员评分","Checking match model and player ratings","試合モデルと選手評価を確認中")
+        case "scores": return l.tr("同步赛程和比分","Syncing fixtures and scores","日程とスコアを同期中")
+        case "fixtures": return l.tr("整理赛程","Updating the schedule","日程を更新中")
+        case "players": return l.tr("同步球员数据和比赛报告","Syncing player stats and match reports","選手データと試合レポートを同期中")
+        case "squads": return l.tr("同步球队阵容","Syncing squads","スカッドを同期中")
+        case "names": return l.tr("更新球员资料","Updating player details","選手情報を更新中")
+        case "leaders": return l.tr("同步开球时间和射手榜","Syncing kickoff times and leaders","キックオフ時刻とランキングを同期中")
+        case "provider": return l.tr("同步授权数据","Syncing licensed data","ライセンスデータを同期中")
+        case "ratings": return l.tr("重算实力评分和赛前预测","Rebuilding ratings and forecasts","レーティングと予想を再計算中")
+        default: return l.tr("同步完成","Sync complete","同期完了")
+        }
+    }
+    var body:some View {
+        ZStack {
+            Color.black.opacity(0.28).ignoresSafeArea()
+            VStack(alignment:.leading,spacing:14) {
+                HStack(spacing:10) {
+                    Image(systemName:progress.step=="done" ? "checkmark.circle.fill":"arrow.triangle.2.circlepath")
+                        .font(.title3).foregroundStyle(Ink.green)
+                    Text(l.tr("正在同步数据","Syncing data","データを同期中")).font(.headline).foregroundStyle(Ink.black)
+                }
+                ProgressView(value:progress.fraction).tint(Ink.green)
+                    .animation(.easeInOut(duration:0.3),value:progress.fraction)
+                HStack {
+                    Text(step).font(.subheadline).foregroundStyle(Ink.quiet).lineLimit(2)
+                    Spacer(minLength:8)
+                    Text(progress.fraction.formatted(.percent.precision(.fractionLength(0)))).font(.subheadline.monospacedDigit()).foregroundStyle(Ink.quiet)
+                }
+                Button(role:.cancel){l.cancelOpenSync()} label:{
+                    Text(l.tr("取消，使用本机数据","Cancel and use saved data","キャンセルして保存データを使う")).frame(maxWidth:.infinity)
+                }
+                .buttonStyle(.bordered).controlSize(.large)
+                .disabled(progress.step=="done")
+            }
+            .padding(20)
+            .background(RoundedRectangle(cornerRadius:18).fill(Ink.paper))
+            .padding(.horizontal,28)
+            .accessibilityElement(children:.contain)
         }
     }
 }

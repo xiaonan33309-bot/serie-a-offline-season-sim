@@ -41,7 +41,7 @@ export function robotsAllow(groups,name,path){
   return {allowed:!best||best.allow,delay:Math.max(0,...chosen.map(g=>g.delay??0))};
 }
 
-const challenge=/cf-chl|challenge-platform|captcha|Access Denied|Just a moment|are you a robot|Pardon Our Interruption|enable JavaScript and cookies/i;
+const challenge=/Client Challenge|cf-chl|challenge-platform|captcha|Access Denied|Just a moment|are you a robot|Pardon Our Interruption|enable JavaScript and cookies/i;
 export class PoliteClient{
   constructor({minDelay=4000,log=()=>{}}={}){this.minDelay=minDelay;this.log=log;this.hosts=new Map()}
   async host(origin){
@@ -68,7 +68,7 @@ export class PoliteClient{
     h.last=Date.now();
     const text=await r.text();
     if([401,403,429].includes(r.status)||r.status===503&&challenge.test(text)){h.dropped='HTTP '+r.status;return {skipped:h.dropped}}
-    if(r.ok&&!json&&text.length<20000&&challenge.test(text)){h.dropped='bot challenge';return {skipped:h.dropped}}
+    if(r.status===202&&text.length<5000||r.ok&&!json&&text.length<20000&&challenge.test(text)){h.dropped='bot challenge';return {skipped:h.dropped}}
     return {status:r.status,text,type:r.headers.get('content-type')||''};
   }
 }
@@ -107,4 +107,32 @@ if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--probe
     const tables=(r.text.match(/<table/gi)||[]).length,scripts=(r.text.match(/__NEXT_DATA__|application\/ld\+json|window\.__/g)||[]).length;
     console.log(`${site.padEnd(14)} ${r.status}  ${r.type.split(';')[0]}  ${(r.text.length/1024).toFixed(0)}KB  tables:${tables} data:${scripts}  "${title}"  ${url}`);
   }
+}
+
+// --inspect: print the shape of the sources that answered the probe, to write their readers.
+if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--inspect')){
+  const client=new PoliteClient({minDelay:4000});
+  const page=await client.get('https://www.fotmob.com/leagues/55/stats/serie');
+  if(page.text){
+    const urls=[...new Set(page.text.match(/https:\/\/data\.fotmob\.com\/stats\/[^"\\]+?\.json/g)||[])];
+    console.log('fotmob stat lists',urls.length);for(const u of urls)console.log('  '+u);
+    const next=page.text.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    if(next){const d=JSON.parse(next[1]),walk=(o,path,depth)=>{if(depth>5||!o||typeof o!=='object')return;for(const [k,v] of Object.entries(o)){const t=Array.isArray(v)?`array(${v.length})`:typeof v;if(depth<=4)console.log('  '.repeat(depth)+path+'.'+k+': '+t+(typeof v!=='object'?' = '+String(v).slice(0,60):''));if(!Array.isArray(v))walk(v,path+'.'+k,depth+1);else if(v[0])walk(v[0],path+'.'+k+'[0]',depth+1)}};walk(d.props?.pageProps,'pageProps',0)}
+    for(const u of urls.slice(0,2)){
+      const r=await client.get(u,{json:true});
+      if(r.skipped){console.log('  ',u,'SKIP',r.skipped);continue}
+      try{const j=JSON.parse(r.text);console.log('  ',u,r.status,JSON.stringify(j).slice(0,1500))}catch{console.log('  ',u,r.status,'not json',r.text.slice(0,200))}
+    }
+  }else console.log('fotmob',page.skipped);
+  const y=await client.get('https://sports.yahoo.com/soccer/serie-a/stats/');
+  if(y.text){
+    const tables=y.text.split(/<table/i).slice(1);
+    for(const t of tables){
+      const head=[...t.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)].map(m=>m[1].replace(/<[^>]+>/g,'').trim()).slice(0,12);
+      const rows=t.split(/<tr/i).slice(2);const first=rows[0]?[...rows[0].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>m[1].replace(/<[^>]+>/g,'').trim()).slice(0,12):[];
+      const links=(t.match(/href="[^"]*players[^"]*"/g)||[]).slice(0,1);
+      console.log('yahoo table',rows.length,'rows |',head.join(' | '),'|| first:',first.join(' | '),links.join(' '));
+    }
+    console.log('yahoo links',[...new Set(y.text.match(/\/soccer\/serie-a\/stats\/[^"?#]*/g)||[])].slice(0,30).join(' '));
+  }else console.log('yahoo',y.skipped);
 }

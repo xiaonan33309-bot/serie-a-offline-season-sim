@@ -54,7 +54,7 @@ jobs:
 
       - name: Check which public football sites allow our reader
         continue-on-error: true
-        run: node Tools/web-sources.mjs --probe
+        run: node Tools/web-sources.mjs --inspect
 
       - name: Rebuild player ratings
         run: node Tools/build-player-ratings.mjs --write

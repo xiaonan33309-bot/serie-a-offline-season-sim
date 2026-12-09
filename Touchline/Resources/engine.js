@@ -483,7 +483,63 @@ function anchors(s,side,ball,elapsed){
     return {id,side,number:team.squad[id].number,keeper:i===0,...flip(pos(x,y),mirror)};
   }).filter(Boolean);
 }
+// Character and mood (model.personality, personalityVersion 1). Each player's
+// published character (Tools/player-ratings.mjs, 65 = typical) becomes z-units;
+// a player without one plays neutrally. Mood starts from the side's recent form
+// and moves with what happens to the player and the team: composed players swing
+// less, and a leader on the pitch softens team-mates' setbacks.
+function personaOf(p){
+  const r=p.ratings?.personality,z=k=>Number.isFinite(r?.[k])?clamp((r[k]-65)/11,-2.5,2.5):0;
+  return {aggression:z('aggression'),composure:z('composure'),flair:z('flair'),ambition:z('ambition'),leadership:z('leadership'),determination:z('determination')};
+}
+function moodShift(s,side,id,delta){
+  const t=s.teams[side],p=id&&t?.squad[id];if(!p?.persona)return;
+  const C=s.personality,steady=clamp(p.persona.composure,-1,2);
+  if(delta<0){
+    const leader=Math.max(0,...t.ids.filter(x=>x&&x!==id).map(x=>t.squad[x].persona?.leadership??0));
+    delta*=(1-C.composureSwing*steady)*(1-C.leaderShield*clamp(leader,0,2)/2);
+  }else delta*=1-.5*C.composureSwing*steady;
+  p.mood=clamp(p.mood+delta,-1,1);
+}
+function moodTeam(s,side,delta){for(const id of s.teams[side].ids)if(id)moodShift(s,side,id,delta)}
+function moodEvent(s,kind,side,a,b){
+  const other=1-side;
+  if(kind==='goal'){moodTeam(s,side,.12);moodTeam(s,other,-.15);moodShift(s,side,a,.4);if(b&&b!==a)moodShift(s,side,b,.2);moodShift(s,other,s.teams[other].ids[0],-.12)}
+  else if(kind==='ownGoal'){moodTeam(s,other,.12);moodTeam(s,side,-.15);moodShift(s,side,a,-.3)}
+  else if(kind==='save'){moodShift(s,side,a,-.05);moodShift(s,other,b,.1)}
+  else if(kind==='miss')moodShift(s,side,a,-.08);
+  else if(kind==='tackle'){moodShift(s,side,a,.05);moodShift(s,other,b,-.06)}
+  else if(kind==='intercept'){moodShift(s,side,a,.03);moodShift(s,other,b,-.04)}
+  else if(kind==='yellow')moodShift(s,side,a,-.1);
+  else if(kind==='red')moodTeam(s,side,-.12);
+}
+// How the player on the ball acts now: by character, mood and the score late on.
+function characterEffects(s,holder,side,minute){
+  const C=s.personality,me=holder.persona;
+  if(!me)return {shot:1,carry:1,risk:1,finish:1,penalty:1};
+  holder.mood+=(holder.moodBase-holder.mood)*C.moodRecovery;
+  const gap=s.score[side]-s.score[1-side],late=clamp((minute-55)/35,0,1),feel=holder.mood;
+  const behind=gap<0?late*(1+C.determinationPush*clamp(me.determination,-1,2)):0,ahead=gap>0?late:0,tight=Math.abs(gap)<=1?late:0;
+  const nerves=1-.5*clamp(me.composure,-1,1);
+  return {
+    shot:Math.exp(C.ambitionShot*me.ambition+C.behindAmbition*behind*(1+clamp(me.ambition,-1,2)*.5)+C.moodShot*feel),
+    carry:Math.exp(C.flairCarry*me.flair+C.behindFlair*behind*(1+clamp(me.flair,-1,2)*.5)+C.moodCarry*feel),
+    risk:Math.exp(-C.flairRisk*me.flair+C.aheadSafety*ahead*nerves-C.behindRisk*behind),
+    finish:Math.exp(C.composureFinish*me.composure*tight+C.moodFinish*feel-C.nervesFinish*tight*Math.max(0,-me.composure)),
+    penalty:Math.exp(C.composurePenalty*me.composure+.5*C.moodFinish*feel)};
+}
+// A defender's challenge: aggressive players foul more, more still when frustrated
+// (behind late or in a bad mood), and are booked more often.
+function challengeTemper(s,p,side,minute){
+  const C=s.personality,me=p.persona;if(!me)return {foul:1,card:1};
+  const gap=s.score[side]-s.score[1-side],late=clamp((minute-55)/35,0,1);
+  // Centred so a league of average tempers fouls as often as before.
+  const frustration=(gap<0?late:0)+Math.max(0,-p.mood)-C.frustrationMean;
+  return {foul:Math.exp(C.aggressionFoul*me.aggression+C.frustration*frustration*(1+.5*clamp(me.aggression,0,2))),
+    card:Math.exp(C.aggressionCard*me.aggression+.5*C.frustration*frustration)};
+}
 function addEvent(s,kind,side,a=null,b=null){
+  if(s.personalityVersion===1)moodEvent(s,kind,side,a,b);
   s.events.push({id:s.events.length,kind,side,a,b,time:s.play,half:s.half,minute:s.half===1?Math.min(45,1+Math.floor(s.inHalf/60)):Math.min(90,46+Math.floor(s.inHalf/60)),added:Math.max(0,Math.floor((s.inHalf-2700)/60)+1)});
   if(s.rulesVersion===2&&['half','full','abandoned'].includes(kind))s.events.at(-1).added=Math.max(0,Math.ceil((s.inHalf-2700)/60));
 }
@@ -683,6 +739,13 @@ function make(input){
     s.defenceStatsVersion=1;
     for(const team of teams)for(const p of Object.values(team.squad))
       Object.assign(p.stats,{clearances:0,aerialWon:0,claims:0,concededOnPitch:0});
+  }
+  if(model.personality?.version===1){
+    s.personalityVersion=1;s.personality={...model.personality};
+    teams.forEach((team,i)=>{
+      const f=input.teamForm?.[i],form=Number.isInteger(f?.games)&&f.games>0?clamp(((f.attack||0)-(f.defence||0))*2.5,-.35,.35):0;
+      for(const p of Object.values(team.squad)){p.persona=personaOf(p);p.moodBase=form;p.mood=form}
+    });
   }
   const b=pos(52.5,34);const points=teams.flatMap((t,i)=>anchors(s,i,b,0));Object.assign(points.find(p=>p.id===s.owner),b);
   s.motion={begin:0,end:0,from:points,to:points,ballFrom:b,ballTo:b,travel:1,delay:0};
@@ -1013,20 +1076,22 @@ function action(s){
   const origin=context||P?shotOrigin(s.events.at(-1),side,holder.id,s.half,s.play):null;
   const minute=(s.half===1?0:45)+s.inHalf/60;
   const choice=P?processAction(P,o,origin,s.score[side]-s.score[other],minute):null;
+  const mind=s.personalityVersion===1?characterEffects(s,holder,side,minute):null;
   const deliveryZone=context?.shotDelivery[inBox?'box':'outside'];
   // receiverIDs excludes the ball holder; sending-offs already remove passing options.
   const contextRate=context?(sp?1:context.shotRates[side])*manpowerRate(receiverIDs.length+1-opponents.length,context.manpower)
     *(P?1:deliveryZone.reception[origin]??1):1;
   // The learned model already knows how location and delivery change the shot rate.
-  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate)
-    :clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
+  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate*(mind?mind.shot:1))
+    :(mind?mind.shot:1)*clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
   // Defenders contest the ball more cautiously inside the penalty area. Calibrated
   // against 9,994 fouls and 126 penalty kicks in Wyscout's 380-match Italian sample.
   const challengeRate=op.squad[near.id].stats.yellow>0 ? .50 : 1;
   // With a trained policy, fouls in the box follow the attack's chance rate too: sides
   // that create more get more penalties, so penalties do not flatten the forecast.
   const challenge=s.decisionVersion>=3 ? (inBox ? (P?.engine.foulBoxRate!==undefined?P.engine.foulBoxRate*opportunity:.0025) : P?.engine.foulRate??.0325) : (inBox ? .00122 : .035);
-  const foulChance=(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1);
+  const temper=s.personalityVersion===1?challengeTemper(s,op.squad[near.id],other,minute):null;
+  const foulChance=(temper?temper.foul:1)*(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1);
   const shot=random(s);const last=s.owner,delivery=s.passRestart;
   if(delivery)delete s.passRestart;
   // Set pieces (trained policies with cornerWin): a free kick within shooting range can be struck directly.
@@ -1046,7 +1111,8 @@ function action(s){
     // Space to set the ball and a central sight of goal reward a better chance.
     const clearLook=profile&&!penalty?clamp(dist(near,ball)/6,0,1)*clamp(1-Math.abs(o.y-34)/20,0,1):0;
     const oddsScale=profile&&!penalty?profile.openPlayOdds+profile.clearLookBonus*clearLook:1;
-    const prob=oddsScale===1?baseProb:baseProb*oddsScale/(1+baseProb*(oddsScale-1));
+    const odds=oddsScale*(mind?penalty?mind.penalty:mind.finish:1);
+    const prob=odds===1?baseProb:baseProb*odds/(1+baseProb*(odds-1));
     holder.stats.shots++;const goal=random(s)<prob, on=goal||random(s)<(profile&&!penalty?P?.engine.savedMissRate??profile.savedMissRate:s.referee ? .285 : .31);
     if(s.traitVersion===1&&!goal&&!penalty){
       const previous=s.events.at(-1);
@@ -1086,7 +1152,7 @@ function action(s){
     if(s.referee){
       const challenger=loc(near.id);
       challenger.x=ball.x;challenger.y=clamp(ball.y+.8,.8,67.2);
-      const severity=random(s),caution=severity>=.0032 && severity<(P?.engine.cardRate??.148);
+      const severity=random(s),caution=severity>=.0032 && severity<(P?.engine.cardRate??.148)*(temper?temper.card:1);
       const dismissal=severity<.0032?'straight':caution&&offender.stats.yellow>=1?'secondYellow':null;
       if(caution)addEvent(s,'yellow',other,offender.id);
       if(dismissal){addEvent(s,'red',other,offender.id);s.events.at(-1).reason=dismissal}
@@ -1103,7 +1169,7 @@ function action(s){
       if(red){offender.stats.red=1;offender.exited=s.play;op.ids[op.ids.indexOf(near.id)]=null;points=points.filter(p=>p.id!==near.id)}
       addEvent(s,red?'red':'yellow',other,near.id);}
     }
-  }else if(!delivery&&random(s)<(P?P.engine.carryScale*choice.carry/(choice.pass+choice.carry):.245)*(contested?1+.65*(style?.dribbleFrequency??0):1)&&!isKeeper){
+  }else if(!delivery&&random(s)<(P?P.engine.carryScale*choice.carry/(choice.pass+choice.carry):.245)*(contested?1+.65*(style?.dribbleFrequency??0):1)*(mind?mind.carry:1)&&!isKeeper){
     if(contested)holder.stats.dribbleAttempts++;
     target=flip(pos(o.x+4+random(s)*9*run,o.y+(random(s)-.5)*10),dir);const carryRisk=P?.engine.carryRisk??.04,risk=clamp(carryRisk+(.20-Math.min(.2,dist(near,target)/60)),carryRisk,carryRisk+.2);
     if(random(s)<risk){op.squad[near.id].stats.tackles++;s.side=other;s.owner=near.id;s.assist=null;addEvent(s,'tackle',other,near.id,last)}
@@ -1147,7 +1213,7 @@ function action(s){
         value=(P.engine.valueWeight+P.engine.valueSkill*(holder.skill.pass-.8))*gain*100;
       }
       // The learned destination model replaces the hand-set forward, threat and length terms.
-      const weight=P?Math.exp(clamp(dot(P.destination.coef,features)+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution+support+preference+value,-8,6))
+      const weight=P?Math.exp(clamp(dot(P.destination.coef,features)+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution*(mind?mind.risk:1)+support+preference+value,-8,6))
         :Math.exp(clamp(advance*.052*direct+gain*13-length*.026-risk*2.4*caution+support+preference,-5,4));
       return {id,dest,risk,beyond,cross:P?features[8]===1:cross,length,features,weight:beyond?weight*(P?P.engine.offsideWeight:.028):weight}});
     const pick=weighted(s,options,x=>x.weight);target=pick.dest;travel=dist(ball,target)/15;holder.stats.passes++;

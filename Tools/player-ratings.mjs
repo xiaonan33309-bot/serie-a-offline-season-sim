@@ -27,6 +27,21 @@
 export const outfieldAttributes=['finishing','heading','dribbling','passing','vision','crossing','tackling','positioning','aerial','pace','stamina','discipline','experience'];
 export const keeperAttributes=['reflexes','handling','distribution','positioning','aerial','discipline','experience'];
 // Which attributes the public sources measure directly (the others are estimates).
+// Character (1-100, 65 typical), used by the match engine for how a player acts
+// under a score state and with his mood: aggression (fouls, cards), composure
+// (finishing and decisions under pressure, mood swings), flair (dribbling,
+// risky passes), ambition (shoots rather than passes), leadership (steadies
+// team-mates after setbacks) and determination (keeps going when behind).
+export const personalityTraits=['aggression','composure','flair','ambition','leadership','determination'];
+const characterArchetypes={
+  GK:{aggression:-.6,composure:.3,flair:-1,ambition:-1.5,leadership:.4,determination:0},
+  CB:{aggression:.6,composure:.2,flair:-.9,ambition:-.8,leadership:.4,determination:.2},
+  FB:{aggression:.2,composure:-.1,flair:.1,ambition:-.4,leadership:-.2,determination:.4},
+  DM:{aggression:.7,composure:.3,flair:-.5,ambition:-.5,leadership:.4,determination:.4},
+  CM:{aggression:.1,composure:.3,flair:.2,ambition:-.1,leadership:.2,determination:.3},
+  AM:{aggression:-.4,composure:.1,flair:1,ambition:.5,leadership:-.1,determination:0},
+  W:{aggression:-.3,composure:-.2,flair:1.1,ambition:.6,leadership:-.4,determination:.1},
+  ST:{aggression:.1,composure:.1,flair:.4,ambition:1.2,leadership:0,determination:.2}};
 const measuredBy={finishing:'goals',vision:'assists',discipline:'cards',experience:'career',stamina:'minutes',reflexes:'conceded',aerial:'height',heading:'height'};
 
 // Archetypes by detailed position (slot codes from player-positions.json), in
@@ -46,6 +61,7 @@ const slotGroup={GK:'GK',CB:'CB',LCB:'CB',RCB:'CB',LB:'FB',RB:'FB',LWB:'FB',RWB:
 // of the two archetypes of their line.
 const blend=(x,y)=>Object.fromEntries([...new Set([...Object.keys(x),...Object.keys(y)])].map(k=>[k,((x[k]??0)+(y[k]??0))/2]));
 archetypes.DF=blend(archetypes.CB,archetypes.FB);archetypes.FW=blend(archetypes.ST,archetypes.W);
+characterArchetypes.DF=blend(characterArchetypes.CB,characterArchetypes.FB);characterArchetypes.FW=blend(characterArchetypes.ST,characterArchetypes.W);
 const roleGroup={GK:'GK',DF:'DF',MF:'CM',FW:'FW'};
 // Overall weights per group (finishing matters for strikers, tackling for centre-backs, ...).
 const weights={
@@ -126,9 +142,22 @@ export function buildRatings(input){
       if(a==='reflexes'){v=arch[a]+.6*Q+3*r.keeperForm*Math.min(1,ev*2);if(ev>.15)measured.push(a)}
       attrs[a]=scale(v);
     }
+    // Character from the same evidence: cards for aggression; age, caps and career
+    // for composure and leadership; scoring against creating for ambition; the
+    // share of matches played in full for determination.
+    const ch=characterArchetypes[r.g],years=r.age==null?0:clamp((r.age-26)/6,-1,1.2);
+    const shotTaste=r.g==='GK'?0:ev*clamp(Math.log((r.goalRate+.03)/(r.assistRate+.03))-Math.log((norms[r.g].g+.03)/(norms[r.g].a+.03)),-1.5,1.5);
+    const personality={
+      aggression:ch.aggression+.8*zcard(r)*ev-.15*years,
+      composure:ch.composure+.35*Q+.3*zc(r)+.35*years,
+      flair:ch.flair+.25*Q-.2*years+.25*((attrs.dribbling??65)-65)/11,
+      ambition:ch.ambition+.8*shotTaste+.15*Q,
+      leadership:ch.leadership+.4*zc(r)+.3*za(r)+.45*years+.3*zTrust(r)*ev,
+      determination:ch.determination+.35*zmpg(r)*ev+.25*zTrust(r)*ev+.15*Q};
+    for(const k of personalityTraits)personality[k]=scale(personality[k]);
     const w=weights[r.g],wsum=Object.values(w).reduce((x,y)=>x+y,0);
     const raw=Object.entries(w).reduce((t,[a,k])=>t+k*(attrs[a]??65),0)/wsum;
-    out[p.id]={qid:p.qid||null,group:r.g,raw,attrs,measured:[...new Set(measured)],
+    out[p.id]={qid:p.qid||null,group:r.g,raw,attrs,personality,measured:[...new Set(measured)],
       confidence:+clamp(.25+.5*ev+(r.careerApps?.15:0)+(r.height?.05:0)+(r.age!=null?.05:0),0,1).toFixed(2),
       evidence:{minutes:Math.round(r.minutes),caps:r.caps,careerApps:r.careerApps}};
   }

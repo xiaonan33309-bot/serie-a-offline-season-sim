@@ -133,13 +133,13 @@ function shape(o,path='',depth=0,out=[]){
 const textCells=row=>[...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>m[1].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());
 if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--inspect')){
   const client=new PoliteClient({minDelay:4000});
-  const r=await client.get('https://www.ea.com/games/ea-sports-fc/ratings');
-  const nd=nextData(r.text)?.props?.pageProps;
-  console.log('params',JSON.stringify(nd?.params),'pageContext',JSON.stringify(nd?.pageContext).slice(0,600));
-  const aux=nd?.auxData?.defaultLocaleFilters||{};console.log('aux keys',Object.keys(aux).join(' '));
-  for(const [k,v] of Object.entries(aux))if(Array.isArray(v))console.log(k,JSON.stringify(v.filter(x=>/serie|ital/i.test(JSON.stringify(x))).slice(0,5)).slice(0,800));
-  console.log('filters',JSON.stringify(nd?.ratingsFilters).slice(0,2500));
-  console.log('hrefs',[...new Set(r.text.match(/href="[^"]*ratings[^"]*"/g)||[])].slice(0,40).join(' '));
-  const it=nd?.ratingDetails?.items?.[0];if(it)console.log('stat keys',Object.keys(it.stats).join(' '),'| team',JSON.stringify(it.team).slice(0,200),'| height',it.height);
-  console.log(JSON.stringify(await client.get('https://www.ea.com/robots.txt')).slice(0,1200));
+  const base='https://www.ea.com/games/ea-sports-fc/ratings';
+  const first=nextData((await client.get(base)).text)?.props?.pageProps;
+  const group=(first?.auxData?.defaultLocaleFilters?.teamGroups||[]).find(g=>/serie a/i.test(g.label));
+  console.log('group',group?.id,group?.label,JSON.stringify(group?.teams?.map(t=>t.id+':'+t.label)));
+  const inter=group?.teams?.find(t=>/inter/i.test(t.label))?.id??44;
+  for(const q of [`?team=${inter}`,`?teams=${inter}`,`?teamGroup=${group?.id}`,`?league=${group?.id}`,`?leagues=${group?.id}`,`?gender=0&team=${inter}`]){
+    const nd=nextData((await client.get(base+q)).text)?.props?.pageProps;const items=nd?.ratingDetails?.items||[];
+    console.log('try',q,'total',nd?.ratingDetails?.totalItems,'first',items.slice(0,3).map(x=>x.lastName+'/'+x.team?.label+'/'+x.leagueName).join(', '));
+  }
 }

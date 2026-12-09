@@ -61,6 +61,10 @@ const slotGroup={GK:'GK',CB:'CB',LCB:'CB',RCB:'CB',LB:'FB',RB:'FB',LWB:'FB',RWB:
 // of the two archetypes of their line.
 const blend=(x,y)=>Object.fromEntries([...new Set([...Object.keys(x),...Object.keys(y)])].map(k=>[k,((x[k]??0)+(y[k]??0))/2]));
 archetypes.DF=blend(archetypes.CB,archetypes.FB);archetypes.FW=blend(archetypes.ST,archetypes.W);
+// Positions differ clearly: archetype offsets are stretched so a centre-back's
+// tackling and a winger's dribbling stand well apart from the other positions.
+const positionSpread=1.4;
+for(const a of Object.values(archetypes))for(const k of Object.keys(a))a[k]*=positionSpread;
 characterArchetypes.DF=blend(characterArchetypes.CB,characterArchetypes.FB);characterArchetypes.FW=blend(characterArchetypes.ST,characterArchetypes.W);
 const roleGroup={GK:'GK',DF:'DF',MF:'CM',FW:'FW'};
 // Overall weights per group (finishing matters for strikers, tackling for centre-backs, ...).
@@ -92,8 +96,18 @@ function age(birth,asOf){
 // input: {asOf:'YYYY-MM-DD', players:[{id,qid,club,role,positions,heightCm,birthDate}],
 //   seasons:[{season,weight,stats:{id:{games,starts,goals,assists,conceded,yellow,red,minutes}},clubGames:{club:n}}],
 //   career:{id:{apps,goals,caps,nationalGoals}}, clubs:{club:{attack,defence}}}
+// Web evidence (Tools/web-evidence.mjs): per concept, z-scores within the player's
+// line averaged across the websites that publish it. avgZ averages the concepts a
+// player has; a missing concept is simply not evidence.
+const avgZ=(z,keys,signs={})=>{const v=keys.filter(k=>Number.isFinite(z?.[k])).map(k=>z[k]*(signs[k]??1));return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};
+const webAttribute={
+  finishing:[.55,['xg','goals','shotsOnTarget']],heading:[.4,['headedShots','aerialRate']],dribbling:[.65,['dribbles','dribbleRate']],
+  passing:[.55,['passAccuracy','passes','lineBreaking']],vision:[.55,['xa','chances','bigChances']],crossing:[.6,['crosses','crossAccuracy']],
+  tackling:[.6,['tackles','duelRate','interceptions']],positioning:[.5,['interceptions','blocks','clearances','dribbledPast'],{dribbledPast:-1}],
+  aerial:[.6,['aerials','aerialRate']],pace:[.2,['dribbles','touchesInBox']],discipline:[.45,['fouls'],{fouls:-1}],
+  reflexes:[.6,['saveRate','goalsPrevented']],handling:[.4,['claims','saveRate']],distribution:[.5,['longAccuracy','passAccuracy']]};
 export function buildRatings(input){
-  const {players,seasons,career={},clubs={},asOf}=input;
+  const {players,seasons,career={},clubs={},asOf,web={}}=input;
   const clubZ=(()=>{const ids=Object.keys(clubs),v=ids.map(c=>clubs[c].attack-clubs[c].defence),m=mean(v),s=sd(v);return Object.fromEntries(ids.map((c,i)=>[c,(v[i]-m)/s]))})();
   const rows=players.map(p=>{
     const g=group(p),n=norms[g];
@@ -126,7 +140,10 @@ export function buildRatings(input){
     const p=r.p,arch=archetypes[r.g],ageCurve=r.age==null?0:-.06*Math.max(0,24-r.age)**1.2-.05*Math.max(0,r.age-31)**1.3;
     // Evidence weight of the season statistics.
     const ev=r.minutes/(r.minutes+1500);
-    const Q=(.9*zTrust(r)*ev+.45*(clubZ[p.club]??0)+.4*zc(r)+.25*za(r)+.35*zInv(r)*ev+ageCurve)/1.35;
+    const wb=web[p.id],wz=wb?.z||{},wev=wb?.minutes>0?wb.minutes/(wb.minutes+600):0;
+    // Market value and average match rating from the web sources lift or lower the level.
+    const webLevel=(Number.isFinite(wz.marketValue)?.35*wz.marketValue:0)+(Number.isFinite(wz.matchRating)?.3*wz.matchRating*wev:0);
+    const Q=(.9*zTrust(r)*ev+.45*(clubZ[p.club]??0)+.4*zc(r)+.25*za(r)+.35*zInv(r)*ev+ageCurve+webLevel)/(wb?1.5:1.35);
     const attrs={},measured=[];
     const scale=v=>Math.round(clamp(65+11*v,20,97));
     const names=r.g==='GK'?keeperAttributes:outfieldAttributes;
@@ -140,6 +157,8 @@ export function buildRatings(input){
       if((a==='aerial'||a==='heading')&&r.height){v=(arch[a]??0)*.6+.3*Q+.8*zh(r);measured.push(a)}
       if(a==='pace'&&r.age!=null)v+=-.07*Math.max(0,r.age-28);
       if(a==='reflexes'){v=arch[a]+.6*Q+3*r.keeperForm*Math.min(1,ev*2);if(ev>.15)measured.push(a)}
+      const spec=webAttribute[a],webZ=spec&&avgZ(wz,spec[1],spec[2]);
+      if(webZ!=null&&wev>.2){v+=spec[0]*wev*webZ;measured.push(a)}
       attrs[a]=scale(v);
     }
     // Character from the same evidence: cards for aggression; age, caps and career
@@ -148,10 +167,10 @@ export function buildRatings(input){
     const ch=characterArchetypes[r.g],years=r.age==null?0:clamp((r.age-26)/6,-1,1.2);
     const shotTaste=r.g==='GK'?0:ev*clamp(Math.log((r.goalRate+.03)/(r.assistRate+.03))-Math.log((norms[r.g].g+.03)/(norms[r.g].a+.03)),-1.5,1.5);
     const personality={
-      aggression:ch.aggression+.8*zcard(r)*ev-.15*years,
+      aggression:ch.aggression+.8*zcard(r)*ev-.15*years+wev*(.4*(avgZ(wz,['fouls'])??0)+.2*(avgZ(wz,['duels'])??0)),
       composure:ch.composure+.35*Q+.3*zc(r)+.35*years,
-      flair:ch.flair+.25*Q-.2*years+.25*((attrs.dribbling??65)-65)/11,
-      ambition:ch.ambition+.8*shotTaste+.15*Q,
+      flair:ch.flair+.25*Q-.2*years+.25*((attrs.dribbling??65)-65)/11+.3*wev*(avgZ(wz,['dribbles','chances'])??0),
+      ambition:ch.ambition+.8*shotTaste+.15*Q+.4*wev*(avgZ(wz,['shots'])??0),
       leadership:ch.leadership+.4*zc(r)+.3*za(r)+.45*years+.3*zTrust(r)*ev,
       determination:ch.determination+.35*zmpg(r)*ev+.25*zTrust(r)*ev+.15*Q};
     const w=weights[r.g],wsum=Object.values(w).reduce((x,y)=>x+y,0);

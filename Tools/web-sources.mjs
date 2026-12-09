@@ -85,7 +85,11 @@ export const probes={
   juvefc:['https://www.juvefc.com/'],juventusnews24:['https://www.juventusnews24.com/'],spazionapoli:['https://www.spazionapoli.it/'],tuttonapoli:['https://www.tuttonapoli.net/'],
   forzaroma:['https://www.forzaroma.info/'],laziopress:['https://www.laziopress.it/'],violanews:['https://www.violanews.com/'],tuttoatalanta:['https://www.tuttoatalanta.com/'],
   gazzetta_pagelle:['https://www.gazzetta.it/calcio/serie-a/pagelle/'],cds_pagelle:['https://www.corrieredellosport.it/calcio/serie-a/pagelle'],
-  reddit:['https://www.reddit.com/r/SerieA/'],
+  reddit:['https://www.reddit.com/r/SerieA/','https://www.reddit.com/r/footballmanagergames/'],
+  // Football Manager forums and data-sharing communities.
+  si_forum:['https://community.sports-interactive.com/forums/'],passion4fm:['https://www.passion4fm.com/'],fmbase_forum:['https://www.fm-base.co.uk/'],
+  fmscout_forum:['https://www.fmscout.com/forum/'],fmblog:['https://www.footballmanagerblog.org/'],steam_fm:['https://steamcommunity.com/app/3551340/workshop/'],
+  fmrte:['https://www.fmrte.com/forums/'],fmkorea:['https://www.fmkorea.com/'],fminside_forum:['https://fminside.net/forum/'],
 };
 
 if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--probe')){

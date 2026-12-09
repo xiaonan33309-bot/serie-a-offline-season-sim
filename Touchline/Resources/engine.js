@@ -742,9 +742,17 @@ function make(input){
   }
   if(model.personality?.version===1){
     s.personalityVersion=1;s.personality={...model.personality};
+    // Morale before kickoff: recent form, the current run of wins or losses, and the
+    // crowd (home lifts, away weighs a little). A club's heritage (model.clubHeritage,
+    // its long-run level) steadies its players under pressure. Home and away morale
+    // are symmetric, so the forecast's home edge is not counted twice on average.
+    const C=s.personality,heritage=model.clubHeritage?.clubs||{};
     teams.forEach((team,i)=>{
       const f=input.teamForm?.[i],form=Number.isInteger(f?.games)&&f.games>0?clamp(((f.attack||0)-(f.defence||0))*2.5,-.35,.35):0;
-      for(const p of Object.values(team.squad)){p.persona=personaOf(p);p.moodBase=form;p.mood=form}
+      const run=Number.isInteger(f?.run)?clamp(f.run,-5,5)/5:0,crowd=s.neutral?0:(i===0?1:-1)*(C.crowdMood??0);
+      const base=clamp(form+(C.streakMood??0)*run+crowd,-.6,.6),pedigree=clamp(heritage[team.club]??0,-2,2)*(C.heritageComposure??0);
+      team.heritage=heritage[team.club]??0;
+      for(const p of Object.values(team.squad)){p.persona=personaOf(p);p.persona.composure+=pedigree;p.moodBase=base;p.mood=base}
     });
   }
   const b=pos(52.5,34);const points=teams.flatMap((t,i)=>anchors(s,i,b,0));Object.assign(points.find(p=>p.id===s.owner),b);

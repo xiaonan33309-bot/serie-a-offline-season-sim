@@ -594,7 +594,14 @@ function teamForm(f,fixtures,clubs,asOf,season){
       if(++games===10)break;
     }
     const adjust=(observed,expected)=>Math.max(-.10,Math.min(.10,Math.log((12+observed)/(12+expected))));
-    return {attack:adjust(gf,expectedFor),defence:adjust(ga,expectedAgainst),games};
+    // Current run: consecutive wins (positive) or losses (negative), most recent first.
+    let run=0;
+    for(const g of finals){
+      const home=g.home===team;if(!home&&g.away!==team)continue;
+      const r=Math.sign(g.score[home?0:1]-g.score[home?1:0]);
+      if(r===0||run&&Math.sign(run)!==r)break;run+=r;
+    }
+    return {attack:adjust(gf,expectedFor),defence:adjust(ga,expectedAgainst),games,run};
   });
 }
 // Season player statistics from public Wikipedia season articles. The Italian

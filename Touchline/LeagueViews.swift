@@ -747,6 +747,11 @@ struct PlayerView:View{
         let fitness=l.fitness(p)
         List{
             Section{
+                PlayerStarCard(model:PlayerCardModel(p,l:l,age:fitness?.ageYears))
+                    .frame(maxWidth:.infinity).padding(.vertical,18)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
+            Section{
                 HStack(spacing:9) {
                     if let number=p.number { Text("#\(number)").font(.headline.monospacedDigit()).foregroundStyle(Ink.green) }
                     let availability=["available","out","suspended","doubtful"].contains(p.availability) ? l.health(p.availability) : nil
@@ -785,7 +790,7 @@ struct PlayerView:View{
             realSeason(p,group:group)
             simulatedSeason(simulated,group:group)
             biography(p,age:fitness?.ageYears)
-            if let rating=p.ratings { playerRating(rating) } else if let profile { abilities(profile,group:group) }
+            if p.ratings == nil,let profile { abilities(profile,group:group) }
             if let profile { formAndTendencies(profile,group:group) }
             playingTraits(profile,role:p.role,minutes:p.stats["minutes"])
             if fitness?.minutes7d != nil || fitness?.estimatedReadiness != nil {
@@ -1088,43 +1093,6 @@ struct PlayerView:View{
     }
 
     // MARK: Profile sections
-    /// Touchline's rating: overall out of 100 and detailed attributes. Attributes the
-    /// public sources do not measure are estimates and carry "≈".
-    @ViewBuilder private func playerRating(_ r:PlayerRating)->some View {
-        let name:[String:String]=[
-            "finishing":l.tr("射门","Finishing","決定力"),"heading":l.tr("头球","Heading","ヘディング"),"dribbling":l.tr("盘带","Dribbling","ドリブル"),
-            "passing":l.tr("传球","Passing","パス"),"vision":l.tr("视野","Vision","視野"),"crossing":l.tr("传中","Crossing","クロス"),
-            "tackling":l.tr("抢断","Tackling","タックル"),"positioning":l.tr("站位","Positioning","ポジショニング"),"aerial":l.tr("制空","Aerial","空中戦"),
-            "pace":l.tr("速度","Pace","スピード"),"stamina":l.tr("体能","Stamina","スタミナ"),"discipline":l.tr("纪律","Discipline","規律"),
-            "experience":l.tr("经验","Experience","経験"),"reflexes":l.tr("扑救","Reflexes","反応"),"handling":l.tr("手型与出击","Handling","キャッチング"),
-            "distribution":l.tr("出球","Distribution","配球")]
-        let groups:[(String,[String])] = r.group=="GK" ? [
-            (l.tr("门将","Goalkeeping","GK"),["reflexes","handling","positioning","aerial","distribution"]),
-            (l.tr("心理","Mental","メンタル"),["discipline","experience"])] : [
-            (l.tr("进攻","Attacking","攻撃"),["finishing","heading","dribbling"]),
-            (l.tr("组织","Playmaking","組み立て"),["passing","vision","crossing"]),
-            (l.tr("防守","Defending","守備"),["tackling","positioning","aerial"]),
-            (l.tr("身体与心理","Physical and mental","フィジカル・メンタル"),["pace","stamina","discipline","experience"])]
-        let measured=Set(r.measured ?? [])
-        Section(l.tr("球员评分 · 满分 100","Player rating · out of 100","選手評価 · 100点満点")){
-            HStack(alignment:.firstTextBaseline,spacing:10) {
-                Text(String(r.overall)).font(.system(size:44,weight:.bold).monospacedDigit()).foregroundStyle(Ink.forest)
-                Text(l.tr("总评","Overall","総合")).font(.headline).foregroundStyle(Ink.green)
-            }.accessibilityElement(children:.combine)
-            ForEach(groups,id:\.0){item in
-                Text(item.0).font(.caption.weight(.semibold)).foregroundStyle(Ink.green)
-                ForEach(item.1.filter{r.attrs[$0] != nil},id:\.self){key in
-                    let value=r.attrs[key] ?? 0
-                    LabeledContent(name[key] ?? key){
-                        HStack(spacing:8) {
-                            ProgressView(value:Double(value),total:100).tint(value>=80 ? Ink.green : Ink.quiet).frame(width:72)
-                            Text((measured.contains(key) ? "" : "≈")+String(value)).monospacedDigit().frame(minWidth:34,alignment:.trailing)
-                        }
-                    }
-                }
-            }
-        }
-    }
     @ViewBuilder private func abilities(_ profile:PlayerProfile,group:PositionGroup)->some View {
         let a=profile.attributes
         let ordered:[(String,Double?)]={

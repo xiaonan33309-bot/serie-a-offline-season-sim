@@ -52,6 +52,11 @@ jobs:
           node Tools/self-train.mjs --generations=60 --matches=190 --write
           node Tools/publish-policy.mjs
 
+      - name: Check which public football sites allow our reader
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node Tools/web-sources.mjs --probe
+
       # Public football websites, read politely (robots.txt, rate limits, no evasion).
       # If a site refuses, the previous evidence file is kept.
       - name: Gather web evidence for player ratings

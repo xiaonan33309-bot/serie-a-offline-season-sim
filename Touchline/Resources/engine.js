@@ -252,6 +252,10 @@ function fitnessProfile(p,kickoff,observedAt=kickoff,date=dateInLeague(kickoff))
   return {ageYears,minutes7d:observed?minutes7d:null,hoursSinceKickoff,observedGames,
     estimatedReadiness:known?Math.round(100*(1-startLoad)):null,startLoad};
 }
+function concededOnPitch(s,team){
+  if(s.defenceStatsVersion!==1)return;
+  for(const id of team.ids)if(id)team.squad[id].stats.concededOnPitch++;
+}
 function fitnessLoss(p){return p.fitness.startLoad+p.fitness.sustained+p.fitness.burst}
 function matchFitness(p){return p.fitness?Math.round(100*clamp(1-fitnessLoss(p),0,1)):null}
 function movementFactor(p,legacyDuration,legacyFloor,sensitivity){
@@ -628,6 +632,11 @@ function make(input){
       if(p.matchStyle)p.matchStyle.shoot=1+.36*(p.playingTraits?.shotVolume??0);
       Object.assign(p.stats,{dribbleAttempts:0,longPasses:0,crosses:0,keyPasses:0});
     }
+    // Position-specific totals for the player pages. Pure bookkeeping: no random draws.
+    // Crosses and long balls only exist with the trait model, so these follow it.
+    s.defenceStatsVersion=1;
+    for(const team of teams)for(const p of Object.values(team.squad))
+      Object.assign(p.stats,{clearances:0,aerialWon:0,claims:0,concededOnPitch:0});
   }
   const b=pos(52.5,34);const points=teams.flatMap((t,i)=>anchors(s,i,b,0));Object.assign(points.find(p=>p.id===s.owner),b);
   s.motion={begin:0,end:0,from:points,to:points,ballFrom:b,ballTo:b,travel:1,delay:0};
@@ -945,12 +954,12 @@ function action(s){
     }
     if(on)holder.stats.onTarget++;
     target=flip(pos(104.3,34+(random(s)-.5)*(on?6:17)),dir);
-    if(goal){holder.stats.goals++;keeper.stats.conceded++;s.score[side]++;if(s.assist&&s.assist!==last)t.squad[s.assist].stats.assists++;addEvent(s,'goal',side,last,s.assist);if(s.referee)delayRestart(s,36+Math.floor(random(s)*20));else s.stoppages+=36}
+    if(goal){holder.stats.goals++;keeper.stats.conceded++;concededOnPitch(s,op);s.score[side]++;if(s.assist&&s.assist!==last)t.squad[s.assist].stats.assists++;addEvent(s,'goal',side,last,s.assist);if(s.referee)delayRestart(s,36+Math.floor(random(s)*20));else s.stoppages+=36}
     else if(on){keeper.stats.saves++;addEvent(s,'save',side,last,keeper.id)}else addEvent(s,'miss',side,last);
     if(context){
       Object.assign(s.events.at(-1),{shotBody:header?'head':'foot',shotOrigin:penalty?'penalty':origin,expectedGoals:prob});
       holder.stats.simXG+=prob;
-      if(header){holder.stats.headedShots++;if(goal)holder.stats.headedGoals++}
+      if(header){holder.stats.headedShots++;if(goal)holder.stats.headedGoals++;if(s.defenceStatsVersion===1)holder.stats.aerialWon++}
       if(!penalty&&origin==='cross')holder.stats.shotsAfterCross++;
     }
     s.side=other;s.owner=goal?op.ids.filter(Boolean).at(-1):keeper.id;s.assist=null;
@@ -1050,9 +1059,17 @@ function action(s){
       if(cut){target=cut.point;travel=cut.travel}
       s.owner=interceptor.id;s.side=other;s.assist=null;
       if(!interceptor.keeper&&flip(target,dir).x>87&&Math.abs(target.y-34)<17&&random(s)<(profile?profile.deflectionRate:.007)){
-        op.squad[interceptor.id].stats.ownGoals++;op.squad[op.ids[0]].stats.conceded++;s.score[side]++;
+        op.squad[interceptor.id].stats.ownGoals++;op.squad[op.ids[0]].stats.conceded++;concededOnPitch(s,op);s.score[side]++;
         addEvent(s,'ownGoal',other,interceptor.id,last);target=flip(pos(104.2,34),dir);s.restart='centre';s.owner=op.ids.filter(Boolean).at(-1);if(s.referee)delayRestart(s,36+Math.floor(random(s)*20));else s.stoppages+=36;dead=true;
-      }else{op.squad[interceptor.id].stats.interceptions++;addEvent(s,'intercept',other,interceptor.id,last)}
+      }else{
+        const stats=op.squad[interceptor.id].stats,own=flip(target,dir);
+        // A cut-out in the defender's own penalty area is a clearance; a keeper taking a cross claims it.
+        if(s.defenceStatsVersion===1&&interceptor.keeper&&pick.cross)stats.claims++;
+        else if(s.defenceStatsVersion===1&&own.x>=88.5&&Math.abs(own.y-34)<=20.16)stats.clearances++;
+        else stats.interceptions++;
+        if(s.defenceStatsVersion===1&&!interceptor.keeper&&(pick.cross||long&&own.x>=70))stats.aerialWon++;
+        addEvent(s,'intercept',other,interceptor.id,last);
+      }
     }
   }
   const active=loc(s.owner);

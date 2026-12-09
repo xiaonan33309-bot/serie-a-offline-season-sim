@@ -15,7 +15,7 @@ test('post-fit real results update attacking and conceding rates; venue and oppo
   configure();
   const [home,away]=form([row(1,'H','X',[2,0])]);
   assert.ok(home.attack>0&&home.defence<0);assert.equal(home.games,1);
-  assert.deepEqual(away,{attack:0,defence:0,games:0});
+  assert.deepEqual(away,{attack:0,defence:0,games:0,run:0});
   const weak=form([row(1,'H','Y',[2,0])])[0],travel=form([row(1,'Y','H',[0,2])])[0];
   assert.ok(home.attack>weak.attack&&home.defence<weak.defence&&travel.attack>weak.attack);
   const big=form(Array.from({length:12},(_,i)=>row(i+4,'H','X',[9,0])))[0];

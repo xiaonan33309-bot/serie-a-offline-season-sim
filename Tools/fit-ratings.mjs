@@ -7,7 +7,7 @@ const R=globalThis.Ratings;
 const history=JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/ratings-history.json',import.meta.url)));
 const modelURL=new URL('../Touchline/Resources/model.json',import.meta.url);
 const model=JSON.parse(fs.readFileSync(modelURL));
-let p={mu:.27,home:.2,mu2:.1,home2:.2,k:.06,kNew:1,kNewGames:8,kMu:.002,kHome:.002,attackShare:.5,regress:.2,
+let p={heritage:0,baseRate:.2,kTeamHome:0,homeRegress:.3,streak:0,mu:.27,home:.2,mu2:.1,home2:.2,k:.06,kNew:1,kNewGames:8,kMu:.002,kHome:.002,attackShare:.5,regress:.2,
   gapAttack:.25,gapDefence:.2,newAttack:-.2,newDefence:.2,cap:5,rho:-.05,spread:1,...(model.ratingModel?.params||{})};
 const split=(rows,lo,hi)=>rows.filter(r=>{const s=R.seasonOf(r.day);return s>=lo&&s<=hi});
 // Objective: ranked probability score of 1X2 plus the Poisson deviance of each
@@ -15,7 +15,8 @@ const split=(rows,lo,hi)=>rows.filter(r=>{const s=R.seasonOf(r.day);return s>=lo
 const score=(q,lo=2019,hi=2023)=>{const r=split(R.evaluate(history,q,2019).rows,lo,hi);
   return r.reduce((a,x)=>a+R.rps(x.probs,x.result)+.25*(x.goals[0]-x.hg*Math.log(x.goals[0])+x.goals[1]-x.ag*Math.log(x.goals[1])),0)/r.length};
 const ranges={k:[.01,.2],kNew:[0,4],kNewGames:[2,30],kMu:[0,.08],mu2:[-.2,.4],home2:[0,.4],kHome:[0,.02],attackShare:[.2,.8],regress:[0,.6],
-  gapAttack:[0,.8],gapDefence:[0,.8],newAttack:[-.6,.2],newDefence:[-.2,.6],cap:[3,8],rho:[-.2,.05],spread:[.5,1.2],mu:[0,.5],home:[0,.4]};
+  gapAttack:[0,.8],gapDefence:[0,.8],newAttack:[-.6,.2],newDefence:[-.2,.6],cap:[3,8],rho:[-.2,.05],spread:[.5,1.2],mu:[0,.5],home:[0,.4],
+  heritage:[0,1],baseRate:[0,.6],kTeamHome:[0,.03],homeRegress:[0,1],streak:[-.15,.15]};
 let best=score(p);
 for(let round=0;round<4;round++){
   for(const [key,[lo,hi]] of Object.entries(ranges)){

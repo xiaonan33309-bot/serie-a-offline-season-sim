@@ -126,7 +126,7 @@ console.log('Replay matched', game.score);
 
 ## The learned match process
 
-New matches use decision version 4: the choices in an attack follow models trained on real match events rather than hand-set rules. [train-match-model.py](../Tools/train-match-model.py) fits them on the public Wyscout event data for 2017/18 (Pappalardo et al. 2019, CC BY 4.0): about 1,900 matches from Serie A, the Premier League, LaLiga, the Bundesliga, Ligue 1, the 2018 World Cup and Euro 2016. Serie A gameweeks 31–38 (80 matches) are held out from training and used only for validation. The models are stored in `model.json` under `processModel` and frozen into each new match, so a later refit never changes a match in progress.
+New matches use decision version 4: the choices in an attack follow models trained on real match events rather than hand-set rules. [train-match-model.py](../Tools/train-match-model.py) fits them on the public Wyscout event data for Serie A 2017/18 (Pappalardo et al. 2019, CC BY 4.0). The app only simulates Serie A, so since December 2026 only Serie A matches are used: gameweeks 1–30 train the models and gameweeks 31–38 (80 matches) are held out for validation. Against the earlier fit on seven competitions the held-out scores are unchanged (action log loss 0.2876 against 0.2877, destination 3.6853 against 3.6864 per cell, completion AUC 0.7711 in both). The models are stored in `model.json` under `processModel` and frozen into each new match, so a later refit never changes a match in progress.
 
 | Model | What it learns | Held-out check |
 | --- | --- | --- |
@@ -154,6 +154,39 @@ A few engine-side scales (`processModel.engine`) translate the learned rates to 
 Results still come from the dynamic ratings. After the process change the strength plan was recalibrated (`shotResponse` 1.6, `finishResponse` 0.9, `finishScale` 0.95): on 1,520 matches simulated goals follow forecast goals with slope 0.946 (2.873 against 2.858 per match), home/draw/away rates are 40.5/24.8/34.7% against forecasts of 41.4/25.4/33.3%, and the ranked probability score against the forecasts is 0.1943 (0.1952 before). Pressing and tempo effects were retuned so that no instruction set wins points for free. Checkpoints saved with decision version 3 replay with the earlier rules.
 
 **Shooting when the chance is there.** The learned shot share is used as it is inside the penalty area (`boxShotScale` 1): a player in the central box shoots on about 71% of touches, against 73% in the real data. Only shots from outside the box are scaled to the engine's geometry (`shotScale`), and passes into the box that are not crosses carry a small penalty (`boxBias`), so the total number of shots stays at the real level instead of players passing around in front of goal.
+
+## Self-play training
+
+The learned pieces each come from published work: choices cloned from real Serie A events (Pappalardo et al. 2019), pass risk from a pitch-control arrival model (Spearman 2018), threat from Expected Threat (Singh 2018), and, new in decision version 4 with `valueWeight`, a possession value with VAEP labels (Decroos et al. 2019: does the side on the ball score, or concede, within the next ten actions). [train-value-model.py](../Tools/train-value-model.py) fits it with gradient boosting on the ball's location and stores a 24 × 16 grid (`processModel.value`). The engine values each pass the way EPV models do (Fernández et al. 2019): what the destination is worth if the pass arrives, minus what the opponent gains there if it is cut out, minus the current value. `valueSkill` lets better passers choose better options; at the bundled squads' default passing it has no effect.
+
+What remains are engine-side parameters: tempo, shot, carry and cross preferences, pass risk, foul, card and on-target rates, shooting by position, and how strongly the pre-match forecast drives chances (`strengthResponse.shotResponse`, `finishResponse`). [self-train.mjs](../Tools/self-train.mjs) tunes all of them together: it plays the bundled season with many candidate settings and moves them with CMA-ES (Hansen 2016), 60 generations of 15 candidates on 285 matches each, the same fixtures and seeds for every candidate in a generation. The loss compares the simulation with real Serie A ([build-selfplay-targets.py](../Tools/build-selfplay-targets.py)): shots, shots on target, fouls, cards and scorelines of 3,420 matches from 2017/18 to 2025/26 (Football-Data.co.uk via datahub.io, public domain), and passing, crossing, carries, headers, offsides, penalties, shot location and who shoots by position from the 380 Wyscout matches. It also requires goals to keep following the pre-match forecasts. The result is kept only if it beats the current parameters on 760 matches with seeds never used in training. After training `finishScale` (1.0) and `shotResponse` (2.5) were set with [calibrate-strength.mjs](../Tools/calibrate-strength.mjs).
+
+Per team per match, 760 held-out matches:
+
+| | Before self-play | After | Real Serie A |
+| --- | --- | --- | --- |
+| Shots | 11.92 | 11.55 | 11.92 |
+| On target | 34.4% | 36.8% | 38.6% (Wyscout 34.9%) |
+| Shots from inside the box | 60.9% | 58.3% | 56.9% |
+| Penalties won | 0.008 | 0.125 | 0.17 |
+| Passes | 432.5 | 459.8 | 443.8 |
+| Pass completion | 83.8% | 84.0% | 83.3% |
+| Crosses | 16.3 | 19.0 | 16.9 |
+| Long passes | 67.6 | 81.7 | 75.0 |
+| Carries and take-ons | 36.2 | 36.6 | 37.2 |
+| Fouls | 14.3 | 14.4 | 12.9 |
+| Yellow cards | 2.11 | 2.56 | 2.18 |
+| Draws | 23.8% | 24.7% | 26.0% |
+
+Results still follow the forecasts: on 760 matches goals are 2.899 per match against 2.858 expected (slope 0.956), goal difference slope 0.96, home/draw/away 43.7/22.4/33.9% against 41.4/25.4/33.3%, and the ranked probability score against the forecasts is 0.1903 (0.1943 before). The remaining gap: defenders take 2% of shots against 14% in reality, because corners and set pieces are not simulated.
+
+### Updating without an App Store release
+
+The trained parameters are data, not code. [publish-policy.mjs](../Tools/publish-policy.mjs) writes them to `Models/policy-<version>.json` with a SHA-256 in `Models/manifest.json`. On every open the app reads the manifest from this repository's main branch; when it lists a newer version, the app downloads it, checks the hash, and `Engine.withPolicy` accepts it only if every value is a known parameter inside a safe range. The policy is stored and used for new matches; matches already started keep the parameters frozen into their state. Offline, or if anything fails, the bundled or last good policy stays in use. The [Model and player ratings update](../.github/workflows/model-update.yml) workflow can retrain and publish on request.
+
+## Player ratings
+
+Every registered player has a Touchline rating: an overall score out of 100 and detailed attributes (finishing, heading, dribbling, passing, vision, crossing, tackling, positioning, aerial, pace, stamina, discipline, experience; keepers: reflexes, handling, distribution, positioning, aerial, discipline, experience). [player-ratings.mjs](../Tools/player-ratings.mjs) builds them from free public sources gathered by [build-player-ratings.mjs](../Tools/build-player-ratings.mjs): Italian Wikipedia club season statistics for this season and the two before it, Wikidata (age, height, positions, career and national-team appearances) and the app's club ratings. Attributes those sources measure (finishing from goals, vision from assists, discipline from cards, experience, stamina, aerial and heading from height, reflexes from goals conceded against the club's defence) are fitted; the others are estimates from the detailed position and the player's overall level, and the app marks them with ≈. The overall is league-relative with mean 70. The engine maps the attributes to its skills, centred so a typical player plays exactly as before. The workflow rebuilds the ratings every week and publishes them through the same manifest.
 
 ## Match speed
 

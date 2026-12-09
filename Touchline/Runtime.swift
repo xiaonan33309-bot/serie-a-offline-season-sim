@@ -4,7 +4,10 @@ import JavaScriptCore
 @MainActor
 final class Runtime {
     private let context: JSContext
-    init() throws {
+    /// Version of the match decision policy in use: the bundled one, or a newer one
+    /// downloaded by LeagueStore.checkPolicyUpdate().
+    private(set) var policyVersion = 0
+    init(policy: String? = nil) throws {
         guard let js = JSContext() else { throw GameError.message("javascript") }
         context = js
         for file in ["feeds", "engine", "device", "ratings"] {
@@ -12,7 +15,11 @@ final class Runtime {
             try check()
         }
         let model = try JSONSerialization.jsonObject(with:Data(Self.resource("model","json").utf8))
+        policyVersion = Self.bundledPolicyVersion(model)
         _ = try raw("Engine","configure",[model])
+        // A stored policy that no longer validates (for example after an app update
+        // bundles a newer one) is ignored and the bundled parameters stay in use.
+        if let policy { _ = try? applyPolicy(policy) }
         if let values=model as? Payload,let prior=values["teamModel"],let training=values["teamFormTraining"] {
             _ = try raw("Feeds","configureTeamForm",[prior,training])
         }
@@ -20,6 +27,21 @@ final class Runtime {
             let history=try JSONSerialization.jsonObject(with:Data(Self.resource("ratings-history","json").utf8))
             _ = try raw("Ratings","configure",[params,history])
         }
+    }
+    nonisolated private static func bundledPolicyVersion(_ model: Any) -> Int {
+        ((model as? Payload)?["processModel"] as? Payload)?["selfPlay"].flatMap { ($0 as? Payload)?["version"] as? Int } ?? 0
+    }
+    /// Validates a downloaded policy against the bundled model in JavaScript and, if it
+    /// is acceptable, reconfigures the engine. New matches use it; started matches keep
+    /// the parameters frozen into their saved state.
+    @discardableResult func applyPolicy(_ text: String) throws -> Int {
+        guard let policy = try JSONSerialization.jsonObject(with:Data(text.utf8)) as? Payload else { throw GameError.message("policy") }
+        let model = try JSONSerialization.jsonObject(with:Data(Self.resource("model","json").utf8))
+        let merged = try JSONSerialization.jsonObject(with:raw("Engine","withPolicy",[model,policy]),options:.fragmentsAllowed)
+        guard let merged = merged as? Payload, let version = policy["version"] as? Int else { throw GameError.message("policy") }
+        _ = try raw("Engine","configure",[merged])
+        policyVersion = version
+        return version
     }
     nonisolated static func resource(_ file: String,_ ext: String) throws -> String {
         guard let url=Bundle.main.url(forResource:file,withExtension:ext) else{throw GameError.message("resource-"+file)}

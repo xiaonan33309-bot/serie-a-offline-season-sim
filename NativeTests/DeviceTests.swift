@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 import Combine
 import SpriteKit
 import SwiftUI
@@ -259,6 +260,59 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(taiwan.map(\.title), ["義甲本輪賽程"])
         XCTAssertEqual(taiwan.first?.link.absoluteString, "https://sports.ltn.com.tw/news/breakingnews/100")
         XCTAssertEqual(taiwan.first?.publisher, "自由時報")
+    }
+
+    @MainActor func testOpeningTheAppInstallsANewerVerifiedMatchPolicy() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bundled = try Runtime().policyVersion
+        let good = Data(#"{"format":1,"version":\#(bundled + 1),"requires":1,"engine":{"shotScale":0.6,"foulRate":0.03}}"#.utf8)
+        let bad = Data(#"{"format":1,"version":\#(bundled + 2),"requires":1,"engine":{"shotScale":40}}"#.utf8)
+        let hex = { (data: Data) in SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+        final class Server { var version = 0; var body = Data(); var published: Data? }
+        let server = Server()
+        server.version = bundled + 1; server.body = good
+        var sources = MatchStartSources()
+        sources.policyManifest = { ModelManifest(policy: .init(version: server.version, sha256: hex(server.published ?? server.body), url: URL(string: "https://example.invalid/Models/policy.json")!)) }
+        sources.download = { _ in server.body }
+        let store = LeagueStore(databaseURL: url, matchSources: sources)
+        store.activateForMatchTest()
+        await store.checkPolicyUpdate()
+        XCTAssertEqual(try Runtime(policy: try Database(url: url).get(LeagueStore.policyKey, as: String.self)).policyVersion, bundled + 1)
+        // A policy with an out-of-range parameter is refused and the last good one stays.
+        server.version = bundled + 2; server.body = bad
+        await store.checkPolicyUpdate()
+        XCTAssertEqual(try Runtime(policy: try Database(url: url).get(LeagueStore.policyKey, as: String.self)).policyVersion, bundled + 1)
+        // A download that does not match the published hash is refused too.
+        server.version = bundled + 3
+        server.body = Data(#"{"format":1,"version":\#(bundled + 3),"requires":1,"engine":{"shotScale":0.7}}"#.utf8)
+        server.published = good
+        await store.checkPolicyUpdate()
+        XCTAssertEqual(try Runtime(policy: try Database(url: url).get(LeagueStore.policyKey, as: String.self)).policyVersion, bundled + 1)
+        XCTAssertEqual(try Runtime(policy: #"{"format":1}"#).policyVersion, bundled)
+    }
+
+    @MainActor func testPlayersCarryTheirRatingAndNewerRatingsAreDownloaded() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bundled = try JSONDecoder().decode(PlayerRatingsFile.self, from: Data(Runtime.resource("player-ratings", "json").utf8))
+        var newer = bundled.players
+        let id = try XCTUnwrap(newer.keys.sorted().first)
+        newer[id]?.overall = 99
+        let players = try JSONSerialization.data(withJSONObject: ["format": 1, "version": bundled.version + 1,
+            "players": try JSONSerialization.jsonObject(with: JSONEncoder().encode(newer))])
+        let hash = SHA256.hash(data: players).map { String(format: "%02x", $0) }.joined()
+        var sources = MatchStartSources()
+        sources.policyManifest = { ModelManifest(players: .init(version: bundled.version + 1, sha256: hash, url: URL(string: "https://example.invalid/Models/player-ratings.json")!)) }
+        sources.download = { _ in players }
+        let store = LeagueStore(databaseURL: url, matchSources: sources)
+        store.activateForMatchTest()
+        let rated = try XCTUnwrap(store.book?.players.first { $0.id == id })
+        XCTAssertEqual(rated.ratings?.overall, bundled.players[id]?.overall)
+        XCTAssertEqual(rated.ratings?.version, bundled.version)
+        await store.checkPolicyUpdate()
+        XCTAssertEqual(store.book?.players.first { $0.id == id }?.ratings?.overall, 99)
+        XCTAssertEqual(store.playerRatings?.version, bundled.version + 1)
     }
 
     @MainActor func testUseExistingDataStartsAndResumesWithoutAFootballAccount() async throws {

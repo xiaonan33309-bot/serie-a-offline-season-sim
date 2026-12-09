@@ -103,7 +103,19 @@ function ability(p){
   const year=measured(statsOf(p)),recent=measured(p.recent||{});
   const weight=.38*(p.recent?.minutes||0)/((p.recent?.minutes||0)+120);
   for(const k of Object.keys(year))year[k]=year[k]*(1-weight)+recent[k]*weight;
-  return year;
+  return withRatings(year,p);
+}
+// Touchline's published player ratings (Tools/player-ratings.mjs) are built from the
+// same public sources and more, so they replace the on-device estimates. Licensed
+// statistics, when a player has them, still count in proportion to their minutes.
+function withRatings(skill,p){
+  const r=p?.ratings?.engine;
+  if(!r||typeof r!=='object')return skill;
+  const m=p.statsCovered===true&&Number.isFinite(p.stats?.minutes)?Math.max(0,p.stats.minutes):0,live=m/(m+900);
+  const mix=(k,lo,hi)=>{if(Number.isFinite(r[k]))skill[k]=clamp(r[k],lo,hi)*(1-live)+skill[k]*live};
+  mix('pass',.6,.95);mix('finish',.04,.2);mix('keeper',.5,.89);mix('rating',.25,.9);
+  if(Number.isFinite(r.work))skill.work=clamp(skill.work+clamp(r.work,-.1,.1)*(1-live),.4,.9);
+  return skill;
 }
 // Match behaviour is estimated from this player's own recorded actions. Country and
 // biographical descriptions are display fields and never enter the simulation.
@@ -354,6 +366,13 @@ function passFeatures(o,d,fit){
   return [dx/10,dx/10*ox,Math.abs(d.y-o.y)/10,L,L*L,L*ox,(xT(d,0,fit)-xT(o,0,fit))*10,inBox,cross,dc/34,back,back*ox];
 }
 const dot=(w,f)=>w.reduce((t,v,i)=>t+v*f[i],0);
+// Possession value (model.processModel.value, Tools/train-value-model.py): the chance
+// that the side on the ball at o (attacking direction) scores minus the chance it
+// concedes within the next ten actions.
+function possessionValue(V,o){
+  const i=clamp(Math.floor(o.y/68*V.rows),0,V.rows-1)*V.cols+clamp(Math.floor(o.x/105*V.cols),0,V.cols-1);
+  return V.scores[i]-V.concedes[i];
+}
 function sampleSeconds(s,dist){
   let r=random(s);
   for(let i=0;i<dist.length;i++){r-=dist[i];if(r<0)return i+1}
@@ -613,7 +632,7 @@ function make(input){
   const plan=venuePlan(teams,model);
   if(plan)s.venuePlan=plan;
   // The learned process is frozen with the match so a later model refit cannot change it.
-  if(model.processModel){const {action,destination,success,tempo,header,engine}=model.processModel;s.process={action,destination,success,tempo,header,engine}}
+  if(model.processModel){const {action,destination,success,tempo,header,engine,value}=model.processModel;s.process={action,destination,success,tempo,header,engine};if(value&&engine.valueWeight!==undefined)s.process.value=value}
   let strengthInput=input.strength;
   if(Array.isArray(strengthInput?.goals)&&strengthInput.goals.length===2){
     const effects=teams.map(t=>lineupEffect(Object.values(t.squad),t.ids,t.shape));
@@ -957,12 +976,14 @@ function action(s){
   const contextRate=context?(sp?1:context.shotRates[side])*manpowerRate(receiverIDs.length+1-opponents.length,context.manpower)
     *(P?1:deliveryZone.reception[origin]??1):1;
   // The learned model already knows how location and delivery change the shot rate.
-  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate)
+  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate)
     :clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
   // Defenders contest the ball more cautiously inside the penalty area. Calibrated
   // against 9,994 fouls and 126 penalty kicks in Wyscout's 380-match Italian sample.
   const challengeRate=op.squad[near.id].stats.yellow>0 ? .50 : 1;
-  const challenge=s.decisionVersion>=3 ? (inBox ? .0025 : .0325) : (inBox ? .00122 : .035);
+  // With a trained policy, fouls in the box follow the attack's chance rate too: sides
+  // that create more get more penalties, so penalties do not flatten the forecast.
+  const challenge=s.decisionVersion>=3 ? (inBox ? (P?.engine.foulBoxRate!==undefined?P.engine.foulBoxRate*opportunity:.0025) : P?.engine.foulRate??.0325) : (inBox ? .00122 : .035);
   const foulChance=(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1);
   const shot=random(s);const last=s.owner,delivery=s.passRestart;
   if(delivery)delete s.passRestart;
@@ -981,7 +1002,7 @@ function action(s){
     const clearLook=profile&&!penalty?clamp(dist(near,ball)/6,0,1)*clamp(1-Math.abs(o.y-34)/20,0,1):0;
     const oddsScale=profile&&!penalty?profile.openPlayOdds+profile.clearLookBonus*clearLook:1;
     const prob=oddsScale===1?baseProb:baseProb*oddsScale/(1+baseProb*(oddsScale-1));
-    holder.stats.shots++;const goal=random(s)<prob, on=goal||random(s)<(profile&&!penalty?profile.savedMissRate:s.referee ? .285 : .31);
+    holder.stats.shots++;const goal=random(s)<prob, on=goal||random(s)<(profile&&!penalty?P?.engine.savedMissRate??profile.savedMissRate:s.referee ? .285 : .31);
     if(s.traitVersion===1&&!goal&&!penalty){
       const previous=s.events.at(-1);
       if(previous?.kind==='pass'&&previous.side===side&&previous.b===last)t.squad[previous.a].stats.keyPasses++;
@@ -991,7 +1012,7 @@ function action(s){
     if(goal){holder.stats.goals++;keeper.stats.conceded++;concededOnPitch(s,op);s.score[side]++;if(s.assist&&s.assist!==last)t.squad[s.assist].stats.assists++;addEvent(s,'goal',side,last,s.assist);if(s.referee)delayRestart(s,36+Math.floor(random(s)*20));else s.stoppages+=36}
     else if(on){keeper.stats.saves++;addEvent(s,'save',side,last,keeper.id)}else addEvent(s,'miss',side,last);
     if(context){
-      Object.assign(s.events.at(-1),{shotBody:header?'head':'foot',shotOrigin:penalty?'penalty':origin,expectedGoals:prob});
+      Object.assign(s.events.at(-1),{shotBody:header?'head':'foot',shotOrigin:penalty?'penalty':origin,expectedGoals:prob,shotZone:inBox?'box':'outside'});
       holder.stats.simXG+=prob;
       if(header){holder.stats.headedShots++;if(goal)holder.stats.headedGoals++;if(s.defenceStatsVersion===1)holder.stats.aerialWon++}
       if(!penalty&&origin==='cross')holder.stats.shotsAfterCross++;
@@ -1013,7 +1034,7 @@ function action(s){
     if(s.referee){
       const challenger=loc(near.id);
       challenger.x=ball.x;challenger.y=clamp(ball.y+.8,.8,67.2);
-      const severity=random(s),caution=severity>=.0032 && severity<.148;
+      const severity=random(s),caution=severity>=.0032 && severity<(P?.engine.cardRate??.148);
       const dismissal=severity<.0032?'straight':caution&&offender.stats.yellow>=1?'secondYellow':null;
       if(caution)addEvent(s,'yellow',other,offender.id);
       if(dismissal){addEvent(s,'red',other,offender.id);s.events.at(-1).reason=dismissal}
@@ -1032,7 +1053,7 @@ function action(s){
     }
   }else if(!delivery&&random(s)<(P?P.engine.carryScale*choice.carry/(choice.pass+choice.carry):.245)*(contested?1+.65*(style?.dribbleFrequency??0):1)&&!isKeeper){
     if(contested)holder.stats.dribbleAttempts++;
-    target=flip(pos(o.x+4+random(s)*9*run,o.y+(random(s)-.5)*10),dir);const risk=clamp(.04+(.20-Math.min(.2,dist(near,target)/60)),.04,.24);
+    target=flip(pos(o.x+4+random(s)*9*run,o.y+(random(s)-.5)*10),dir);const carryRisk=P?.engine.carryRisk??.04,risk=clamp(carryRisk+(.20-Math.min(.2,dist(near,target)/60)),carryRisk,carryRisk+.2);
     if(random(s)<risk){op.squad[near.id].stats.tackles++;s.side=other;s.owner=near.id;s.assist=null;addEvent(s,'tackle',other,near.id,last)}
     else {addEvent(s,'carry',side,last);if(contested)s.events.at(-1).move='takeOn'}
     travel=dt;
@@ -1040,7 +1061,7 @@ function action(s){
     const pressure=s.rulesVersion===2?clamp(1-dist(near,ball)/9,0,1):0;
     const modern=s.decisionVersion>=3;
     const line=modern && delivery!=='goalKick'?offsideLine(ball,opponents,dir):Infinity;
-    const ballThreat=xT(ball,dir,fit);
+    const ballThreat=xT(ball,dir,fit),originValue=P?.value?possessionValue(P.value,o):0;
     const options=receiverIDs.map(id=>{
       const p=loc(id),rel=flip(p,dir),role=t.squad[id].role;
       const limit=modern&&role==='FW'?91:89;
@@ -1067,8 +1088,14 @@ function action(s){
       }
       const direct=ip?1+E.direct*(I.mentality+I.tempo)/2:1,caution=ip?1-E.caution*I.mentality:1;
       const features=P?passFeatures(o,flip(dest,dir),fit):null;
+      // A pass is judged by what it is worth if it arrives and what it costs if it is cut out.
+      let value=0;
+      if(P?.value){
+        const d=flip(dest,dir),gain=(1-risk)*possessionValue(P.value,d)-risk*possessionValue(P.value,{x:105-d.x,y:68-d.y})-originValue;
+        value=(P.engine.valueWeight+P.engine.valueSkill*(holder.skill.pass-.8))*gain*100;
+      }
       // The learned destination model replaces the hand-set forward, threat and length terms.
-      const weight=P?Math.exp(clamp(dot(P.destination.coef,features)+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution+support+preference,-8,6))
+      const weight=P?Math.exp(clamp(dot(P.destination.coef,features)+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution+support+preference+value,-8,6))
         :Math.exp(clamp(advance*.052*direct+gain*13-length*.026-risk*2.4*caution+support+preference,-5,4));
       return {id,dest,risk,beyond,cross:P?features[8]===1:cross,length,features,weight:beyond?weight*(P?P.engine.offsideWeight:.028):weight}});
     const pick=weighted(s,options,x=>x.weight);target=pick.dest;travel=dist(ball,target)/15;holder.stats.passes++;
@@ -1244,6 +1271,34 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
   }
   return row;
 }))}
-g.Engine={configure:m=>{model=m},formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
+// A trained decision policy can arrive after release (Tools/publish-policy.mjs). It is
+// data only: numbers for known engine parameters, each inside a safe range. Anything
+// else is refused and the bundled parameters stay in use. Matches already started
+// keep the parameters frozen into their state.
+const policyLevel=1;
+const policyBounds={tempoOffset:[0,6],shotScale:[.1,2],boxShotScale:[.2,3],carryScale:[.3,4],riskWeight:[.2,8],
+  successSkill:[0,10],successRisk:[0,5],lengthBias:[-2,3],crossBias:[-2,4],offsideWeight:[.01,1.5],successShift:[-2,2],
+  boxBias:[-4,2],valueWeight:[-2,4],valueSkill:[0,10],foulRate:[.005,.1],foulBoxRate:[.0002,.08],cardRate:[.03,.4],
+  savedMissRate:[.05,.6],carryRisk:[0,.2],shotDF:[.3,4],shotMF:[.3,4]};
+const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.5,1.5]};
+function withPolicy(base,policy){
+  const pm=base?.processModel,engine=policy?.engine,bundled=pm?.selfPlay?.version??0;
+  if(!pm||policy?.format!==1||!Number.isInteger(policy.version)||policy.version<=bundled||!(policy.requires<=policyLevel))return null;
+  if(!engine||typeof engine!=='object'||!Object.keys(engine).length)return null;
+  for(const [k,v] of Object.entries(engine)){
+    const range=policyBounds[k];
+    if(!range||typeof v!=='number'||!Number.isFinite(v)||v<range[0]||v>range[1])return null;
+  }
+  // How strongly the pre-match forecast drives chances, trained together with the process.
+  const strength=policy.strength??{};
+  if(typeof strength!=='object')return null;
+  for(const [k,v] of Object.entries(strength)){
+    const range=strengthBounds[k];
+    if(!range||typeof v!=='number'||!Number.isFinite(v)||v<range[0]||v>range[1])return null;
+  }
+  const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
+  return {...base,strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},selfPlay}};
+}
+g.Engine={configure:m=>{model=m},withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
 })(globalThis);
 

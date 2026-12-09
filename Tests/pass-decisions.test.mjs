@@ -40,7 +40,7 @@ function situation({half=1,release=80,ball=40,defenders=[35,92,62,45],lane=false
 // exact random draw is part of these assertions.
 function findPlay(template,accept){
   const snapshot=JSON.stringify(template);
-  for(let n=1;n<=250;n++){
+  for(let n=1;n<=2000;n++){
     const s=JSON.parse(snapshot);
     s.rng=Math.imul(n,0x9e3779b1)>>>0;
     const before=JSON.stringify(s);

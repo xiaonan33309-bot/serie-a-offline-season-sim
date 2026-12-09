@@ -7,7 +7,7 @@ turns the original JSON files into the CSV files read here (branch training-data
 
     python3 Tools/train-match-model.py DATA_DIR [--write]
 
-Every model is trained on all seven competitions except Serie A gameweeks 31-38,
+Every model is trained on Serie A 2017/18 gameweeks 1-30; gameweeks 31-38
 which are held out for validation. --write stores the result in
 Touchline/Resources/model.json under processModel.
 """
@@ -17,7 +17,9 @@ from scipy.optimize import minimize
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import log_loss, roc_auc_score
 
-COMPS = ['Italy', 'England', 'Spain', 'Germany', 'France', 'World_Cup', 'European_Championship']
+# Serie A only (decided 2026-12-09): the app simulates Serie A, so its players' habits are learned
+# from Serie A matches alone. Gameweeks 1-30 train, 31-38 are held out.
+COMPS = ['Italy']
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL = os.path.join(ROOT, 'Touchline', 'Resources', 'model.json')
 TAKEON = r'(?:^| )(?:501|502|503|504)(?:$| )'
@@ -102,7 +104,7 @@ def main():
     e = pd.concat([load(data, c) for c in COMPS], ignore_index=True)
     hold_all = ((e.comp == 'Italy') & (e.gw >= 31)).values
     out = {'version': 1, 'source': 'Wyscout public match events 2017/18 (Pappalardo et al. 2019, CC BY 4.0)',
-           'training': 'All 7 competitions except Serie A gameweeks 31-38 (held out)'}
+           'training': 'Serie A 2017/18 gameweeks 1-30 (31-38 held out)'}
     rng = np.random.default_rng(1)
 
     # 1. On-ball action choice: pass, carry/take-on or shot.

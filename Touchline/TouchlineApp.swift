@@ -406,23 +406,26 @@ struct Matchday:View {
                 }
             }.font(.footnote.weight(.medium)).foregroundStyle(.white)
                 .padding(.horizontal,14).padding(.bottom,2)
+            // The match action sits right under the matchup, on the first screen,
+            // rather than below the forecast and the lineup board.
+            VStack(alignment:.leading,spacing:6) {
+                if case .unavailable(let message)=action {
+                    Text(l.message(message)).font(.footnote)
+                } else {
+                    FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle(primary:action == .start))
+                }
+                Text(l.tr("随时可以开始，每场比赛只能模拟一次。","Start any time. Each fixture can be simulated once.","いつでも開始できます。各試合のシミュレーションは1回だけです。"))
+                    .font(.caption).foregroundStyle(.white.opacity(0.72)).frame(maxWidth:.infinity,alignment:.leading)
+            }.padding(.horizontal,10).padding(.bottom,12).padding(.top,3)
+                .frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white)
             if action == .lineup || action == .start {
-                ForecastPanel(fixture:f,dark:true).padding(.horizontal,14).padding(.bottom,10)
+                Rectangle().fill(.white.opacity(0.14)).frame(height:1)
+                ForecastPanel(fixture:f,dark:true).padding(.horizontal,14).padding(.vertical,10)
                 Rectangle().fill(.white.opacity(0.14)).frame(height:1)
                 MatchdayMatchFacts(fixture:f,isVisible:isTabSelected).padding(.horizontal,14)
                 Rectangle().fill(.white.opacity(0.14)).frame(height:1)
                 MatchdayLineupBoard(club:team,fixture:f.id,editable:action == .start)
             }
-            VStack(alignment:.leading,spacing:6) {
-                if case .unavailable(let message)=action {
-                    Text(l.message(message)).font(.footnote)
-                } else {
-                    FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
-                }
-                Text(l.tr("随时可以开始，每场比赛只能模拟一次。","Start any time. Each fixture can be simulated once.","いつでも開始できます。各試合のシミュレーションは1回だけです。"))
-                    .font(.caption).foregroundStyle(.white.opacity(0.72)).frame(maxWidth:.infinity,alignment:.leading)
-            }.padding(.horizontal,10).padding(.bottom,10).padding(.top,3)
-                .frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white)
         }
         .background(LinearGradient(colors:[Color(hex:"173D34"),Color(hex:"102F28")],
                                    startPoint:.topLeading,endPoint:.bottomTrailing))
@@ -431,11 +434,27 @@ struct Matchday:View {
 }
 
 private struct MatchdayActionStyle: ButtonStyle {
+    /// Start simulation is the screen's main action: larger type, a taller bar and a glow.
+    var primary = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.headline.weight(.bold)).foregroundStyle(Ink.forest)
-            .padding(.horizontal,14).padding(.vertical,6).frame(maxWidth:.infinity,minHeight:48)
-            .background(Ink.leaf,in:RoundedRectangle(cornerRadius:10))
-            .opacity(configuration.isPressed ? 0.8:1)
+        configuration.label.font(primary ? .title3.weight(.heavy) : .headline.weight(.bold)).foregroundStyle(Ink.forest)
+            .padding(.horizontal,14).padding(.vertical,6).frame(maxWidth:.infinity,minHeight:primary ? 60:48)
+            .background(Ink.leaf,in:RoundedRectangle(cornerRadius:primary ? 14:10))
+            .shadow(color:primary ? Ink.leaf.opacity(0.45):.clear,radius:10,y:2)
+            .scaleEffect(configuration.isPressed ? 0.98:1)
+            .opacity(configuration.isPressed ? 0.85:1)
+    }
+}
+
+/// Full-width start button for light cards (fixture page).
+struct StartMatchStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.title3.weight(.heavy)).foregroundStyle(.white)
+            .padding(.horizontal,16).frame(maxWidth:.infinity,minHeight:58)
+            .background(Ink.green,in:RoundedRectangle(cornerRadius:14))
+            .shadow(color:Ink.green.opacity(0.35),radius:8,y:3)
+            .scaleEffect(configuration.isPressed ? 0.98:1)
+            .opacity(configuration.isPressed ? 0.85:1)
     }
 }
 
@@ -795,12 +814,14 @@ struct FixtureView:View{
                             else{Label(l.tr("轮次参考日","Round reference date","節の基準日")+"  "+f.day,systemImage:"calendar")}
                         }.font(.footnote).foregroundStyle(.white.opacity(0.85))
                     }.card(dark:true)
-                    if l.forecast(f.id) != nil {
-                        ForecastPanel(fixture:f).card()
-                    }
+                    // The simulation card comes straight after the matchup so the start button is on the first screen.
                     VStack(alignment:.leading,spacing:10){
                         SectionTitle(title:l.tr("模拟比赛","Simulation","シミュレーション"),detail:managed ? l.tr("你执教","You manage","あなたが指揮") : l.tr("观战","Watch","観戦"),systemImage:"play.circle")
-                        FixtureActionButton(f:f,action:action).buttonStyle(.borderedProminent).tint(Ink.green)
+                        if action == .start {
+                            FixtureActionButton(f:f,action:action).buttonStyle(StartMatchStyle())
+                        } else {
+                            FixtureActionButton(f:f,action:action).buttonStyle(.borderedProminent).tint(Ink.green)
+                        }
                         if action == .start && managed {FixtureActionButton(f:f,action:.lineup)}
                         if action == .start {
                             Text(managed ? l.tr("你执教本队，可以换人和调整阵型。每场比赛只能模拟一次。","You manage this side, with substitutions and formation changes. Each fixture can be simulated once.","あなたが指揮し、交代やフォーメーション変更ができます。各試合のシミュレーションは1回だけです。")
@@ -811,6 +832,9 @@ struct FixtureView:View{
                             NavigationLink(l.tr("模拟赛后统计","Simulated match report","シミュレーション試合記録")){ReportView(sim:true,id:id)}
                         }
                     }.card()
+                    if l.forecast(f.id) != nil {
+                        ForecastPanel(fixture:f).card()
+                    }
                     if f.status=="final" {
                         VStack(alignment:.leading,spacing:8){
                             SectionTitle(title:l.tr("真实比赛","Real fixture","実際の試合"),systemImage:"list.bullet.rectangle")

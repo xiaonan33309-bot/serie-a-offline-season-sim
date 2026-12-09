@@ -308,7 +308,21 @@ struct SimulationRow: View {
                 status
                 ForecastChip(fixture: fixture)
             }
+            if canStart { startBadge }
         }.padding(.vertical, 4)
+    }
+    /// Not yet simulated, so it can be started from the fixture page (finished real matches included).
+    private var canStart: Bool {
+        !l.saved.contains(where: { $0.id == fixture.id })
+            && !l.returnableMatches.contains(where: { $0.id == fixture.id })
+            && l.gate(fixture) == "open"
+    }
+    private var startBadge: some View {
+        Image(systemName: "play.fill")
+            .font(.subheadline.weight(.heavy)).foregroundStyle(.white)
+            .frame(width: 34, height: 34)
+            .background(Ink.green, in: Circle())
+            .accessibilityLabel(l.tr("可以开始模拟","Ready to simulate","シミュレーション可能"))
     }
     private func teamLine(_ id: String) -> some View {
         HStack(spacing: 6) {

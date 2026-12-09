@@ -117,13 +117,19 @@ function shape(o,path='',depth=0,out=[]){
 const textCells=row=>[...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>m[1].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());
 if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--inspect')){
   const client=new PoliteClient({minDelay:4000});
-  const base='https://www.ea.com/games/ea-sports-fc/ratings';
-  const first=nextData((await client.get(base)).text)?.props?.pageProps;
-  const group=(first?.auxData?.defaultLocaleFilters?.teamGroups||[]).find(g=>/serie a/i.test(g.label));
-  console.log('group',group?.id,group?.label,JSON.stringify(group?.teams?.map(t=>t.id+':'+t.label)));
-  const inter=group?.teams?.find(t=>/inter/i.test(t.label))?.id??44;
-  for(const q of [`?team=${inter}`,`?teams=${inter}`,`?teamGroup=${group?.id}`,`?league=${group?.id}`,`?leagues=${group?.id}`,`?gender=0&team=${inter}`]){
-    const nd=nextData((await client.get(base+q)).text)?.props?.pageProps;const items=nd?.ratingDetails?.items||[];
-    console.log('try',q,'total',nd?.ratingDetails?.totalItems,'first',items.slice(0,3).map(x=>x.lastName+'/'+x.team?.label+'/'+x.leagueName).join(', '));
+  // Fantacalcio match marks (voti) per round, FantaMaster statistics, FM Base.
+  for(const url of ['https://www.fantacalcio.it/voti-fantacalcio-serie-a','https://www.fantacalcio.it/voti-fantacalcio-serie-a/2026-27/1',
+    'https://www.fantamaster.it/statistiche-fantacalcio/','https://www.fm-base.co.uk/','https://www.fantacalciopedia.com/lista-calciatori-serie-a/']){
+    const r=await client.get(url);if(r.skipped){console.log('SKIP',r.skipped,url);continue}
+    const h=r.text;console.log('\n=== ',url,r.status,h.length);
+    const tables=[...h.matchAll(/<table[\s\S]*?<\/table>/gi)].map(m=>m[0]);
+    tables.slice(0,3).forEach((t,i)=>{const rows=[...t.matchAll(/<tr[\s\S]*?<\/tr>/gi)].map(m=>textCells(m[0]));console.log('table',i,'rows',rows.length);rows.slice(0,4).forEach(r=>console.log('  ',JSON.stringify(r).slice(0,300)))});
+    const nd=nextData(h);if(nd)console.log(shape(nd).slice(0,120).join('\n'));
+    for(const m of h.matchAll(/<script[^>]*type="application\/(?:ld\+)?json"[^>]*>([\s\S]{0,400})/gi))console.log('json:',m[1].replace(/\s+/g,' ').slice(0,300));
+    for(const m of [...h.matchAll(/(?:window\.__\w+|var \w+)\s*=\s*([\[{][\s\S]{0,300})/g)].slice(0,6))console.log('var:',m[0].replace(/\s+/g,' ').slice(0,300));
+    const links=[...new Set([...h.matchAll(/href="([^"#]+)"/g)].map(m=>m[1]).filter(l=>/giocator|player|calciator|voti|statist|database|squadr|team/i.test(l)))].slice(0,40);
+    console.log('links:',links.join(' '));
+    // A sample of the page text around a player name.
+    const i=h.search(/Lautaro|Martinez|Thuram|Leao/);if(i>0)console.log('around:',h.slice(Math.max(0,i-600),i+600).replace(/\s+/g,' '));
   }
 }

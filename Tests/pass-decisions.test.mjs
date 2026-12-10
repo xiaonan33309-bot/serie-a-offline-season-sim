@@ -147,7 +147,10 @@ test('a defender who reaches the passing lane first intercepts ahead of the defe
     return prior.kind==='intercept' && e.a===now.teams[1].ids[2] && prior.a!==e.a && now.motion.travel<old.motion.travel;
   });
   const interceptor=s.events.at(-1).a;
-  assert.equal(s.teams[1].squad[interceptor].stats.interceptions,1);
+  // A cut-out next to the receiver counts as a tackle (playTypes.tactics.receiverDuel).
+  const stats=s.teams[1].squad[interceptor].stats;
+  const move=s.events.at(-1).move;
+  assert.equal(move==='tackle'?stats.tackles:move==='recovery'?stats.recoveries:stats.interceptions,1);
   assert.equal(s.side,1);assert.equal(s.owner,interceptor);
   assert.equal(JSON.parse(before).side,0);
 });

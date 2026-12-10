@@ -32,3 +32,20 @@ test('the attacking route instruction moves the mix between through balls and lo
   assert.ok(direct.counterLong>patient.counterLong*1.2,JSON.stringify({patient,direct}));
   assert.ok(patient.through>direct.through*1.2,JSON.stringify({patient,direct}));
 });
+
+test('in the box the shot goes to the better chance, and saves and blocks can be followed up',()=>{
+  const run=m=>{Engine.configure(m);const r={fw:0,box:0,xg:0,rebound:0,cutbackHeader:0};
+    for(let i=0;i<40;i++){const s=play(i);for(const [j,e] of s.events.entries()){
+      if(!e.shotType)continue;
+      if(e.shotZone==='box'&&e.shotOrigin!=='penalty'){r.box++;r.xg+=e.expectedGoals}
+      if(e.shotType==='rebound')r.rebound++;
+      if(e.shotBody==='head'&&s.events[j-1]?.passType==='cutback')r.cutbackHeader++;
+    }}
+    return {...r,meanXG:r.xg/r.box}};
+  const tactics={...model.playTypes.tactics,boxQuality:0,parry:0,cutbackHeader:.4};
+  const off=run({...model,playTypes:{...model.playTypes,tactics}}),on=run(model);
+  // Better-placed shots: chances from tight angles are passed on instead.
+  assert.ok(on.meanXG>off.meanXG*1.05,JSON.stringify({off,on}));
+  assert.ok(on.rebound>off.rebound*2,JSON.stringify({off,on}));
+  assert.equal(on.cutbackHeader,0);
+});

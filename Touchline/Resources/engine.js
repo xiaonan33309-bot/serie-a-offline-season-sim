@@ -858,6 +858,26 @@ function make(input){
     for(const team of teams)for(const p of Object.values(team.squad))
       Object.assign(p.stats,{clearances:0,aerialWon:0,claims:0,concededOnPitch:0});
   }
+  // Player abilities inside the team (model.abilityModel, abilityVersion 1). The team
+  // ratings already say how strong a club is, so a squad's average ability is moved to
+  // the league average for each role and attribute; the abilities then decide which
+  // player does what, without counting the club's strength a second time.
+  if(model.abilityModel?.version===1&&model.playTypes?.version===1){
+    const A=model.abilityModel,norms=model.playTypes.norms||{};s.abilityVersion=1;
+    for(const team of teams){
+      const ps=Object.values(team.squad),dev={},eng={};
+      for(const p of ps){
+        const r=p.ratings;
+        if(r?.attrs)for(const [k,v] of Object.entries(r.attrs)){const m=norms[r.group]?.[k];if(Number.isFinite(v)&&Number.isFinite(m)){const d=(dev[k]??={t:0,n:0});d.t+=v-m;d.n++}}
+        for(const k of ['pass','finish','keeper','rating','work']){const m=A.skill?.[p.role]?.[k];if(Number.isFinite(m)&&Number.isFinite(p.skill[k])){const e=(eng[p.role+k]??={t:0,n:0});e.t+=p.skill[k]-m;e.n++}}
+      }
+      const c=clamp(A.centre??1,0,1),ce=clamp(A.centreSkill??A.centre??1,0,1);
+      for(const p of ps){
+        if(p.ratings?.attrs){const attrs={...p.ratings.attrs};for(const k of Object.keys(attrs)){const d=dev[k];if(d?.n&&norms[p.ratings.group]?.[k]!==undefined)attrs[k]=attrs[k]-c*d.t/d.n}p.ratings={...p.ratings,attrs}}
+        for(const k of ['pass','finish','keeper','rating','work']){const e=eng[p.role+k];if(e?.n)p.skill[k]-=ce*e.t/e.n}
+      }
+    }
+  }
   // Pass and shot types (model.playTypes) with the trained process model.
   if(model.playTypes?.version===1&&model.processModel){s.playTypeVersion=1;s.playTypes=model.playTypes}
   if(model.defenceModel?.version===1&&s.playTypeVersion===1&&s.rulesVersion===2){s.defenceVersion=1;s.defence=model.defenceModel}
@@ -1307,7 +1327,8 @@ function action(s){
     // A direct free kick's chance comes from its distance (Wyscout, five leagues: 126 of 2,038
     // scored, falling with distance), the taker's free-kick skill and the keeper.
     const fkProb=directFreeKick&&FK?1/(1+Math.exp(-(FK.xg.intercept+FK.xg.dist*Math.hypot(105-o.x,o.y-34)))):null;
-    if(fkProb!==null)typeOdds=Math.exp((TT.shotSkill??.08)*skillZ(holder,'freeKicks')-(TT.keeperDiving??.04)*skillZ(keeper,'diving'));
+    // freeKickOdds: engine free kicks come from closer in than the data's, so their odds are scaled.
+    if(fkProb!==null)typeOdds=(TT.freeKickOdds??1)*Math.exp((TT.shotSkill??.08)*skillZ(holder,'freeKicks')-(TT.keeperDiving??.04)*skillZ(keeper,'diving'));
     // Attempts from a corner's first contact: defenders, the usual aerial targets, convert more (model.setPieces.corner.finish).
     if(firstContact)typeOdds*=s.setPieces.corner.finish?.[holder.role]??1;
     const odds=(fkProb!==null?1:oddsScale)*(mind?penalty?mind.penalty:mind.finish:1)*typeOdds;
@@ -1641,17 +1662,19 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
 // keep the parameters frozen into their state.
 // Level 2: set pieces (corners, direct and crossed free kicks).
 // Level 3: shot choice by chance quality, rebounds, late runs, receiver tackles.
-const policyLevel=4;
+// Level 5: team-centred player abilities (model.abilityModel); the scales are tuned with them.
+const policyLevel=5;
 const policyBounds={tempoOffset:[0,6],shotScale:[.1,2],boxShotScale:[.2,3],carryScale:[.3,4],riskWeight:[.2,8],
   successSkill:[0,10],successRisk:[0,5],lengthBias:[-2,3],crossBias:[-2,4],offsideWeight:[.01,1.5],successShift:[-2,2],
   boxBias:[-4,2],valueWeight:[-2,4],valueSkill:[0,10],foulRate:[.005,.1],foulBoxRate:[.0002,.08],cardRate:[.03,.4],
-  savedMissRate:[.05,.6],carryRisk:[0,.2],shotDF:[.3,4],shotMF:[.3,4],
+  savedMissRate:[.05,.6],carryRisk:[0,.2],shotDF:[.3,4],shotMF:[.1,4],
   cornerClear:[0,.9],cornerSave:[0,.9],cornerMiss:[0,.6],cornerWin:[.02,.9],cornerDF:[.3,6],freeKickShot:[0,1],freeKickCross:[0,1]};
 const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.3,1.5]};
 // Level 4: a policy may also carry play-type tactics (rebounds, who arrives in the box,
 // long shots, headers, how won balls are counted), tuned with the learned network.
 const tacticsBounds={parry:[0,1],blockSpill:[0,1],boxForward:[-2,2],boxMidfield:[-2,2],lateRuns:[0,2],outsideShot:[.3,3],
-  receiverDuel:[0,15],straightRed:[0,.01],highHeader:[.3,4],lowHeader:[0,3],landingRecovery:[0,1]};
+  receiverDuel:[0,15],straightRed:[0,.01],highHeader:[.3,4],lowHeader:[0,3],landingRecovery:[0,1],
+  longShotAppetite:[0,.5],boxFree:[0,1.5],penaltyBase:[.6,.85],freeKickOdds:[.3,2]};
 // A downloaded network must have exactly the shapes netInput/netTrunk/netDest read
 // (37 inputs, 12 pass features), finite weights, and stay small enough for the phone.
 function validNet(N){
@@ -1666,6 +1689,7 @@ function validNet(N){
   return params+width*(3+k)<=60000;
 }
 const blockBounds={follow:[0,1.2],pull:[0,1],floor:[0,40]};
+const structuredCloneSkill=S=>Object.fromEntries(['GK','DF','MF','FW'].map(r=>[r,{...S[r]}]));
 function withPolicy(base,policy){
   const pm=base?.processModel,engine=policy?.engine,bundled=pm?.selfPlay?.version??0;
   if(!pm||policy?.format!==1||!Number.isInteger(policy.version)||policy.version<=bundled||!(policy.requires<=policyLevel))return null;
@@ -1703,9 +1727,17 @@ function withPolicy(base,policy){
       ||!Array.isArray(k.bands)||!Array.isArray(k.direct)||k.bands.length!==k.direct.length||!k.bands.every(v=>typeof v==='number'&&v>=60&&v<=105)||!k.direct.every(unit)
       ||!(k.xg?.intercept>=-4&&k.xg.intercept<=1)||!(k.xg?.dist>=-.3&&k.xg.dist<=0))return null;
   }
+  // Level 5: how far each squad's abilities are centred, and the reference ability per role.
+  const ab=policy.ability;
+  if(ab!==undefined){
+    const unit=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1;
+    if(!base.abilityModel||!ab||typeof ab!=='object'||ab.centre!==undefined&&!unit(ab.centre)||ab.centreSkill!==undefined&&!unit(ab.centreSkill))return null;
+    if(ab.skill!==undefined&&!(ab.skill&&['GK','DF','MF','FW'].every(r=>['pass','finish','keeper','rating','work'].every(k=>unit(ab.skill[r]?.[k])))))return null;
+  }
   const playTypes=Object.keys(tactics).length?{...base.playTypes,tactics:{...base.playTypes.tactics,...tactics}}:base.playTypes;
   const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
   return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{})}}}:{}),
+    ...(ab?{abilityModel:{...base.abilityModel,...(ab.centre!==undefined?{centre:ab.centre}:{}),...(ab.centreSkill!==undefined?{centreSkill:ab.centreSkill}:{}),...(ab.skill?{skill:structuredCloneSkill(ab.skill)}:{})}}:{}),
     strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }
 g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};

@@ -9,7 +9,9 @@ const read=f=>JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/'+f,imp
 const baseModel=read('model.json'),history=read('ratings-history.json'),league=read('season.json');
 const forecasts=Ratings.season({params:baseModel.ratingModel.params,history,clubs:league.clubs,fixtures:league.fixtures}).forecasts;
 const club=new Map(league.clubs.map(c=>[c.id,c]));
-const roster=new Map(league.clubs.map(c=>[c.id,league.players.filter(p=>p.club===c.id).map(p=>({...p,statsCovered:true,availability:'available'}))]));
+// Players carry the published ratings, as in the app.
+const playerRatings=JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/player-ratings.json',import.meta.url))).players;
+const roster=new Map(league.clubs.map(c=>[c.id,league.players.filter(p=>p.club===c.id).map(p=>({...p,statsCovered:true,availability:'available',...(playerRatings[p.id]?{ratings:playerRatings[p.id]}:{})}))]));
 export const slope=({n,x,y,xx,xy})=>(xy-x*y/n)/(xx-x*x/n);
 export const strengthKeys=['shotResponse','finishResponse','finishScale'];
 export const fixtureCount=league.fixtures.length;

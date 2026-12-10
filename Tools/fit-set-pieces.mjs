@@ -17,7 +17,9 @@ const model=read('model.json'),history=read('ratings-history.json'),league=read(
 const T=JSON.parse(fs.readFileSync(new URL('./set-piece-targets.json',import.meta.url))).fiveLeagues;
 const forecasts=Ratings.season({params:model.ratingModel.params,history,clubs:league.clubs,fixtures:league.fixtures}).forecasts;
 const club=new Map(league.clubs.map(c=>[c.id,c]));
-const roster=new Map(league.clubs.map(c=>[c.id,league.players.filter(p=>p.club===c.id).map(p=>({...p,statsCovered:true,availability:'available'}))]));
+// Players carry the published ratings, as in the app.
+const playerRatings=JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/player-ratings.json',import.meta.url))).players;
+const roster=new Map(league.clubs.map(c=>[c.id,league.players.filter(p=>p.club===c.id).map(p=>({...p,statsCovered:true,availability:'available',...(playerRatings[p.id]?{ratings:playerRatings[p.id]}:{})}))]));
 const roles=['DF','MF','FW'];
 
 export function measure(m,seed){

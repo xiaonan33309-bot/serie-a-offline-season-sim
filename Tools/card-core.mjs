@@ -14,7 +14,10 @@ const realWin=(role,zs)=>zs.reduce((t,z)=>t+DT[role][z]*DT.zoneShare[z],0)/zs.re
 const fd=T.footballData,wy=T.wyscout;
 const forecasts=Ratings.season({params:baseModel.ratingModel.params,history,clubs:league.clubs,fixtures:league.fixtures}).forecasts;
 const club=new Map(league.clubs.map(c=>[c.id,c]));
-const roster=new Map(league.clubs.map(c=>[c.id,league.players.filter(p=>p.club===c.id).map(p=>({...p,statsCovered:true,availability:'available'}))]));
+// Players carry the published ratings, as in the app (LeagueStore attaches them by player id).
+// CARD_RATINGS=0 plays without them (every player at the default ability).
+const playerRatings=process.env.CARD_RATINGS==='0'?{}:read('player-ratings.json').players;
+const roster=new Map(league.clubs.map(c=>[c.id,league.players.filter(p=>p.club===c.id).map(p=>({...p,statsCovered:true,availability:'available',...(playerRatings[p.id]?{ratings:playerRatings[p.id]}:{})}))]));
 export const fixtureCount=league.fixtures.length;
 
 // Plays match slots (numbers; slot n is fixture n mod season length) and returns raw sums,

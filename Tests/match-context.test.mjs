@@ -78,7 +78,7 @@ test('the learned process heads crosses and loose balls in the box, as in the ev
     for(let seed=1;seed<=1500;seed++){const e=attempt(situation(previous),seed);if(e)counts[e.shotBody]++}
     return counts;
   };
-  assert.equal(situation({}).decisionVersion,4);
+  assert.equal(situation({}).decisionVersion,model.processModel.net?5:4);
   const cross=bodies({}),loose=bodies({kind:'intercept'}),carry=bodies({kind:'carry',a:situation({}).owner}),pass=bodies({move:undefined});
   for(const c of [cross,loose])assert.ok(c.head>0&&c.head/(c.head+c.foot)>.2,JSON.stringify(c));
   assert.ok(pass.head/(pass.head+pass.foot)<.1,JSON.stringify(pass));

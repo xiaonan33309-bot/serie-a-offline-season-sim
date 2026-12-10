@@ -45,6 +45,7 @@ test('decision version 5 resumes exactly from a checkpoint',()=>{
 });
 
 test('without a network the engine stays on decision version 4',()=>{
-  const s=start(model,0);
-  assert.equal(s.decisionVersion,4);assert.equal(s.process.net,undefined);
+  const {net:_,...pm}=model.processModel;
+  try{const s=start({...model,processModel:pm},0);assert.equal(s.decisionVersion,4);assert.equal(s.process.net,undefined)}
+  finally{Engine.configure(model)}
 });

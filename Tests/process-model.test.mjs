@@ -17,8 +17,8 @@ const end=s=>Engine.advance(s,s.start+10800);
 test('new matches freeze the learned process, so a later refit cannot change a match in progress',()=>{
   Engine.configure(model);
   const a=make(3),b=structuredClone(a);
-  assert.equal(a.decisionVersion,4);
-  assert.deepEqual(Object.keys(a.process).sort(),['action','destination','engine','header','success','tempo','value']);
+  assert.equal(a.decisionVersion,model.processModel.net?5:4);
+  assert.deepEqual(Object.keys(a.process).sort(),['action','destination','engine','header',...(model.processModel.net?['net']:[]),'success','tempo','value']);
   Engine.advance(a,a.start+1800);
   const changed=structuredClone(model);
   changed.processModel.engine.shotScale*=3;changed.processModel.engine.valueWeight+=1;changed.processModel.value.scores=changed.processModel.value.scores.map(v=>v*2);changed.processModel.action.coef[2]=changed.processModel.action.coef[2].map(v=>v+1);

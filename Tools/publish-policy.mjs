@@ -20,6 +20,7 @@ const policy={format:1,version:meta.version,requires:Engine.policyLevel,trainedA
   // Level 4: the learned network and the defensive block travel with the policy too.
   ...(Engine.policyLevel>=4&&pm.net?{net:pm.net}:{}),
   ...(Engine.policyLevel>=4&&model.defenceModel?.block?{defence:{block:model.defenceModel.block}}:{}),
+  ...(Engine.policyLevel>=4&&model.setPieces?{setPieces:{corner:model.setPieces.corner,freeKick:model.setPieces.freeKick}}:{}),
   training:{method:meta.method,sources:meta.sources,lossBefore:meta.lossBefore,lossAfter:meta.lossAfter}};
 // The app runs the same check; refuse to publish what it would refuse to install.
 if(!Engine.withPolicy({...model,processModel:{...pm,selfPlay:{version:meta.version-1}}},policy))throw Error('policy fails the engine checks');

@@ -16,7 +16,7 @@ const policy={format:1,version:meta.version,requires:Engine.policyLevel,trainedA
   strength:{shotResponse:model.strengthResponse.shotResponse,finishResponse:model.strengthResponse.finishResponse,finishScale:model.strengthResponse.finishScale},
   // Policy level 4 and up: the play-type tactics tuned together with the network.
   ...(Engine.policyLevel>=4&&model.playTypes?.tactics?{tactics:Object.fromEntries(['parry','blockSpill','boxForward','boxMidfield','lateRuns','outsideShot','receiverDuel','straightRed','highHeader','lowHeader','landingRecovery',
-    ...(Engine.policyLevel>=5?['longShotAppetite','boxFree','penaltyBase','freeKickOdds']:[])]
+    ...(Engine.policyLevel>=5?['longShotAppetite','boxFree','penaltyBase','freeKickOdds','lateOpen','lateShots']:[])]
     .filter(k=>Number.isFinite(model.playTypes.tactics[k])).map(k=>[k,model.playTypes.tactics[k]]))}:{}),
   // Level 4: the learned network and the defensive block travel with the policy too.
   ...(Engine.policyLevel>=4&&pm.net?{net:pm.net}:{}),

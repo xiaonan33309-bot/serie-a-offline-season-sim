@@ -8,7 +8,11 @@
 // Loss: every card row's miss measured in its own tolerance, squared (estimate rows
 // count half; the noisy 1X2 rows are left to the slope and goals rows).
 //
-//   node Tools/card-train.mjs [--generations=30] [--matches=380] [--workers=4] [--write]
+//   node Tools/card-train.mjs [--generations=30] [--matches=380] [--workers=4] [--state=FILE] [--write]
+//
+// --state saves the search after every generation and resumes from it when the file
+// exists, so a long run can be split over several sessions (rerun the same command).
+// Knobs are matched by name, so a state file from a different knob list is refused.
 //
 // Candidates in one generation play the same matches and seeds (common random
 // numbers). The result is accepted only if it passes more card rows than the start
@@ -18,14 +22,17 @@ import os from 'node:os';
 import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads';
 
 export const knobs=[
-  ['shotScale',.2,1.5,true],['boxShotScale',.85,2.5,true],['carryScale',.5,3,true],['riskWeight',.5,6,true],
+  ['shotScale',.2,1.5,true],['boxShotScale',.4,2.5,true],['carryScale',.5,3,true],['riskWeight',.5,6,true],
   ['lengthBias',-1,2,false],['crossBias',-1,3,false],['offsideWeight',.03,1,true],['successShift',-1,1.5,false],
   ['foulRate',.01,.08,true],['foulBoxRate',.0005,.06,true],['cardRate',.05,.35,true],['savedMissRate',.1,.5,true],
-  ['shotDF',.5,3,true],['shotMF',.3,3,true],['cornerWin',.05,.8,true],['cornerDF',.5,6,true],['freeKickShot',.02,.9,true],
+  ['shotDF',.5,3,true],['shotMF',.15,3,true],['cornerWin',.05,.8,true],['cornerDF',.5,6,true],['freeKickShot',.02,.9,true],
   ['tt_parry',.2,.9,false],['tt_boxForward',-1,1,false],['tt_boxMidfield',-.5,1.5,false],['tt_lateRuns',0,1.2,false],
   ['tt_outsideShot',.6,2,true],['tt_receiverDuel',2,10,false],['tt_straightRed',.0005,.004,true],
   // Defensive block (model.defenceModel.block): how far each line follows the ball, and how hard it closes towards it.
   ['def_follow_DF',.1,.7,false],['def_follow_MF',.1,1,false],['def_follow_FW',0,1,false],['def_pull_DF',0,.5,false],['def_pull_MF',0,.8,false],['def_pull_FW',0,.6,false],
+  ['def_push_DF',-.2,1.2,false],['def_push_MF',-.5,1,false],['def_push_FW',-.8,.6,false],
+  // Late game and long shots: tiring defences after the hour, appetite for shots from range.
+  ['tt_lateOpen',0,.8,false],['tt_lateShots',0,.8,false],['tt_longShotAppetite',0,.45,false],
   ['shotResponse',.5,3.5,true],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];
 const strength=['shotResponse','finishResponse','finishScale'];
 const skip=new Set(['homeVsForecast','drawVsForecast','awayVsForecast']);
@@ -49,7 +56,7 @@ export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(r.sour
 const toUnit=(v,[,lo,hi,log])=>log?Math.log(v/lo)/Math.log(hi/lo):(v-lo)/(hi-lo);
 const fromUnit=(u,[,lo,hi,log])=>{u=Math.min(1,Math.max(0,u));return log?lo*(hi/lo)**u:lo+(hi-lo)*u};
 const decode=x=>Object.fromEntries(knobs.map((k,i)=>[k[0],+fromUnit(x[i],k).toPrecision(5)]));
-function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}}
+function rng(seed){let a=seed>>>0;const f=()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296};f.state=()=>a;f.restore=v=>{a=v>>>0};return f}
 function gauss(r){let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
 function eig(A){
   const n=A.length,a=A.map(r=>r.slice()),V=a.map((_,i)=>a.map((_,j)=>+(i===j)));
@@ -84,8 +91,15 @@ async function main(){
   const damps=1+2*Math.max(0,Math.sqrt((mueff-1)/(n+1))-1)+cs,chiN=Math.sqrt(n)*(1-1/(4*n)+1/(21*n*n));
   let m=knobs.map(k=>toUnit(start[k[0]],k)),sigma=+(args.sigma||.05);
   let C=m.map((_,i)=>m.map((_,j)=>+(i===j))),pc=new Array(n).fill(0),ps=new Array(n).fill(0);
-  const r=rng(20261210),log=[];
-  for(let g=0;g<G;g++){
+  const r=rng(20261210);let log=[],g0=0;
+  const stateURL=args.state?new URL(args.state,'file://'+process.cwd()+'/'):null;
+  if(stateURL&&fs.existsSync(stateURL)){
+    const S=JSON.parse(fs.readFileSync(stateURL));
+    if(JSON.stringify(S.knobs)!==JSON.stringify(knobs.map(k=>k[0])))throw Error('state file is for a different knob list');
+    ({m,sigma,C,pc,ps,log}=S);g0=S.generation+1;r.restore(S.rng);Object.assign(start,S.start);
+    console.error(`resuming at generation ${g0} from ${args.state}`);
+  }
+  for(let g=g0;g<G;g++){
     const {values,vectors}=eig(C),D=values.map(Math.sqrt);
     const offset=Math.floor(r()*380),slots=Array.from({length:perGen},(_,i)=>offset+i),seed=2000+g;
     const z=Array.from({length:lambda},()=>Array.from({length:n},()=>gauss(r)));
@@ -103,14 +117,15 @@ async function main(){
     C=C.map((row,i)=>row.map((v,j)=>(1-c1-cmu)*v+c1*(pc[i]*pc[j]+(1-hsig)*cc*(2-cc)*v)+cmu*order.slice(0,mu).reduce((t,k,q)=>t+wts[q]*y[k][i]*y[k][j],0)));
     sigma=Math.min(.2,sigma*Math.exp((cs/damps)*(psn/chiN-1)));
     log.push({generation:g,sigma:+sigma.toFixed(4),best:+L[order[0]].toFixed(3),mean:+L.at(-1).toFixed(3)});
+    if(stateURL)fs.writeFileSync(stateURL,JSON.stringify({knobs:knobs.map(k=>k[0]),generation:g,m,sigma,C,pc,ps,rng:r.state(),start,log,current:decode(m)}));
     console.error(`gen ${g} sigma ${sigma.toFixed(4)} best ${L[order[0]].toFixed(3)} mean(prev) ${L.at(-1).toFixed(3)}`);
   }
-  const trained=decode(m),all=Array.from({length:760},(_,i)=>i);
+  const trained=decode(m),all=Array.from({length:+(args.heldout||760)},(_,i)=>i);
   // Held out: seed 11 was never used in training (the published card uses seed 7).
   const before=await evaluate(start,all,11),after=await evaluate(trained,all,11);
   workers.forEach(w=>w.terminate());
   const passes=c=>c.filter(r=>r.pass).length;
-  const report={generations:G,matchesPerGeneration:perGen,population:lambda,heldOut:{seed:11,matches:760,
+  const report={generations:G,matchesPerGeneration:perGen,population:lambda,heldOut:{seed:11,matches:all.length,
     before:{loss:+loss(before).toFixed(3),pass:passes(before),failing:before.filter(r=>!r.pass).map(r=>r.key)},
     after:{loss:+loss(after).toFixed(3),pass:passes(after),failing:after.filter(r=>!r.pass).map(r=>r.key)}},start,trained,log};
   fs.writeFileSync(new URL('./card-train-report.json',import.meta.url),JSON.stringify(report,null,1)+'\n');

@@ -24,6 +24,8 @@ export const knobs=[
   ['shotDF',.5,3,true],['shotMF',.3,3,true],['cornerWin',.05,.8,true],['cornerDF',.5,6,true],['freeKickShot',.02,.9,true],
   ['tt_parry',.2,.9,false],['tt_boxForward',-1,1,false],['tt_boxMidfield',-.5,1.5,false],['tt_lateRuns',0,1.2,false],
   ['tt_outsideShot',.6,2,true],['tt_receiverDuel',2,10,false],['tt_straightRed',.0005,.004,true],
+  // Defensive block (model.defenceModel.block): how far each line follows the ball, and how hard it closes towards it.
+  ['def_follow_DF',.1,.7,false],['def_follow_MF',.1,1,false],['def_follow_FW',0,1,false],['def_pull_DF',0,.5,false],['def_pull_MF',0,.8,false],['def_pull_FW',0,.6,false],
   ['shotResponse',.5,3.5,true],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];
 const strength=['shotResponse','finishResponse','finishScale'];
 const skip=new Set(['homeVsForecast','drawVsForecast','awayVsForecast']);
@@ -33,12 +35,14 @@ export function apply(model,values){
   for(const [k,v] of Object.entries(values)){
     if(strength.includes(k))m.strengthResponse[k]=v;
     else if(k.startsWith('tt_'))m.playTypes.tactics[k.slice(3)]=v;
+    else if(k.startsWith('def_')){const [,part,role]=k.split('_');m.defenceModel.block[part][role]=v}
     else m.processModel.engine[k]=v;
   }
   return m;
 }
 export function current(model){
-  return Object.fromEntries(knobs.map(([k])=>[k,strength.includes(k)?model.strengthResponse[k]:k.startsWith('tt_')?model.playTypes.tactics[k.slice(3)]:model.processModel.engine[k]]));
+  return Object.fromEntries(knobs.map(([k])=>[k,strength.includes(k)?model.strengthResponse[k]:k.startsWith('tt_')?model.playTypes.tactics[k.slice(3)]
+    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]][k.split('_')[2]]:model.processModel.engine[k]]));
 }
 export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(r.source==='estimate'?.5:1)*r.dev**2,0);
 

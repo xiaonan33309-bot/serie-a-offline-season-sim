@@ -7,6 +7,9 @@ const read=f=>JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/'+f,imp
 export const baseModel=read('model.json');
 const history=read('ratings-history.json'),league=read('season.json');
 const T=JSON.parse(fs.readFileSync(new URL('./selfplay-targets.json',import.meta.url)));
+const DT=JSON.parse(fs.readFileSync(new URL('./defence-targets.json',import.meta.url))).serieA;
+// Real share of ball wins by a role in a range of zones (0-1: own 40 m, 3-4: beyond 60 m).
+const realWin=(role,zs)=>zs.reduce((t,z)=>t+DT[role][z]*DT.zoneShare[z],0)/zs.reduce((t,z)=>t+DT.zoneShare[z],0);
 const fd=T.footballData,wy=T.wyscout;
 const forecasts=Ratings.season({params:baseModel.ratingModel.params,history,clubs:league.clubs,fixtures:league.fixtures}).forecasts;
 const club=new Map(league.clubs.map(c=>[c.id,c]));
@@ -20,6 +23,7 @@ export function play(model,slots,SEED){
   const sum=Object.fromEntries(counts.map(k=>[k,0])),goalsBy=Object.fromEntries(roles.map(r=>[r,0]));
   const c={teams:0,matches:0,carries:0,corners:0,red:0,penShots:0,penGoals:0,fkGoals:0,openShots:0,boxShots:0,goals:0,late:0,expected:0,nil:0,twoTwo:0,home:0,draw:0,away:0,pHome:0,pDraw:0,pAway:0};
   const sl={n:0,x:0,y:0,xx:0,xy:0};
+  const wins={deep:{DF:0,MF:0,FW:0,GK:0},high:{DF:0,MF:0,FW:0,GK:0}},clear={DF:0,all:0};
   for(const n of slots){
     const f=league.fixtures[n%league.fixtures.length],fc=forecasts[f.id];
     const g=Engine.make({f:{...f,kickoff:100000,status:'scheduled'},clubs:[club.get(f.home),club.get(f.away)],players:[roster.get(f.home),roster.get(f.away)],
@@ -33,22 +37,27 @@ export function play(model,slots,SEED){
       if(e.shotZone&&e.shotOrigin!=='penalty'&&e.shotOrigin!=='freeKick'){c.openShots++;if(e.shotZone==='box')c.boxShots++}
       if((e.kind==='goal'||e.kind==='ownGoal')&&e.minute>75)c.late++;
     }
+    // Who wins the ball back, and where (defending side's own metres from goal).
+    const roleOf=id=>g.teams[0].squad[id]?.role??g.teams[1].squad[id]?.role;
+    for(const e of g.events)if(e.ownX!=null&&(e.kind==='tackle'||e.kind==='intercept')&&e.move!=='recovery'){
+      const band=e.ownX<40?'deep':e.ownX>=60?'high':null,r=roleOf(e.a);if(band&&r in wins[band])wins[band][r]++}
     for(const t of g.teams){c.teams++;for(const p of Object.values(t.squad)){
-      for(const k of counts)sum[k]+=p.stats[k]||0;goalsBy[roles.includes(p.role)?p.role:'MF']+=p.stats.goals||0}}
+      for(const k of counts)sum[k]+=p.stats[k]||0;clear.all+=p.stats.clearances||0;if(p.role==='DF')clear.DF+=p.stats.clearances||0;goalsBy[roles.includes(p.role)?p.role:'MF']+=p.stats.goals||0}}
     const [h,a]=g.score;c.goals+=h+a;c.expected+=fc.goals[0]+fc.goals[1];
     if(h+a===0)c.nil++;if(h===2&&a===2)c.twoTwo++;
     if(h>a)c.home++;else if(h===a)c.draw++;else c.away++;
     c.pHome+=fc.probs[0];c.pDraw+=fc.probs[1];c.pAway+=fc.probs[2];
     const x=fc.goals[0]-fc.goals[1],y=h-a;sl.n++;sl.x+=x;sl.y+=y;sl.xx+=x*x;sl.xy+=x*y;
   }
-  return {sum,goalsBy,c,sl};
+  return {sum,goalsBy,c,sl,wins,clear};
 }
 export function merge(parts){
   const add=(a,b)=>{for(const k in b)a[k]=typeof b[k]==='number'?(a[k]||0)+b[k]:add(a[k]||{},b[k]);return a};
   return parts.reduce((a,p)=>add(a,structuredClone(p)),{});
 }
 const roles=['GK','DF','MF','FW'],counts=['passes','completed','crosses','longPasses','shots','onTarget','goals','fouls','offsides','headedShots','yellow','tackles','interceptions','recoveries'];
-export function summarise({sum,goalsBy,c,sl}){
+export function summarise({sum,goalsBy,c,sl,wins,clear}){
+  const share=(b,r)=>wins[b][r]/Math.max(1,Object.values(wins[b]).reduce((x,y)=>x+y,0));
   const per=k=>sum[k]/c.teams,goalsN=Object.values(goalsBy).reduce((s,v)=>s+v,0)||1;
   const slope=(sl.xy-sl.x*sl.y/sl.n)/(sl.xx-sl.x*sl.x/sl.n);
   const sim={
@@ -60,6 +69,7 @@ export function summarise({sum,goalsBy,c,sl}){
     penaltyConversion:c.penGoals/Math.max(1,c.penShots),freeKickGoalsPerMatch:c.fkGoals/c.matches,lateGoalShare:c.late/Math.max(1,c.goals),
     goalsVsForecast:c.goals/c.expected,forecastSlope:slope,homeVsForecast:(c.home-c.pHome)/c.matches,drawVsForecast:(c.draw-c.pDraw)/c.matches,awayVsForecast:(c.away-c.pAway)/c.matches,
     nilNil:c.nil/c.matches,twoTwo:c.twoTwo/c.matches,
+    winDFdeep:share('deep','DF'),winMFdeep:share('deep','MF'),winFWhigh:share('high','FW'),winMFhigh:share('high','MF'),clearDF:clear.DF/Math.max(1,clear.all),
   };
   // [key, label, real, how to compare, tolerance, source]. rel: |sim/real-1| <= tol; abs: |sim-real| <= tol; range: tol=[lo,hi].
   const rows=[
@@ -87,6 +97,12 @@ export function summarise({sum,goalsBy,c,sl}){
     ['freeKickGoalsPerMatch','Direct free-kick goals per match',.04,'abs',.015,'estimate'],
     ['lateGoalShare','Goals after the 75th minute',.20,'abs',.03,'estimate'],
     ['nilNil','0-0 draws',fd.totalGoals[0],'abs',.015,'football-data'],
+    ['winDFdeep','Ball wins in own 40 m by defenders',realWin('DF',[0,1]),'abs',.06,'wyscout'],
+    ['winMFdeep','Ball wins in own 40 m by midfielders',realWin('MF',[0,1]),'abs',.06,'wyscout'],
+    ['winMFhigh','Ball wins beyond 60 m by midfielders',realWin('MF',[3,4]),'abs',.06,'wyscout'],
+    ['winFWhigh','Ball wins beyond 60 m by forwards',realWin('FW',[3,4]),'abs',.06,'wyscout'],
+    // Wyscout Serie A 2017/18: 68.5% of clearances (event 7, sub-event 71) are by defenders.
+    ['clearDF','Clearances by defenders',.685,'abs',.08,'wyscout'],
     ['goalsVsForecast','Goals / forecast goals',1,'abs',.03,'forecast'],
     ['forecastSlope','Goal difference vs forecast (slope)',1,'range',[.93,1.05],'forecast'],
     // 1X2 rates: about two standard errors at 760 matches (sd of a 43% rate is 1.8 points).

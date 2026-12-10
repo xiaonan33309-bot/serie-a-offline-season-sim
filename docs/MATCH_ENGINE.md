@@ -268,6 +268,30 @@ rebound shot. A cut-back runs along the grass, so it cannot be headed
 recently); `strengthResponse` was refitted (finishScale 0.75, finishResponse 0.82)
 so goals still follow the forecast (2.86 against 2.86).
 
+### Winning the ball, late runs and set-piece rates
+
+- A misplaced pass is won in one of three ways (`intercept` events carry `move`):
+  cut out in the passing lane (an interception); taken off the receiver as the
+  ball arrives, when the defender gets there in the last quarter of the flight and
+  the receiver was within `receiverDuel` 6 m (a tackle); or picked up after nobody
+  reached it in time (a recovery, stat `recoveries`). Per team: about 14 tackles
+  (with tackles in carries) and 15 interceptions; before, all of them counted as
+  interceptions (62) and tackles were 3.6.
+- With the ball in the final third, advanced midfielders break into the box
+  (`lateRuns` 0.5). Corners target defenders less (`cornerDF` 2) and midfielders
+  shoot less from distance (`shotMF` 0.55, `outsideShot` 1.15). Goal shares by
+  position after retraining: forwards 57%, midfielders 29%, defenders 14%
+  (Wyscout Serie A: 54%, 33%, 13%).
+- Penalties start from 77% (`penaltyBase`, recent Serie A) instead of 2017/18's
+  71%; straight reds `straightRed` 0.1% of fouls; box fouls `foulBoxRate` 0.022.
+- Self-play (Tools/self-train.mjs) now also targets red cards and weighs the
+  position shares of shots, goals, passes and ball wins more. Run 8 (policy 3,
+  policy level 3): held-out loss 1.47 to 0.68. The trainer again pushed carries up
+  (56 against 36 real), so carryScale was set by hand to 1.2 and strengthResponse
+  refitted (shotScale 1.0, finishScale 0.83, finishResponse 0.5): per team 436
+  passes, 82.8% completed, 16 crosses, 72 long passes, 11.5 shots, 36 carries; 2.85
+  goals per match against 2.86 forecast, 1X2 .426/.243/.330 against .414/.254/.333.
+
 ## Match speed
 
 A match can run at 1×, 2×, 4×, 8× or 16× the real clock; 4× is the default and plays 90 minutes in about 25. The speed changes only how fast the match clock moves, never the football. [device.js](../Touchline/Resources/device.js) keeps `pace = {speed, wall, sim}` in the checkpoint and maps the device clock onto match seconds; a change of speed re-anchors the mapping at the current moment, so the clock never jumps. A paused match resumes at the same match second and speed. The forecast full-time used for background wakes and `endedAt`, which settlement compares with the device clock, are in real time. Matches without `pace` run at 1×.

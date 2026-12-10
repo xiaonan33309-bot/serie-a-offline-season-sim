@@ -1344,7 +1344,10 @@ function action(s){
       if(caution||dismissal)s.pendingCard={player:offender.id,side:other,caution,dismissal};
       delayRestart(s,dismissal?54:caution?27:5);
       if(inBox){
-        const taker=t.ids.slice(1).filter(Boolean).sort((a,b)=>t.squad[b].skill.finish-t.squad[a].skill.finish)[0];
+        // The designated taker: best penalty rating, then finishing; with nothing to
+        // tell them apart a forward steps up before a midfielder, a midfielder before a defender.
+        const spotKick=p=>(PT?.05*skillZ(p,'penalties'):0)+p.skill.finish+(PT?({FW:3,MF:2,DF:1}[p.role]??0)*1e-6:0);
+        const taker=t.ids.slice(1).filter(Boolean).sort((a,b)=>spotKick(t.squad[b])-spotKick(t.squad[a]))[0];
         s.owner=taker;s.assist=null;s.restart='penalty';
         addEvent(s,'penaltyAwarded',side,taker,offender.id);delayRestart(s,36);
       }else s.restart='freeKick';
@@ -1450,8 +1453,10 @@ function action(s){
         // A cut-out in the defender's own penalty area is a clearance; a keeper taking a cross claims it.
         // How the ball was won: cut out in the passing lane (interception), taken off
         // the receiver as the ball arrives (tackle), or picked up after a misplaced
-        // pass that nobody reached in time (recovery).
-        let won=PT&&cut&&!interceptor.keeper?cut.fraction===null?'recovery':cut.fraction>=.75&&dist(loc(pick.id)||target,target)<=(TT.receiverDuel??0)?'tackle':null:null;
+        // pass that nobody reached in time (recovery). A defender who only gets to the
+        // ball where it lands, away from the receiver, picks up a misplaced pass: that is
+        // a recovery too, not a read of the passing lane (Opta's definitions).
+        let won=PT&&cut&&!interceptor.keeper?cut.fraction===null?'recovery':cut.fraction>=.75&&dist(loc(pick.id)||target,target)<=(TT.receiverDuel??0)?'tackle':cut.fraction>=1&&TT.landingRecovery?'recovery':null:null;
         if(s.defenceStatsVersion===1&&interceptor.keeper&&pick.cross){stats.claims++;won=null}
         else if(s.defenceStatsVersion===1&&own.x>=88.5&&Math.abs(own.y-34)<=20.16){stats.clearances++;won=null}
         else if(won==='tackle')stats.tackles++;
@@ -1605,13 +1610,17 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
 // keep the parameters frozen into their state.
 // Level 2: set pieces (corners, direct and crossed free kicks).
 // Level 3: shot choice by chance quality, rebounds, late runs, receiver tackles.
-const policyLevel=3;
+const policyLevel=4;
 const policyBounds={tempoOffset:[0,6],shotScale:[.1,2],boxShotScale:[.2,3],carryScale:[.3,4],riskWeight:[.2,8],
   successSkill:[0,10],successRisk:[0,5],lengthBias:[-2,3],crossBias:[-2,4],offsideWeight:[.01,1.5],successShift:[-2,2],
   boxBias:[-4,2],valueWeight:[-2,4],valueSkill:[0,10],foulRate:[.005,.1],foulBoxRate:[.0002,.08],cardRate:[.03,.4],
   savedMissRate:[.05,.6],carryRisk:[0,.2],shotDF:[.3,4],shotMF:[.3,4],
   cornerClear:[0,.9],cornerSave:[0,.9],cornerMiss:[0,.6],cornerWin:[.02,.9],cornerDF:[.3,6],freeKickShot:[0,1],freeKickCross:[0,1]};
 const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.3,1.5]};
+// Level 4: a policy may also carry play-type tactics (rebounds, who arrives in the box,
+// long shots, headers, how won balls are counted), tuned with the learned network.
+const tacticsBounds={parry:[0,1],blockSpill:[0,1],boxForward:[-2,2],boxMidfield:[-2,2],lateRuns:[0,2],outsideShot:[.3,3],
+  receiverDuel:[0,15],straightRed:[0,.01],highHeader:[.3,4],lowHeader:[0,3],landingRecovery:[0,1]};
 function withPolicy(base,policy){
   const pm=base?.processModel,engine=policy?.engine,bundled=pm?.selfPlay?.version??0;
   if(!pm||policy?.format!==1||!Number.isInteger(policy.version)||policy.version<=bundled||!(policy.requires<=policyLevel))return null;
@@ -1627,8 +1636,15 @@ function withPolicy(base,policy){
     const range=strengthBounds[k];
     if(!range||typeof v!=='number'||!Number.isFinite(v)||v<range[0]||v>range[1])return null;
   }
+  const tactics=policy.tactics??{};
+  if(typeof tactics!=='object'||Object.keys(tactics).length&&!base.playTypes?.tactics)return null;
+  for(const [k,v] of Object.entries(tactics)){
+    const range=tacticsBounds[k];
+    if(!range||typeof v!=='number'||!Number.isFinite(v)||v<range[0]||v>range[1])return null;
+  }
+  const playTypes=Object.keys(tactics).length?{...base.playTypes,tactics:{...base.playTypes.tactics,...tactics}}:base.playTypes;
   const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
-  return {...base,strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},selfPlay}};
+  return {...base,...(playTypes?{playTypes}:{}),strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},selfPlay}};
 }
 g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
 })(globalThis);

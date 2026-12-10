@@ -40,7 +40,7 @@ export function evaluate(engine,fixtures,seed){
       const st=p.stats;for(const k of counts)sum[k]+=st[k]||0;
       const r=roles.includes(p.role)?p.role:'MF';
       share.shots[r]+=st.shots||0;share.goals[r]+=st.goals||0;share.passes[r]+=st.passes||0;
-      share.regains[r]+=(st.interceptions||0)+(st.clearances||0)+(st.claims||0);
+      share.regains[r]+=(st.interceptions||0)+(st.clearances||0)+(st.claims||0)+(st.tackles||0);
     }}
     const [h,a]=g.score;goals+=h+a;expected+=fc.goals[0]+fc.goals[1];
     total[Math.min(6,h+a)]++;margin[Math.min(3,Math.abs(h-a))]++;

@@ -24,7 +24,12 @@ test('defensive and goalkeeping totals reconcile with the match events',()=>{
       const squad=Object.values(t.squad),against=s.score[1-side];
       const cutOuts=s.events.filter(e=>e.kind==='intercept'&&e.side===side).length;
       const sum=key=>squad.reduce((n,p)=>n+(p.stats[key]||0),0);
-      assert.equal(sum('interceptions')+sum('clearances')+sum('claims'),cutOuts);
+      // A pass cut out is an interception, clearance or claim; one won off the receiver
+      // is a tackle and a misplaced one picked up is a recovery.
+      const won=move=>s.events.filter(e=>e.kind==='intercept'&&e.side===side&&e.move===move).length;
+      assert.equal(sum('interceptions')+sum('clearances')+sum('claims')+sum('recoveries'),cutOuts-won('tackle'));
+      assert.equal(sum('recoveries'),won('recovery'));
+      assert.equal(sum('tackles'),won('tackle')+s.events.filter(e=>e.kind==='tackle'&&e.side===side).length);
       assert.equal(sum('conceded'),against);
       for(const p of squad){
         assert.ok(p.stats.concededOnPitch<=against);

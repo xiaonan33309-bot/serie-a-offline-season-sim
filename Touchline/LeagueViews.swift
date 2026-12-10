@@ -919,6 +919,7 @@ struct PlayerView:View{
             items+=[
                 (l.tr("抢断","Tackles","タックル"),count(s["tackles"])),
                 (l.tr("拦截","Interceptions","インターセプト"),count(s["interceptions"])),
+                (l.tr("球权回收","Recoveries","ボール回収"),count(s["recoveries"])),
                 (l.tr("传球成功率","Pass accuracy","パス成功率"),percent(ratioOf(s["completed"],s["passes"]))),
                 (l.tr("长传","Long passes","ロングパス"),count(s["longPasses"])),
                 (l.tr("传中","Crosses","クロス"),count(s["crosses"])),

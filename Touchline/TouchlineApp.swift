@@ -60,6 +60,12 @@ struct RootView: View {
             }
         }
         .modifier(LeagueNewsLifecycle())
+        .overlay {
+            if l.book != nil,!l.clubID.isEmpty,let progress=l.openSync {
+                OpenSyncCover(progress:progress).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration:0.2),value:l.openSync == nil)
         .preferredColorScheme(.light)
         .onChange(of:l.syncing){_,updating in if updating { launchUpdateAnswered=true }}
         .onChange(of:l.live?.fixture){_,id in
@@ -72,16 +78,69 @@ struct RootView: View {
         .alert(l.tr("比赛日提示","Matchday notice","お知らせ"),isPresented:Binding(get:{!l.notice.isEmpty},set:{if !$0{l.notice=""}})){Button("OK"){l.notice=""}}message:{Text(l.message(l.notice))}
         .task(id:phase) {
             guard phase == .active else{return}
-            var n=0
+            // A visible match in play is advanced five times a second so the pitch
+            // gets each new movement as the previous one ends (at 4x-16x a movement
+            // lasts well under a second); otherwise once a second, and matches in the
+            // background every 15 seconds.
+            var last=Date.distantPast
             while !Task.isCancelled {
-                if l.live != nil || n%15==0 {l.catchUp()}
-                n+=1;do{try await Task.sleep(for:.seconds(1))}catch{break}
+                let playing=l.live?.phase=="playing"
+                if l.live != nil || Date().timeIntervalSince(last)>=15 {l.catchUp();last=Date()}
+                do{try await Task.sleep(for:.milliseconds(playing ? 200:1000))}catch{break}
             }
         }
     }
     private var settingsLink:some View {
         NavigationLink { SettingsView() } label:{
             Label(l.tr("设置","Settings","設定"),systemImage:"gearshape")
+        }
+    }
+}
+/// Shown while the app syncs on open: what is being updated, how far it is, and a
+/// way to skip it and use the saved data.
+struct OpenSyncCover:View {
+    @EnvironmentObject private var l:LeagueStore
+    let progress:OpenSyncProgress
+    private var step:String {
+        switch progress.step {
+        case "model": return l.tr("检查比赛模型和球员评分","Checking match model and player ratings","試合モデルと選手評価を確認中")
+        case "scores": return l.tr("同步赛程和比分","Syncing fixtures and scores","日程とスコアを同期中")
+        case "fixtures": return l.tr("整理赛程","Updating the schedule","日程を更新中")
+        case "players": return l.tr("同步球员数据和比赛报告","Syncing player stats and match reports","選手データと試合レポートを同期中")
+        case "squads": return l.tr("同步球队阵容","Syncing squads","スカッドを同期中")
+        case "names": return l.tr("更新球员资料","Updating player details","選手情報を更新中")
+        case "leaders": return l.tr("同步开球时间和射手榜","Syncing kickoff times and leaders","キックオフ時刻とランキングを同期中")
+        case "provider": return l.tr("同步授权数据","Syncing licensed data","ライセンスデータを同期中")
+        case "ratings": return l.tr("重算实力评分和赛前预测","Rebuilding ratings and forecasts","レーティングと予想を再計算中")
+        default: return l.tr("同步完成","Sync complete","同期完了")
+        }
+    }
+    var body:some View {
+        ZStack {
+            Color.black.opacity(0.28).ignoresSafeArea()
+            VStack(alignment:.leading,spacing:14) {
+                HStack(spacing:10) {
+                    Image(systemName:progress.step=="done" ? "checkmark.circle.fill":"arrow.triangle.2.circlepath")
+                        .font(.title3).foregroundStyle(Ink.green)
+                    Text(l.tr("正在同步数据","Syncing data","データを同期中")).font(.headline).foregroundStyle(Ink.black)
+                }
+                ProgressView(value:progress.fraction).tint(Ink.green)
+                    .animation(.easeInOut(duration:0.3),value:progress.fraction)
+                HStack {
+                    Text(step).font(.subheadline).foregroundStyle(Ink.quiet).lineLimit(2)
+                    Spacer(minLength:8)
+                    Text(progress.fraction.formatted(.percent.precision(.fractionLength(0)))).font(.subheadline.monospacedDigit()).foregroundStyle(Ink.quiet)
+                }
+                Button(role:.cancel){l.cancelOpenSync()} label:{
+                    Text(l.tr("取消，使用本机数据","Cancel and use saved data","キャンセルして保存データを使う")).frame(maxWidth:.infinity)
+                }
+                .buttonStyle(.bordered).controlSize(.large)
+                .disabled(progress.step=="done")
+            }
+            .padding(20)
+            .background(RoundedRectangle(cornerRadius:18).fill(Ink.paper))
+            .padding(.horizontal,28)
+            .accessibilityElement(children:.contain)
         }
     }
 }
@@ -406,6 +465,18 @@ struct Matchday:View {
                 }
             }.font(.footnote.weight(.medium)).foregroundStyle(.white)
                 .padding(.horizontal,14).padding(.bottom,2)
+            // Starting (or getting back into) the simulation is the card's main
+            // action, so it sits right under the fixture instead of below the forecast.
+            if action == .start || action == .resume || action == .enter {
+                VStack(spacing:6) {
+                    FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
+                        .accessibilityIdentifier("matchday.start")
+                    if action == .start {
+                        Text(l.tr("随时可以开始，每场比赛只能模拟一次。","Start any time. Each fixture can be simulated once.","いつでも開始できます。各試合のシミュレーションは1回だけです。"))
+                            .font(.caption).foregroundStyle(.white.opacity(0.72))
+                    }
+                }.padding(.horizontal,12).padding(.bottom,12).padding(.top,4)
+            }
             if action == .lineup || action == .start {
                 ForecastPanel(fixture:f,dark:true).padding(.horizontal,14).padding(.bottom,10)
                 Rectangle().fill(.white.opacity(0.14)).frame(height:1)
@@ -413,16 +484,16 @@ struct Matchday:View {
                 Rectangle().fill(.white.opacity(0.14)).frame(height:1)
                 MatchdayLineupBoard(club:team,fixture:f.id,editable:action == .start)
             }
-            VStack(alignment:.leading,spacing:6) {
-                if case .unavailable(let message)=action {
-                    Text(l.message(message)).font(.footnote)
-                } else {
-                    FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
-                }
-                Text(l.tr("随时可以开始，每场比赛只能模拟一次。","Start any time. Each fixture can be simulated once.","いつでも開始できます。各試合のシミュレーションは1回だけです。"))
-                    .font(.caption).foregroundStyle(.white.opacity(0.72)).frame(maxWidth:.infinity,alignment:.leading)
-            }.padding(.horizontal,10).padding(.bottom,10).padding(.top,3)
-                .frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white)
+            if action != .start && action != .resume && action != .enter {
+                VStack(alignment:.leading,spacing:6) {
+                    if case .unavailable(let message)=action {
+                        Text(l.message(message)).font(.footnote)
+                    } else {
+                        FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
+                    }
+                }.padding(.horizontal,10).padding(.bottom,10).padding(.top,3)
+                    .frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white)
+            }
         }
         .background(LinearGradient(colors:[Color(hex:"173D34"),Color(hex:"102F28")],
                                    startPoint:.topLeading,endPoint:.bottomTrailing))
@@ -801,6 +872,7 @@ struct FixtureView:View{
                     VStack(alignment:.leading,spacing:10){
                         SectionTitle(title:l.tr("模拟比赛","Simulation","シミュレーション"),detail:managed ? l.tr("你执教","You manage","あなたが指揮") : l.tr("观战","Watch","観戦"),systemImage:"play.circle")
                         FixtureActionButton(f:f,action:action).buttonStyle(.borderedProminent).tint(Ink.green)
+                            .controlSize(.large).frame(maxWidth:.infinity)
                         if action == .start && managed {FixtureActionButton(f:f,action:.lineup)}
                         if action == .start {
                             Text(managed ? l.tr("你执教本队，可以换人和调整阵型。每场比赛只能模拟一次。","You manage this side, with substitutions and formation changes. Each fixture can be simulated once.","あなたが指揮し、交代やフォーメーション変更ができます。各試合のシミュレーションは1回だけです。")

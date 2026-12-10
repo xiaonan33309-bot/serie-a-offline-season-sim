@@ -159,6 +159,8 @@ struct MatchRoom:View{
             if e.move=="long"{return l.tr("\(a) 一脚长传找到 \(b)。","\(a) finds \(b) with a long pass.","\(a)のロングパスが\(b)に通る。")}
             return l.tr("\(a) 传给 \(b)。","\(a) passes to \(b).","\(a)から\(b)へパス。")
         case "offside":return l.tr("\(b) 送出传球，\(a) 接球时被判越位。","\(a) is flagged offside on \(b)’s pass.","\(b)のパスを受けた\(a)がオフサイド。")
+        case "intercept" where e.move=="tackle":return l.tr("\(b) 的传球到位，\(a) 上抢在对手接球时断下。","\(a) steps in and wins the ball as \(b)’s pass arrives.","\(b)のパスの受け手に\(a)が寄せてボールを奪う。")
+        case "intercept" where e.move=="recovery":return l.tr("\(b) 传球失误，\(a) 拿回球权。","\(b) gives it away and \(a) recovers it.","\(b)のパスミスを\(a)が回収。")
         case "intercept":return l.tr("\(a) 拦截了 \(b) 的传球。","\(a) intercepts \(b)’s pass.","\(a)が\(b)のパスをカット。")
         case "tackle":return l.tr("\(a) 从 \(b) 脚下断球。","\(a) wins the ball from \(b).","\(a)が\(b)からボールを奪う。")
         case "foul":return l.tr("\(a) 对 \(b) 犯规。","\(a) fouls \(b).","\(a)が\(b)にファウル。")

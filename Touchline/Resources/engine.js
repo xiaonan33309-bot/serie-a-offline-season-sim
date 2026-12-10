@@ -424,9 +424,9 @@ function interceptPass(from,to,defenders){
       const arrivalTime=reaction+distance/speed;
       if(arrivalTime<=seconds && arrivalTime<earliest){first=p;earliest=arrivalTime}
     }
-    if(first)return {player:first,point,travel:seconds};
+    if(first)return {player:first,point,travel:seconds,fraction};
   }
-  return {player:nearest(defenders,to),point:to,travel:flight};
+  return {player:nearest(defenders,to),point:to,travel:flight,fraction:null};
 }
 const blank=()=>({minutes:0,goals:0,assists:0,shots:0,onTarget:0,passes:0,completed:0,tackles:0,interceptions:0,fouls:0,yellow:0,red:0,saves:0,conceded:0,ownGoals:0});
 function makeSide(club,players,shape,draft,kit,benchDraft){
@@ -470,6 +470,13 @@ function anchors(s,side,ball,elapsed){
         // The ball-side fullback overlaps; the far fullback and central defenders cover behind.
         if(slot.role==='DF'&&Math.abs(width)>.5)x+=nearFlank?7:-3;
         if(slot.role==='MF'&&slot.x<50)x-=3;
+        // Late runs: with the ball in the final third, the advanced midfielders break
+        // into the box from deep (model.playTypes.tactics.lateRuns).
+        const runs=s.playTypeVersion===1?s.playTypes.tactics?.lateRuns??0:0;
+        if(runs&&slot.role==='MF'&&slot.x>=50&&rel.x>=70){
+          const push=runs*clamp((rel.x-70)/20,0,1)*(1+.4*wave);
+          x+=push*22;y=34+(y-34)*(1-.35*push);
+        }
         y+=width*(slot.role==='FW'?6:3);
         x+=urgency*(slot.role==='DF'?3:4);
         // Hold an onside support position before release; the selected receiver may run beyond it.
@@ -1162,8 +1169,22 @@ function action(s){
   // receiverIDs excludes the ball holder; sending-offs already remove passing options.
   const contextRate=context?(sp?1:context.shotRates[side])*manpowerRate(receiverIDs.length+1-opponents.length,context.manpower)
     *(P?1:deliveryZone.reception[origin]??1):1;
+  // In the box the shooter weighs his own chance against a teammate's: forwards look
+  // for goal first, a better angle and an unmarked shooter tilt the odds towards the
+  // shot, and a free teammate in a clearly better spot (the striker in the middle when
+  // the ball is out by the byline) is found instead (model.playTypes.tactics box*).
+  // The learned action model sees where the ball is but not who has it or the space.
+  let boxLean=0;
+  if(PT&&inBox&&!isKeeper&&TT.boxQuality){
+    const here=xG(o,0,false,fit),free=p=>nearest(opponents,p)&&dist(nearest(opponents,p),p)>2.5;
+    const mate=Math.max(0,...receiverIDs.map(id=>{const p=loc(id),rel=flip(p,dir);
+      return rel.x>=88.5&&Math.abs(rel.y-34)<=20.16&&free(p)?xG(rel,0,false,fit):0}));
+    boxLean=(holder.role==='FW'?TT.boxForward??0:holder.role==='MF'?TT.boxMidfield??0:0)+TT.boxQuality*clamp(Math.log(here/.12),-2.5,1.2)
+      +(dist(near,ball)>3?TT.boxFree??0:0)-(mate>.12&&mate>1.6*here?TT.boxSquare??0:0);
+  }
+  const lean=p=>{if(!boxLean)return p;p=clamp(p,0,.99);const e=Math.exp(boxLean);return p*e/(1-p+p*e)};
   // The learned model already knows how location and delivery change the shot rate.
-  const shotChance=P?Math.min(.95,choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate*(mind?mind.shot:1)*(PT&&!inBox?Math.exp((TT.longShotAppetite??.12)*skillZ(holder,'longShots')):1)*(PT&&dist(near,ball)<=5?Math.exp(-(TT.marking??.08)*skillZ(tackler,'marking')):1))
+  const shotChance=P?Math.min(.95,lean(choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate*(mind?mind.shot:1)*(PT&&!inBox?(TT.outsideShot??1)*Math.exp((TT.longShotAppetite??.12)*skillZ(holder,'longShots')):1)*(PT&&dist(near,ball)<=5?Math.exp(-(TT.marking??.08)*skillZ(tackler,'marking')):1)))
     :(mind?mind.shot:1)*clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
   // Defenders contest the ball more cautiously inside the penalty area. Calibrated
   // against 9,994 fouls and 126 penalty kicks in Wyscout's 380-match Italian sample.
@@ -1174,6 +1195,8 @@ function action(s){
   const temper=s.personalityVersion===1?challengeTemper(s,op.squad[near.id],other,minute):null;
   const foulChance=(typed?Math.exp(.1*skillZ(tackler,'sliding')-.1*skillZ(tackler,'tackling')):1)*(temper?temper.foul:1)*(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1);
   const shot=random(s);const last=s.owner,delivery=s.passRestart;
+  // The first touch after a parried save (see below) is a rebound.
+  const spilled=s.spill===holder.id&&inBox;if(s.spill)delete s.spill;
   if(delivery)delete s.passRestart;
   // Set pieces (trained policies with cornerWin): a free kick within shooting range can be struck directly.
   const setPieces=P?.engine.cornerWin!==undefined;
@@ -1182,15 +1205,18 @@ function action(s){
     // Conditional on taking an open-play shot, shot/shotChance is uniform on [0,1).
     // A player in controlled ground possession cannot head their own dribble.
     const prevPass=PT&&s.events.at(-1)?.kind==='pass'&&s.events.at(-1).side===side&&s.events.at(-1).b===holder.id?s.events.at(-1).passType:null;
-    // A ball on the ground is rarely headed; a high cross more often than the average cross.
-    const heightScale=prevPass==='lowCross'||prevPass==='cutback'?(TT.lowHeader??.4):prevPass==='earlyCross'||prevPass==='bylineCross'?(TT.highHeader??1.43):1;
+    // A ball on the ground is rarely headed (a cut-back is pulled back along the grass);
+    // a high cross more often than the average cross.
+    const heightScale=prevPass==='cutback'?(TT.cutbackHeader??.4):prevPass==='lowCross'?(TT.lowHeader??.4):prevPass==='earlyCross'||prevPass==='bylineCross'?(TT.highHeader??1.43):1;
     const header=P?!penalty&&!directFreeKick&&shot/shotChance<(P.header[inBox?'box':'outside'][origin]??0)*heightScale
       :context?!penalty&&shot/shotChance<(deliveryZone.header[origin]??0)
       :Math.abs(o.y-34)>12&&random(s)<.28;
     const keeper=op.squad[op.ids[0]];
     const keeperAbility=keeper.skill.keeper*(s.rulesVersion===2&&keeper.role!=='GK' ? .65 : 1);
     // Wyscout's Italy 2017/18 event file has 89 goals among 126 tagged penalty kicks.
-    const baseProb=penalty?clamp(89/126+.42*(holder.skill.finish-.1)-.20*(keeperAbility-.68),.5,.92)
+    // Penalties: Wyscout 2017/18 had 89 of 126 scored; recent Serie A seasons about 77%
+    // (model.playTypes.tactics.penaltyBase).
+    const baseProb=penalty?clamp((PT?TT.penaltyBase??89/126:89/126)+.42*(holder.skill.finish-.1)-.20*(keeperAbility-.68),.5,.92)
       :clamp(xG(ball,dir,header,fit)*(.94+holder.skill.finish*2.0)*Math.sqrt(strength)*(sp?sp.finish[side]:1)*(ip?Math.exp(-E.finishOwn*I.mentality+E.finishAllowed*J.mentality+E.pressSpace*J.pressing):1)*(1.7-keeperAbility),.009,.69);
     // Space to set the ball and a central sight of goal reward a better chance.
     const clearLook=profile&&!penalty?clamp(dist(near,ball)/6,0,1)*clamp(1-Math.abs(o.y-34)/20,0,1):0;
@@ -1199,7 +1225,7 @@ function action(s){
     // volleys fall short), then the shooter's own skill at that kind of shot.
     let shotType=null,typeOdds=1;
     if(PT){
-      const rebound=!penalty&&!directFreeKick&&s.lastShot?.side===side&&s.play-s.lastShot.time<=6&&inBox;
+      const rebound=!penalty&&!directFreeKick&&(spilled||s.lastShot?.side===side&&s.play-s.lastShot.time<=6&&inBox);
       const oneOnOne=(prevPass==='through'||origin==='carry'&&counter)&&inBox&&Math.abs(o.y-34)<=11&&dist(near,ball)>3;
       const aerial=['earlyCross','bylineCross','long','switch','counterLong'].includes(prevPass);
       shotType=shotTypeOf(o,{penalty,freeKick:directFreeKick,header,rebound,oneOnOne,aerial});
@@ -1240,6 +1266,20 @@ function action(s){
     s.restart=heldSave?null:goal?'centre':'keeper';
     if(corner)awardCorner(s,side,o.y);
     dead=!heldSave;travel=Math.max(.6,dist(ball,target)/23);
+    // A save that is parried rather than held spills loose in the box; whoever is
+    // closer gets there first, and an attacker can follow up (a rebound shot).
+    // A shot blocked by a close defender drops near the shooter in the same way.
+    const blocked=!on&&!goal&&!corner&&!penalty&&!directFreeKick&&dist(near,ball)<=2.5&&o.x>=80;
+    if(PT&&TT.parry&&!corner&&!penalty&&!directFreeKick&&(on&&!goal&&random(s)<TT.parry||blocked&&random(s)<(TT.blockSpill??0))){
+      const spill=flip(on?{x:95.5+random(s)*6,y:34+(random(s)-.5)*18}:{x:clamp(o.x-3+random(s)*5,70,101),y:clamp(o.y+(random(s)-.5)*10,8,60)},dir);
+      const closest=list=>list.reduce((b,p)=>p&&(!b||dist(p,spill)<dist(b,spill))?p:b,null);
+      const attacker=closest([...receiverIDs,holder.id].filter(id=>id!==t.ids[0]).map(loc));
+      const defender=closest(opponents);
+      const da=attacker?dist(attacker,spill):Infinity,dd=defender?dist(defender,spill):Infinity;
+      const follow=random(s)<dd*dd/(da*da+dd*dd);
+      s.side=follow?side:other;s.owner=follow?attacker.id:defender.id;s.restart=null;if(follow)s.spill=attacker.id;
+      target=spill;dead=false;travel=Math.max(.4,dist(ball,spill)/20);
+    }
   }else if(s.restart==='corner'||setPieces&&s.restart==='freeKick'&&o.x>=68&&(Math.abs(o.y-34)>=14||o.x>=80)&&random(s)<P.engine.freeKickCross){
     // Corner or wide free kick: a delivery into the box, contested in the air.
     const res=setPieceDelivery(s,side,ball,dir,points,op,P);
@@ -1257,8 +1297,8 @@ function action(s){
     if(s.referee){
       const challenger=loc(near.id);
       challenger.x=ball.x;challenger.y=clamp(ball.y+.8,.8,67.2);
-      const severity=random(s),caution=severity>=.0032 && severity<(P?.engine.cardRate??.148)*(temper?temper.card:1);
-      const dismissal=severity<.0032?'straight':caution&&offender.stats.yellow>=1?'secondYellow':null;
+      const straight=PT?TT.straightRed??.0032:.0032,severity=random(s),caution=severity>=straight && severity<(P?.engine.cardRate??.148)*(temper?temper.card:1);
+      const dismissal=severity<straight?'straight':caution&&offender.stats.yellow>=1?'secondYellow':null;
       if(caution)addEvent(s,'yellow',other,offender.id);
       if(dismissal){addEvent(s,'red',other,offender.id);s.events.at(-1).reason=dismissal}
       if(caution||dismissal)s.pendingCard={player:offender.id,side:other,caution,dismissal};
@@ -1368,11 +1408,18 @@ function action(s){
       }else{
         const stats=op.squad[interceptor.id].stats,own=flip(target,dir);
         // A cut-out in the defender's own penalty area is a clearance; a keeper taking a cross claims it.
-        if(s.defenceStatsVersion===1&&interceptor.keeper&&pick.cross)stats.claims++;
-        else if(s.defenceStatsVersion===1&&own.x>=88.5&&Math.abs(own.y-34)<=20.16)stats.clearances++;
+        // How the ball was won: cut out in the passing lane (interception), taken off
+        // the receiver as the ball arrives (tackle), or picked up after a misplaced
+        // pass that nobody reached in time (recovery).
+        let won=PT&&cut&&!interceptor.keeper?cut.fraction===null?'recovery':cut.fraction>=.75&&dist(loc(pick.id)||target,target)<=(TT.receiverDuel??0)?'tackle':null:null;
+        if(s.defenceStatsVersion===1&&interceptor.keeper&&pick.cross){stats.claims++;won=null}
+        else if(s.defenceStatsVersion===1&&own.x>=88.5&&Math.abs(own.y-34)<=20.16){stats.clearances++;won=null}
+        else if(won==='tackle')stats.tackles++;
+        else if(won==='recovery')stats.recoveries=(stats.recoveries||0)+1;
         else stats.interceptions++;
         if(s.defenceStatsVersion===1&&!interceptor.keeper&&(pick.cross||long&&own.x>=70))stats.aerialWon++;
         addEvent(s,'intercept',other,interceptor.id,last);
+        if(won)s.events.at(-1).move=won;
         // A ball cut out in the defenders' own box can go behind for a corner.
         if(P?.engine.cornerWin!==undefined&&!interceptor.keeper&&own.x>=88.5&&Math.abs(own.y-34)<=20.16&&random(s)<P.engine.cornerClear){
           awardCorner(s,side,flip(target,dir).y);dead=true;
@@ -1517,13 +1564,14 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
 // else is refused and the bundled parameters stay in use. Matches already started
 // keep the parameters frozen into their state.
 // Level 2: set pieces (corners, direct and crossed free kicks).
-const policyLevel=2;
+// Level 3: shot choice by chance quality, rebounds, late runs, receiver tackles.
+const policyLevel=3;
 const policyBounds={tempoOffset:[0,6],shotScale:[.1,2],boxShotScale:[.2,3],carryScale:[.3,4],riskWeight:[.2,8],
   successSkill:[0,10],successRisk:[0,5],lengthBias:[-2,3],crossBias:[-2,4],offsideWeight:[.01,1.5],successShift:[-2,2],
   boxBias:[-4,2],valueWeight:[-2,4],valueSkill:[0,10],foulRate:[.005,.1],foulBoxRate:[.0002,.08],cardRate:[.03,.4],
   savedMissRate:[.05,.6],carryRisk:[0,.2],shotDF:[.3,4],shotMF:[.3,4],
   cornerClear:[0,.9],cornerSave:[0,.9],cornerMiss:[0,.6],cornerWin:[.02,.9],cornerDF:[.3,6],freeKickShot:[0,1],freeKickCross:[0,1]};
-const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.5,1.5]};
+const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.3,1.5]};
 function withPolicy(base,policy){
   const pm=base?.processModel,engine=policy?.engine,bundled=pm?.selfPlay?.version??0;
   if(!pm||policy?.format!==1||!Number.isInteger(policy.version)||policy.version<=bundled||!(policy.requires<=policyLevel))return null;

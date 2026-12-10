@@ -1,9 +1,9 @@
 {
  "format": 1,
- "version": 2,
- "requires": 2,
- "path": "Models/policy-2.json",
- "sha256": "9527005b14e065dd424b8a81df4dd3ae1838c206f8c80c04955bf84a90a01301",
+ "version": 3,
+ "requires": 3,
+ "path": "Models/policy-3.json",
+ "sha256": "df629aded3e6722992142fc0aca256bc6eff7294d3062c7d2d686a42c4257304",
  "players": {
   "version": 20261209,
   "path": "Models/player-ratings.json",

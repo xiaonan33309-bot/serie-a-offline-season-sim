@@ -33,7 +33,7 @@ export const knobs=[
   // Set pieces.
   ['cornerClear',.02,.8,true],['cornerSave',.05,.8,true],['cornerMiss',.02,.5,true],['cornerWin',.05,.8,true],['cornerDF',.5,5,true],['freeKickShot',.02,.9,true],['freeKickCross',.05,.9,true],
   // How strongly the pre-match forecast drives chances and finishing (model.strengthResponse).
-  ['shotResponse',.5,3,true],['finishResponse',.2,2,true],['finishScale',.6,1.3,true]];
+  ['shotResponse',.5,3,true],['finishResponse',.2,2,true],['finishScale',.4,1.3,true]];
 // Fixed by design, not by self-play: the bundled squads all carry the default
 // passing ability, so how much a better passer picks better options is set here.
 const fixed={valueSkill:4};
@@ -46,7 +46,7 @@ function targets(){
     counts:[['shots',fd.perTeam.shots,3,'fd'],['fouls',fd.perTeam.fouls,2,'fd'],['yellow',fd.perTeam.yellow,2,'fd'],
       ['passes',wy.perTeam.passes,10,'wy'],['crosses',wy.perTeam.crosses,2,'wy'],['longPasses',wy.perTeam.longPasses,2,'wy'],
       ['carries',wy.perTeam.carries,1,'wy'],['headedShots',wy.perTeam.headedShots,.5,'wy'],['offsides',wy.perTeam.offsides,.5,'wy'],
-      ['penalties',wy.perTeam.penalties,1,'wy'],['corners',fd.perTeam.corners,2,'fd'],['freeKickShots',wy.perTeam.freeKickShots,.5,'wy']],
+      ['penalties',wy.perTeam.penalties,1,'wy'],['red',fd.perTeam.red,1,'fd'],['corners',fd.perTeam.corners,2,'fd'],['freeKickShots',wy.perTeam.freeKickShots,.5,'wy']],
     shares:[['passAccuracy',wy.passAccuracy,.01],['onTargetShare',fd.onTargetShare,.015],['boxShotShare',wy.boxShotShare,.02]],
     positionShare:wy.positionShare,totalGoals:fd.totalGoals,margin:fd.margin};
 }
@@ -55,9 +55,9 @@ export function loss(o,T){
   const parts={};
   for(const [k,real,w] of T.counts)parts[k]=w*Math.log(Math.max(o[k],1e-3)/real)**2;
   for(const [k,real,sd] of T.shares)parts[k]=((o[k]-real)/sd)**2*.02;
-  // Who takes the shots and wins the ball back, by position (weak: set pieces are not simulated).
+  // Who takes the shots, scores and wins the ball back, by position.
   let pos=0;for(const k of ['shots','goals','passes','regains'])for(const r of ['DF','MF','FW'])pos+=(o.positionShare[k][r]-T.positionShare[k][r])**2;
-  parts.positionShare=pos*3;
+  parts.positionShare=pos*10;
   // Results must keep following the pre-match forecasts, and look like real Serie A scorelines.
   parts.forecastGoals=8*Math.log(o.goalsPerMatch/o.forecastGoalsPerMatch)**2;
   parts.forecastSlope=40*(o.goalDifferenceSlope-1)**2;

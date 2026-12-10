@@ -5,7 +5,7 @@ import '../Touchline/Resources/engine.js';
 
 const read=name=>JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/'+name+'.json',import.meta.url)));
 const league=read('season');
-Engine.configure(read('model'));
+const model=read('model');Engine.configure(model);
 const fixture={...league.fixtures[0],kickoff:100000,status:'scheduled'};
 const clubs=[fixture.home,fixture.away].map(id=>league.clubs.find(team=>team.id===id));
 const players=clubs.map(team=>league.players.filter(p=>p.club===team.id).map(p=>({...p,statsCovered:true,availability:'available'})));
@@ -94,7 +94,9 @@ function foulState(straight,cautions){
     let v=seed;const draw=()=>{v^=v<<13;v^=v>>>17;v^=v<<5;return (v>>>0)/4294967296};
     draw();draw();if(draw()>=.03*(cautions ? .5 : 1))continue;
     const severity=draw();
-    if(straight?severity<.0032:severity>=.0032&&severity<.148)return seed;
+    // The straight-red threshold is model.playTypes.tactics.straightRed (games with play types).
+    const red=model.playTypes?.tactics?.straightRed??.0032;
+    if(straight?severity<red:severity>=red&&severity<.148)return seed;
   }
   throw Error('No test seed');
 }

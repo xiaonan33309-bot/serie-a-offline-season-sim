@@ -521,14 +521,18 @@ function anchors(s,side,ball,elapsed){
         // Hold an onside support position before release; the selected receiver may run beyond it.
         if(id!==s.owner)x=Math.min(x,line-1.2+.7*wave);
       }else{
-        y=34+(y-34)*.85+(rel.y-34)*.08;
         const B=s.defence?.block;
+        // Each line narrows and slides towards the ball's side (block.narrow, block.slide).
+        y=34+(y-34)*(B?.narrow?.[slot.role]??.85)+(rel.y-34)*(B?.slide?.[slot.role]??.08);
         if(B){
           // Learned defensive block (model.defenceModel.block, Tools/card-train.mjs): each line
           // follows the ball by its own factor and is pulled towards it, so midfielders track
           // back into their own third and forwards drop in, as real ball-winning shows.
           const r=slot.role,follow=B.follow[r]??.29,pull=B.pull[r]??0;
           x=slot.x+(rel.x-52.5)*follow-6+(slot.role==='FW'&&Math.abs(width)>.4?-6:0);
+          // With the ball in the opponents' half each line steps up by its own extra factor
+          // (block.push): a high line squeezes up behind the press.
+          x+=Math.max(0,rel.x-52.5)*(B.push?.[r]??0);
           // Inside their own box the block holds its shape: defenders clear, midfielders screen.
           x+=(rel.x-x)*pull*(r==='MF'&&Math.abs(slot.y-rel.y)>=12?.6:1)*(r==='DF'?1:clamp((rel.x-16.5)/15,0,1));
           // Lines never collapse: defenders stay off their goal line, midfielders screen at the edge of the box.
@@ -1264,7 +1268,7 @@ function action(s){
   }
   const lean=p=>{if(!boxLean)return p;p=clamp(p,0,.99);const e=Math.exp(boxLean);return p*e/(1-p+p*e)};
   // The learned model already knows how location and delivery change the shot rate.
-  const shotChance=P?Math.min(.95,lean(choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate*(mind?mind.shot:1)*(PT&&!inBox?(TT.outsideShot??1)*Math.exp((TT.longShotAppetite??.12)*skillZ(holder,'longShots')):1)*(PT&&dist(near,ball)<=5?Math.exp(-(TT.marking??.08)*skillZ(tackler,'marking')):1)))
+  const shotChance=P?Math.min(.95,lean(choice.shot*(inBox?P.engine.boxShotScale??1:P.engine.shotScale)*(holder.role==='DF'?P.engine.shotDF??1:holder.role==='MF'?P.engine.shotMF??1:1)*Math.sqrt(strength)*urgency*opportunity*(holder.matchStyle?.shoot??1)*(1+chase)*contextRate*(mind?mind.shot:1)*(PT?1+(TT.lateShots??0)*clamp((minute-60)/30,0,1.2):1)*(PT&&!inBox?(TT.outsideShot??1)*Math.exp((TT.longShotAppetite??.12)*skillZ(holder,'longShots')):1)*(PT&&dist(near,ball)<=5?Math.exp(-(TT.marking??.08)*skillZ(tackler,'marking')):1)))
     :(mind?mind.shot:1)*clamp((o.x-57)/30,0,1)*(.0105+.028*Math.sqrt(strength))*urgency*(s.rulesVersion===2?1.12:1)*closeChance*opportunity*shotRate*contextRate;
   // Defenders contest the ball more cautiously inside the penalty area. Calibrated
   // against 9,994 fouls and 126 penalty kicks in Wyscout's 380-match Italian sample.
@@ -1331,7 +1335,9 @@ function action(s){
     if(fkProb!==null)typeOdds=(TT.freeKickOdds??1)*Math.exp((TT.shotSkill??.08)*skillZ(holder,'freeKicks')-(TT.keeperDiving??.04)*skillZ(keeper,'diving'));
     // Attempts from a corner's first contact: defenders, the usual aerial targets, convert more (model.setPieces.corner.finish).
     if(firstContact)typeOdds*=s.setPieces.corner.finish?.[holder.role]??1;
-    const odds=(fkProb!==null?1:oddsScale)*(mind?penalty?mind.penalty:mind.finish:1)*typeOdds;
+    // Tiring defences late on (tactics.lateOpen): open-play chances are a little better after the hour.
+    const late=PT&&!penalty&&fkProb===null?1+(TT.lateOpen??0)*clamp((minute-60)/30,0,1.2):1;
+    const odds=(fkProb!==null?1:oddsScale)*(mind?penalty?mind.penalty:mind.finish:1)*typeOdds*late;
     const base=fkProb??baseProb,prob=odds===1?base:base*odds/(1+base*(odds-1));
     holder.stats.shots++;const goal=random(s)<prob, on=goal||random(s)<(profile&&!penalty?P?.engine.savedMissRate??profile.savedMissRate:s.referee ? .285 : .31);
     if(s.traitVersion===1&&!goal&&!penalty){
@@ -1674,7 +1680,7 @@ const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.3,
 // long shots, headers, how won balls are counted), tuned with the learned network.
 const tacticsBounds={parry:[0,1],blockSpill:[0,1],boxForward:[-2,2],boxMidfield:[-2,2],lateRuns:[0,2],outsideShot:[.3,3],
   receiverDuel:[0,15],straightRed:[0,.01],highHeader:[.3,4],lowHeader:[0,3],landingRecovery:[0,1],
-  longShotAppetite:[0,.5],boxFree:[0,1.5],penaltyBase:[.6,.85],freeKickOdds:[.3,2]};
+  longShotAppetite:[0,.5],boxFree:[0,1.5],penaltyBase:[.6,.85],freeKickOdds:[.3,2],lateOpen:[0,1],lateShots:[0,1]};
 // A downloaded network must have exactly the shapes netInput/netTrunk/netDest read
 // (37 inputs, 12 pass features), finite weights, and stay small enough for the phone.
 function validNet(N){
@@ -1688,7 +1694,7 @@ function validNet(N){
   if(!mat(N.action?.w,width,3)||!vec(N.action.b,3)||!(k>0&&k<=128)||!mat(d.A,width,k)||!vec(d.b,k)||!mat(d.B,12,k)||!vec(d.v,k)||!vec(d.lin,12))return false;
   return params+width*(3+k)<=60000;
 }
-const blockBounds={follow:[0,1.2],pull:[0,1],floor:[0,40]};
+const blockBounds={follow:[0,1.2],pull:[0,1],floor:[0,40],push:[-1,1.5]};
 const structuredCloneSkill=S=>Object.fromEntries(['GK','DF','MF','FW'].map(r=>[r,{...S[r]}]));
 function withPolicy(base,policy){
   const pm=base?.processModel,engine=policy?.engine,bundled=pm?.selfPlay?.version??0;
@@ -1716,7 +1722,7 @@ function withPolicy(base,policy){
   const block=policy.defence?.block;
   if(policy.defence!==undefined){
     if(!block||!base.defenceModel)return null;
-    for(const part of ['follow','pull','floor']){if(part==='floor'&&block.floor===undefined)continue;
+    for(const part of ['follow','pull','floor','push']){if((part==='floor'||part==='push')&&block[part]===undefined)continue;
       for(const r of ['DF','MF','FW']){const v=block[part]?.[r],[lo,hi]=blockBounds[part];if(typeof v!=='number'||!Number.isFinite(v)||v<lo||v>hi)return null}}
   }
   // Learned set pieces: corner roles and first-contact rates, free-kick shot shares and goal model.
@@ -1736,7 +1742,7 @@ function withPolicy(base,policy){
   }
   const playTypes=Object.keys(tactics).length?{...base.playTypes,tactics:{...base.playTypes.tactics,...tactics}}:base.playTypes;
   const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
-  return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{})}}}:{}),
+  return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{}),...(block.push?{push:{...block.push}}:{})}}}:{}),
     ...(ab?{abilityModel:{...base.abilityModel,...(ab.centre!==undefined?{centre:ab.centre}:{}),...(ab.centreSkill!==undefined?{centreSkill:ab.centreSkill}:{}),...(ab.skill?{skill:structuredCloneSkill(ab.skill)}:{})}}:{}),
     strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }

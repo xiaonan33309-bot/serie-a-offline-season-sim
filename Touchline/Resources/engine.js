@@ -424,9 +424,9 @@ function interceptPass(from,to,defenders){
       const arrivalTime=reaction+distance/speed;
       if(arrivalTime<=seconds && arrivalTime<earliest){first=p;earliest=arrivalTime}
     }
-    if(first)return {player:first,point,travel:seconds};
+    if(first)return {player:first,point,travel:seconds,fraction};
   }
-  return {player:nearest(defenders,to),point:to,travel:flight};
+  return {player:nearest(defenders,to),point:to,travel:flight,fraction:null};
 }
 const blank=()=>({minutes:0,goals:0,assists:0,shots:0,onTarget:0,passes:0,completed:0,tackles:0,interceptions:0,fouls:0,yellow:0,red:0,saves:0,conceded:0,ownGoals:0});
 function makeSide(club,players,shape,draft,kit,benchDraft){
@@ -470,6 +470,13 @@ function anchors(s,side,ball,elapsed){
         // The ball-side fullback overlaps; the far fullback and central defenders cover behind.
         if(slot.role==='DF'&&Math.abs(width)>.5)x+=nearFlank?7:-3;
         if(slot.role==='MF'&&slot.x<50)x-=3;
+        // Late runs: with the ball in the final third, the advanced midfielders break
+        // into the box from deep (model.playTypes.tactics.lateRuns).
+        const runs=s.playTypeVersion===1?s.playTypes.tactics?.lateRuns??0:0;
+        if(runs&&slot.role==='MF'&&slot.x>=50&&rel.x>=70){
+          const push=runs*clamp((rel.x-70)/20,0,1)*(1+.4*wave);
+          x+=push*22;y=34+(y-34)*(1-.35*push);
+        }
         y+=width*(slot.role==='FW'?6:3);
         x+=urgency*(slot.role==='DF'?3:4);
         // Hold an onside support position before release; the selected receiver may run beyond it.
@@ -1172,7 +1179,7 @@ function action(s){
     const here=xG(o,0,false,fit),free=p=>nearest(opponents,p)&&dist(nearest(opponents,p),p)>2.5;
     const mate=Math.max(0,...receiverIDs.map(id=>{const p=loc(id),rel=flip(p,dir);
       return rel.x>=88.5&&Math.abs(rel.y-34)<=20.16&&free(p)?xG(rel,0,false,fit):0}));
-    boxLean=(holder.role==='FW'?TT.boxForward??0:0)+TT.boxQuality*clamp(Math.log(here/.12),-2.5,1.2)
+    boxLean=(holder.role==='FW'?TT.boxForward??0:holder.role==='MF'?TT.boxMidfield??0:0)+TT.boxQuality*clamp(Math.log(here/.12),-2.5,1.2)
       +(dist(near,ball)>3?TT.boxFree??0:0)-(mate>.12&&mate>1.6*here?TT.boxSquare??0:0);
   }
   const lean=p=>{if(!boxLean)return p;p=clamp(p,0,.99);const e=Math.exp(boxLean);return p*e/(1-p+p*e)};
@@ -1207,7 +1214,9 @@ function action(s){
     const keeper=op.squad[op.ids[0]];
     const keeperAbility=keeper.skill.keeper*(s.rulesVersion===2&&keeper.role!=='GK' ? .65 : 1);
     // Wyscout's Italy 2017/18 event file has 89 goals among 126 tagged penalty kicks.
-    const baseProb=penalty?clamp(89/126+.42*(holder.skill.finish-.1)-.20*(keeperAbility-.68),.5,.92)
+    // Penalties: Wyscout 2017/18 had 89 of 126 scored; recent Serie A seasons about 77%
+    // (model.playTypes.tactics.penaltyBase).
+    const baseProb=penalty?clamp((PT?TT.penaltyBase??89/126:89/126)+.42*(holder.skill.finish-.1)-.20*(keeperAbility-.68),.5,.92)
       :clamp(xG(ball,dir,header,fit)*(.94+holder.skill.finish*2.0)*Math.sqrt(strength)*(sp?sp.finish[side]:1)*(ip?Math.exp(-E.finishOwn*I.mentality+E.finishAllowed*J.mentality+E.pressSpace*J.pressing):1)*(1.7-keeperAbility),.009,.69);
     // Space to set the ball and a central sight of goal reward a better chance.
     const clearLook=profile&&!penalty?clamp(dist(near,ball)/6,0,1)*clamp(1-Math.abs(o.y-34)/20,0,1):0;
@@ -1288,8 +1297,8 @@ function action(s){
     if(s.referee){
       const challenger=loc(near.id);
       challenger.x=ball.x;challenger.y=clamp(ball.y+.8,.8,67.2);
-      const severity=random(s),caution=severity>=.0032 && severity<(P?.engine.cardRate??.148)*(temper?temper.card:1);
-      const dismissal=severity<.0032?'straight':caution&&offender.stats.yellow>=1?'secondYellow':null;
+      const straight=PT?TT.straightRed??.0032:.0032,severity=random(s),caution=severity>=straight && severity<(P?.engine.cardRate??.148)*(temper?temper.card:1);
+      const dismissal=severity<straight?'straight':caution&&offender.stats.yellow>=1?'secondYellow':null;
       if(caution)addEvent(s,'yellow',other,offender.id);
       if(dismissal){addEvent(s,'red',other,offender.id);s.events.at(-1).reason=dismissal}
       if(caution||dismissal)s.pendingCard={player:offender.id,side:other,caution,dismissal};
@@ -1399,11 +1408,18 @@ function action(s){
       }else{
         const stats=op.squad[interceptor.id].stats,own=flip(target,dir);
         // A cut-out in the defender's own penalty area is a clearance; a keeper taking a cross claims it.
-        if(s.defenceStatsVersion===1&&interceptor.keeper&&pick.cross)stats.claims++;
-        else if(s.defenceStatsVersion===1&&own.x>=88.5&&Math.abs(own.y-34)<=20.16)stats.clearances++;
+        // How the ball was won: cut out in the passing lane (interception), taken off
+        // the receiver as the ball arrives (tackle), or picked up after a misplaced
+        // pass that nobody reached in time (recovery).
+        let won=PT&&cut&&!interceptor.keeper?cut.fraction===null?'recovery':cut.fraction>=.75&&dist(loc(pick.id)||target,target)<=(TT.receiverDuel??0)?'tackle':null:null;
+        if(s.defenceStatsVersion===1&&interceptor.keeper&&pick.cross){stats.claims++;won=null}
+        else if(s.defenceStatsVersion===1&&own.x>=88.5&&Math.abs(own.y-34)<=20.16){stats.clearances++;won=null}
+        else if(won==='tackle')stats.tackles++;
+        else if(won==='recovery')stats.recoveries=(stats.recoveries||0)+1;
         else stats.interceptions++;
         if(s.defenceStatsVersion===1&&!interceptor.keeper&&(pick.cross||long&&own.x>=70))stats.aerialWon++;
         addEvent(s,'intercept',other,interceptor.id,last);
+        if(won)s.events.at(-1).move=won;
         // A ball cut out in the defenders' own box can go behind for a corner.
         if(P?.engine.cornerWin!==undefined&&!interceptor.keeper&&own.x>=88.5&&Math.abs(own.y-34)<=20.16&&random(s)<P.engine.cornerClear){
           awardCorner(s,side,flip(target,dir).y);dead=true;
@@ -1548,13 +1564,14 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
 // else is refused and the bundled parameters stay in use. Matches already started
 // keep the parameters frozen into their state.
 // Level 2: set pieces (corners, direct and crossed free kicks).
-const policyLevel=2;
+// Level 3: shot choice by chance quality, rebounds, late runs, receiver tackles.
+const policyLevel=3;
 const policyBounds={tempoOffset:[0,6],shotScale:[.1,2],boxShotScale:[.2,3],carryScale:[.3,4],riskWeight:[.2,8],
   successSkill:[0,10],successRisk:[0,5],lengthBias:[-2,3],crossBias:[-2,4],offsideWeight:[.01,1.5],successShift:[-2,2],
   boxBias:[-4,2],valueWeight:[-2,4],valueSkill:[0,10],foulRate:[.005,.1],foulBoxRate:[.0002,.08],cardRate:[.03,.4],
   savedMissRate:[.05,.6],carryRisk:[0,.2],shotDF:[.3,4],shotMF:[.3,4],
   cornerClear:[0,.9],cornerSave:[0,.9],cornerMiss:[0,.6],cornerWin:[.02,.9],cornerDF:[.3,6],freeKickShot:[0,1],freeKickCross:[0,1]};
-const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.5,1.5]};
+const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.3,1.5]};
 function withPolicy(base,policy){
   const pm=base?.processModel,engine=policy?.engine,bundled=pm?.selfPlay?.version??0;
   if(!pm||policy?.format!==1||!Number.isInteger(policy.version)||policy.version<=bundled||!(policy.requires<=policyLevel))return null;

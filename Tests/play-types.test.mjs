@@ -45,7 +45,8 @@ test('in the box the shot goes to the better chance, and saves and blocks can be
   const tactics={...model.playTypes.tactics,boxQuality:0,parry:0,cutbackHeader:.4};
   const off=run({...model,playTypes:{...model.playTypes,tactics}}),on=run(model);
   // Better-placed shots: chances from tight angles are passed on instead.
-  assert.ok(on.meanXG>off.meanXG*1.05,JSON.stringify({off,on}));
+  // (Forwards now also lean towards a pass to midfielders arriving in the box, so the gain is smaller than before.)
+  assert.ok(on.meanXG>off.meanXG*1.03,JSON.stringify({off,on}));
   assert.ok(on.rebound>off.rebound*2,JSON.stringify({off,on}));
   assert.equal(on.cutbackHeader,0);
 });

@@ -14,7 +14,7 @@ export const slope=({n,x,y,xx,xy})=>(xy-x*y/n)/(xx-x*x/n);
 export const strengthKeys=['shotResponse','finishResponse','finishScale'];
 export const fixtureCount=league.fixtures.length;
 const roles=['GK','DF','MF','FW'];
-const counts=['passes','completed','crosses','longPasses','shots','onTarget','goals','fouls','offsides','headedShots','yellow','tackles'];
+const counts=['passes','completed','crosses','longPasses','shots','onTarget','goals','fouls','offsides','headedShots','yellow','tackles','interceptions'];
 
 // engine: values merged over model.processModel.engine. fixtures: indices. seed: integer.
 export function evaluate(engine,fixtures,seed){
@@ -22,7 +22,9 @@ export function evaluate(engine,fixtures,seed){
   // Strength-response parameters (how pre-match expected goals become chances) live
   // in model.strengthResponse; the rest are match-process parameters.
   const strength=Object.fromEntries(strengthKeys.filter(k=>k in engine).map(k=>[k,engine[k]]));
-  Object.assign(model.processModel.engine,Object.fromEntries(Object.entries(engine).filter(([k])=>!strengthKeys.includes(k))));
+  // Keys starting with tt_ are play-type tactics (model.playTypes.tactics), e.g. tt_parry.
+  Object.assign(model.processModel.engine,Object.fromEntries(Object.entries(engine).filter(([k])=>!strengthKeys.includes(k)&&!k.startsWith('tt_'))));
+  if(model.playTypes)Object.assign(model.playTypes.tactics,Object.fromEntries(Object.entries(engine).filter(([k])=>k.startsWith('tt_')).map(([k,v])=>[k.slice(3),v])));
   Object.assign(model.strengthResponse,strength);
   Engine.configure(model);
   const sum=Object.fromEntries(counts.map(k=>[k,0]));

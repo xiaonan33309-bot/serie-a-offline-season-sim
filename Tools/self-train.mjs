@@ -29,7 +29,9 @@ export const knobs=[
   ['riskWeight',.5,6,true],['successRisk',.2,4,true],['lengthBias',-1,2,false],['crossBias',-1,3,false],
   ['offsideWeight',.03,1,true],['successShift',-1,1.5,false],['boxBias',-3,1,false],['valueWeight',-1,3,false],
   ['foulRate',.01,.08,true],['foulBoxRate',.0005,.06,true],['cardRate',.05,.35,true],['savedMissRate',.1,.5,true],
-  ['shotDF',.5,3,true],['shotMF',.5,3,true],
+  ['shotDF',.5,3,true],['shotMF',.3,3,true],
+  // Rebounds and long shots (model.playTypes.tactics): how often a save or block falls loose, how often players shoot from range.
+  ['tt_parry',.2,.9,false],['tt_blockSpill',.1,.8,false],['tt_outsideShot',.6,2,true],
   // Set pieces.
   ['cornerClear',.02,.8,true],['cornerSave',.05,.8,true],['cornerMiss',.02,.5,true],['cornerWin',.05,.8,true],['cornerDF',.5,5,true],['freeKickShot',.02,.9,true],['freeKickCross',.05,.9,true],
   // How strongly the pre-match forecast drives chances and finishing (model.strengthResponse).
@@ -46,7 +48,7 @@ function targets(){
     counts:[['shots',fd.perTeam.shots,3,'fd'],['fouls',fd.perTeam.fouls,2,'fd'],['yellow',fd.perTeam.yellow,2,'fd'],
       ['passes',wy.perTeam.passes,10,'wy'],['crosses',wy.perTeam.crosses,2,'wy'],['longPasses',wy.perTeam.longPasses,2,'wy'],
       ['carries',wy.perTeam.carries,1,'wy'],['headedShots',wy.perTeam.headedShots,.5,'wy'],['offsides',wy.perTeam.offsides,.5,'wy'],
-      ['penalties',wy.perTeam.penalties,1,'wy'],['red',fd.perTeam.red,1,'fd'],['corners',fd.perTeam.corners,2,'fd'],['freeKickShots',wy.perTeam.freeKickShots,.5,'wy']],
+      ['penalties',wy.perTeam.penalties,1,'wy'],['interceptions',10,1,'estimate'],['red',fd.perTeam.red,1,'fd'],['corners',fd.perTeam.corners,2,'fd'],['freeKickShots',wy.perTeam.freeKickShots,.5,'wy']],
     shares:[['passAccuracy',wy.passAccuracy,.01],['onTargetShare',fd.onTargetShare,.015],['boxShotShare',wy.boxShotShare,.02]],
     positionShare:wy.positionShare,totalGoals:fd.totalGoals,margin:fd.margin};
 }
@@ -58,6 +60,8 @@ export function loss(o,T){
   // Who takes the shots, scores and wins the ball back, by position.
   let pos=0;for(const k of ['shots','goals','passes','regains'])for(const r of ['DF','MF','FW'])pos+=(o.positionShare[k][r]-T.positionShare[k][r])**2;
   parts.positionShare=pos*10;
+  // Who scores is weighted on its own as well: the calibration card checks it to ±3 points.
+  parts.goalShare=['DF','MF','FW'].reduce((t,r)=>t+(o.positionShare.goals[r]-T.positionShare.goals[r])**2,0)/.03**2*.1;
   // Results must keep following the pre-match forecasts, and look like real Serie A scorelines.
   parts.forecastGoals=8*Math.log(o.goalsPerMatch/o.forecastGoalsPerMatch)**2;
   parts.forecastSlope=40*(o.goalDifferenceSlope-1)**2;
@@ -123,6 +127,7 @@ async function main(){
   const {fixtureCount}=await import('./selfplay-eval.mjs');
   const T=targets(),P=pool(size),r=rng(20261209),all=[...Array(fixtureCount).keys()];
   const current={...model.processModel.engine,...Object.fromEntries(strengthKeys.map(k=>[k,model.strengthResponse[k]]))};
+  const tactics=model.playTypes?.tactics||{};for(const [k] of knobs)if(k.startsWith('tt_'))current[k]=tactics[k.slice(3)];
   const start={...current};for(const [k,lo,hi] of knobs)start[k]=Math.min(hi,Math.max(lo,start[k]??{cornerClear:.35,cornerSave:.45,cornerMiss:.15,cornerWin:.45,cornerDF:4,freeKickShot:.5,freeKickCross:.6,valueWeight:0,foulRate:.0325,foulBoxRate:.0025,cardRate:.148,savedMissRate:model.shotProfile.savedMissRate,shotDF:1,shotMF:1}[k]));
   // CMA-ES with the default population and learning rates (Hansen 2016, "The CMA Evolution Strategy: A Tutorial").
   const n=knobs.length,lambda=+(args.population||4+Math.floor(3*Math.log(n))+2),mu=Math.floor(lambda/2);
@@ -174,7 +179,8 @@ async function main(){
     if(la.total>=lb.total){console.error('trained parameters do not beat the current ones on held-out seeds; model.json unchanged');return}
     const T0=JSON.parse(fs.readFileSync(new URL('./selfplay-targets.json',import.meta.url)));
     const all={...current,...trained};
-    model.processModel.engine=Object.fromEntries(Object.entries(all).filter(([k])=>!strengthKeys.includes(k)));
+    model.processModel.engine=Object.fromEntries(Object.entries(all).filter(([k])=>!strengthKeys.includes(k)&&!k.startsWith('tt_')));
+    if(model.playTypes)Object.assign(model.playTypes.tactics,Object.fromEntries(Object.entries(all).filter(([k])=>k.startsWith('tt_')).map(([k,v])=>[k.slice(3),v])));
     model.strengthResponse={...model.strengthResponse,...Object.fromEntries(strengthKeys.map(k=>[k,all[k]]))};
     model.processModel.selfPlay={version:(model.processModel.selfPlay?.version||0)+1,trainedAt:new Date().toISOString().slice(0,10),
       method:'CMA-ES self-play over the bundled season with rating forecasts; common random numbers per generation',

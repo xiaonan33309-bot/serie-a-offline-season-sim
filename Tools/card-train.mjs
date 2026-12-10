@@ -1,0 +1,125 @@
+// Phase 3 of the self-trained engine plan: tune the engine-side scales that sit on
+// top of the learned policy network directly against the calibration card.
+//
+// The network (processModel.net) decides who passes, carries or shoots and where;
+// it is not changed here. What self-play tunes are the scales around it (shot and
+// carry rates, risk, set pieces, rebounds, how forecasts become chances), bounded
+// so the network's choices stay close to the real players' choices it was trained on.
+// Loss: every card row's miss measured in its own tolerance, squared (estimate rows
+// count half; the noisy 1X2 rows are left to the slope and goals rows).
+//
+//   node Tools/card-train.mjs [--generations=30] [--matches=380] [--workers=4] [--write]
+//
+// Candidates in one generation play the same matches and seeds (common random
+// numbers). The result is accepted only if it passes more card rows than the start
+// on a seed never used in training (--write then updates model.json).
+import fs from 'node:fs';
+import os from 'node:os';
+import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads';
+
+export const knobs=[
+  ['shotScale',.2,1.5,true],['boxShotScale',.85,2.5,true],['carryScale',.5,3,true],['riskWeight',.5,6,true],
+  ['lengthBias',-1,2,false],['crossBias',-1,3,false],['offsideWeight',.03,1,true],['successShift',-1,1.5,false],
+  ['foulRate',.01,.08,true],['foulBoxRate',.0005,.06,true],['cardRate',.05,.35,true],['savedMissRate',.1,.5,true],
+  ['shotDF',.5,3,true],['shotMF',.3,3,true],['cornerWin',.05,.8,true],['cornerDF',.5,6,true],['freeKickShot',.02,.9,true],
+  ['tt_parry',.2,.9,false],['tt_boxForward',-1,1,false],['tt_boxMidfield',-.5,1.5,false],['tt_lateRuns',0,1.2,false],
+  ['tt_outsideShot',.6,2,true],['tt_receiverDuel',2,10,false],['tt_straightRed',.0005,.004,true],
+  ['shotResponse',.5,3.5,true],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];
+const strength=['shotResponse','finishResponse','finishScale'];
+const skip=new Set(['homeVsForecast','drawVsForecast','awayVsForecast']);
+
+export function apply(model,values){
+  const m=structuredClone(model);
+  for(const [k,v] of Object.entries(values)){
+    if(strength.includes(k))m.strengthResponse[k]=v;
+    else if(k.startsWith('tt_'))m.playTypes.tactics[k.slice(3)]=v;
+    else m.processModel.engine[k]=v;
+  }
+  return m;
+}
+export function current(model){
+  return Object.fromEntries(knobs.map(([k])=>[k,strength.includes(k)?model.strengthResponse[k]:k.startsWith('tt_')?model.playTypes.tactics[k.slice(3)]:model.processModel.engine[k]]));
+}
+export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(r.source==='estimate'?.5:1)*r.dev**2,0);
+
+const toUnit=(v,[,lo,hi,log])=>log?Math.log(v/lo)/Math.log(hi/lo):(v-lo)/(hi-lo);
+const fromUnit=(u,[,lo,hi,log])=>{u=Math.min(1,Math.max(0,u));return log?lo*(hi/lo)**u:lo+(hi-lo)*u};
+const decode=x=>Object.fromEntries(knobs.map((k,i)=>[k[0],+fromUnit(x[i],k).toPrecision(5)]));
+function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}}
+function gauss(r){let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+function eig(A){
+  const n=A.length,a=A.map(r=>r.slice()),V=a.map((_,i)=>a.map((_,j)=>+(i===j)));
+  for(let sweep=0;sweep<60;sweep++){
+    let off=0;for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)off+=a[i][j]**2;
+    if(off<1e-18)break;
+    for(let p=0;p<n;p++)for(let q=p+1;q<n;q++){
+      if(Math.abs(a[p][q])<1e-15)continue;
+      const th=(a[q][q]-a[p][p])/(2*a[p][q]),t=Math.sign(th||1)/(Math.abs(th)+Math.sqrt(th*th+1)),c=1/Math.sqrt(t*t+1),s=t*c;
+      for(let k=0;k<n;k++){const akp=a[k][p],akq=a[k][q];a[k][p]=c*akp-s*akq;a[k][q]=s*akp+c*akq}
+      for(let k=0;k<n;k++){const apk=a[p][k],aqk=a[q][k];a[p][k]=c*apk-s*aqk;a[q][k]=s*apk+c*aqk}
+      for(let k=0;k<n;k++){const vkp=V[k][p],vkq=V[k][q];V[k][p]=c*vkp-s*vkq;V[k][q]=s*vkp+c*vkq}
+    }
+  }
+  return {values:a.map((r,i)=>Math.max(1e-20,r[i])),vectors:V};
+}
+
+async function main(){
+  const core=await import('./card-core.mjs');
+  const args=Object.fromEntries(process.argv.slice(2).filter(a=>a.startsWith('--')&&a.includes('=')).map(a=>a.slice(2).split('=')));
+  const G=+(args.generations||30),perGen=+(args.matches||380),size=+(args.workers||Math.min(4,os.cpus().length));
+  const workers=Array.from({length:size},()=>new Worker(new URL(import.meta.url),{workerData:'card-train'}));
+  let next=0;const waiting=new Map();
+  for(const w of workers)w.on('message',({id,raw})=>{waiting.get(id)(raw);waiting.delete(id)});
+  const run=(values,slots,seed)=>Promise.all(workers.map((w,i)=>new Promise(res=>{const id=next++;waiting.set(id,res);w.postMessage({id,values,slots:slots.filter((_,j)=>j%size===i),seed})})));
+  const evaluate=async(values,slots,seed)=>{const {sim,rows}=core.summarise(core.merge(await run(values,slots,seed)));return core.score(sim,rows)};
+  const start=current(core.baseModel);
+  const n=knobs.length,lambda=+(args.population||4+Math.floor(3*Math.log(n))),mu=Math.floor(lambda/2);
+  let wts=Array.from({length:mu},(_,i)=>Math.log(mu+.5)-Math.log(i+1));const ws=wts.reduce((a,b)=>a+b,0);wts=wts.map(v=>v/ws);
+  const mueff=1/wts.reduce((a,b)=>a+b*b,0);
+  const cc=(4+mueff/n)/(n+4+2*mueff/n),cs=(mueff+2)/(n+mueff+5),c1=2/((n+1.3)**2+mueff),cmu=Math.min(1-c1,2*(mueff-2+1/mueff)/((n+2)**2+mueff));
+  const damps=1+2*Math.max(0,Math.sqrt((mueff-1)/(n+1))-1)+cs,chiN=Math.sqrt(n)*(1-1/(4*n)+1/(21*n*n));
+  let m=knobs.map(k=>toUnit(start[k[0]],k)),sigma=+(args.sigma||.05);
+  let C=m.map((_,i)=>m.map((_,j)=>+(i===j))),pc=new Array(n).fill(0),ps=new Array(n).fill(0);
+  const r=rng(20261210),log=[];
+  for(let g=0;g<G;g++){
+    const {values,vectors}=eig(C),D=values.map(Math.sqrt);
+    const offset=Math.floor(r()*380),slots=Array.from({length:perGen},(_,i)=>offset+i),seed=2000+g;
+    const z=Array.from({length:lambda},()=>Array.from({length:n},()=>gauss(r)));
+    const y=z.map(zi=>vectors.map(row=>row.reduce((t,v,j)=>t+v*D[j]*zi[j],0)));
+    const x=y.map(yi=>yi.map((v,i)=>m[i]+sigma*v));
+    const L=[];for(const xi of [...x,m])L.push(loss(await evaluate(decode(xi),slots,seed)));
+    const order=[...Array(lambda).keys()].sort((a,b)=>L[a]-L[b]),old=m.slice();
+    m=m.map((_,i)=>order.slice(0,mu).reduce((t,k,j)=>t+wts[j]*x[k][i],0));
+    const yw=m.map((v,i)=>(v-old[i])/sigma);
+    const proj=values.map((_,j)=>vectors.reduce((t,row,k)=>t+row[j]*yw[k],0)/D[j]);
+    const invsq=vectors.map(row=>row.reduce((t,v,j)=>t+v*proj[j],0));
+    ps=ps.map((v,i)=>(1-cs)*v+Math.sqrt(cs*(2-cs)*mueff)*invsq[i]);
+    const psn=Math.hypot(...ps),hsig=psn/Math.sqrt(1-(1-cs)**(2*(g+1)))/chiN<1.4+2/(n+1)?1:0;
+    pc=pc.map((v,i)=>(1-cc)*v+hsig*Math.sqrt(cc*(2-cc)*mueff)*yw[i]);
+    C=C.map((row,i)=>row.map((v,j)=>(1-c1-cmu)*v+c1*(pc[i]*pc[j]+(1-hsig)*cc*(2-cc)*v)+cmu*order.slice(0,mu).reduce((t,k,q)=>t+wts[q]*y[k][i]*y[k][j],0)));
+    sigma=Math.min(.2,sigma*Math.exp((cs/damps)*(psn/chiN-1)));
+    log.push({generation:g,sigma:+sigma.toFixed(4),best:+L[order[0]].toFixed(3),mean:+L.at(-1).toFixed(3)});
+    console.error(`gen ${g} sigma ${sigma.toFixed(4)} best ${L[order[0]].toFixed(3)} mean(prev) ${L.at(-1).toFixed(3)}`);
+  }
+  const trained=decode(m),all=Array.from({length:760},(_,i)=>i);
+  // Held out: seed 11 was never used in training (the published card uses seed 7).
+  const before=await evaluate(start,all,11),after=await evaluate(trained,all,11);
+  workers.forEach(w=>w.terminate());
+  const passes=c=>c.filter(r=>r.pass).length;
+  const report={generations:G,matchesPerGeneration:perGen,population:lambda,heldOut:{seed:11,matches:760,
+    before:{loss:+loss(before).toFixed(3),pass:passes(before),failing:before.filter(r=>!r.pass).map(r=>r.key)},
+    after:{loss:+loss(after).toFixed(3),pass:passes(after),failing:after.filter(r=>!r.pass).map(r=>r.key)}},start,trained,log};
+  fs.writeFileSync(new URL('./card-train-report.json',import.meta.url),JSON.stringify(report,null,1)+'\n');
+  console.log(JSON.stringify(report.heldOut));
+  if(process.argv.includes('--write')){
+    if(passes(after)<passes(before)||loss(after)>=loss(before)){console.error('trained scales do not beat the start on the held-out seed; model.json unchanged');return}
+    const url=new URL('../Touchline/Resources/model.json',import.meta.url);
+    fs.writeFileSync(url,JSON.stringify(apply(JSON.parse(fs.readFileSync(url)),trained))+'\n');
+    console.error('wrote model.json');
+  }
+}
+
+if(!isMainThread&&workerData==='card-train'){
+  const core=await import('./card-core.mjs');
+  parentPort.on('message',({id,values,slots,seed})=>parentPort.postMessage({id,raw:core.play(apply(core.baseModel,values),slots,seed)}));
+}else if(import.meta.url===new URL(process.argv[1],'file://').href||process.argv[1]?.endsWith('card-train.mjs'))await main();

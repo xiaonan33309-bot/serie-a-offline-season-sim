@@ -522,8 +522,21 @@ function anchors(s,side,ball,elapsed){
         if(id!==s.owner)x=Math.min(x,line-1.2+.7*wave);
       }else{
         y=34+(y-34)*.85+(rel.y-34)*.08;
-        if(slot.role==='FW'&&Math.abs(width)>.4)x-=6;
-        if(slot.role==='MF'&&Math.abs(slot.y-rel.y)<12)x+=(rel.x-x)*.14;
+        const B=s.defence?.block;
+        if(B){
+          // Learned defensive block (model.defenceModel.block, Tools/card-train.mjs): each line
+          // follows the ball by its own factor and is pulled towards it, so midfielders track
+          // back into their own third and forwards drop in, as real ball-winning shows.
+          const r=slot.role,follow=B.follow[r]??.29,pull=B.pull[r]??0;
+          x=slot.x+(rel.x-52.5)*follow-6+(slot.role==='FW'&&Math.abs(width)>.4?-6:0);
+          // Inside their own box the block holds its shape: defenders clear, midfielders screen.
+          x+=(rel.x-x)*pull*(r==='MF'&&Math.abs(slot.y-rel.y)>=12?.6:1)*(r==='DF'?1:clamp((rel.x-16.5)/15,0,1));
+          // Lines never collapse: defenders stay off their goal line, midfielders screen at the edge of the box.
+          x=Math.max(x,r==='DF'?B.floor?.DF??5:r==='MF'?B.floor?.MF??15:B.floor?.FW??24);
+        }else{
+          if(slot.role==='FW'&&Math.abs(width)>.4)x-=6;
+          if(slot.role==='MF'&&Math.abs(slot.y-rel.y)<12)x+=(rel.x-x)*.14;
+        }
       }
     }
     return {id,side,number:team.squad[id].number,keeper:i===0,...flip(pos(x,y),mirror)};
@@ -847,6 +860,7 @@ function make(input){
   }
   // Pass and shot types (model.playTypes) with the trained process model.
   if(model.playTypes?.version===1&&model.processModel){s.playTypeVersion=1;s.playTypes=model.playTypes}
+  if(model.defenceModel?.version===1&&s.playTypeVersion===1&&s.rulesVersion===2){s.defenceVersion=1;s.defence=model.defenceModel}
   if(model.personality?.version===1){
     s.personalityVersion=1;s.personality={...model.personality};
     // Morale before kickoff: recent form, the current run of wins or losses, and the
@@ -1363,7 +1377,8 @@ function action(s){
     // The duel: the defender's tackling, sliding and strength against the carrier's dribbling and strength.
     const duel=typed?Math.exp(.15*((skillZ(tackler,'tackling')+skillZ(tackler,'sliding')+skillZ(tackler,'strength'))/3-(skillZ(holder,'dribbling')+skillZ(holder,'strength'))/2)):1;
     const risk=clamp((carryRisk+(.20-Math.min(.2,dist(near,target)/60)))*duel,carryRisk*.6,carryRisk+.25);
-    if(random(s)<risk){op.squad[near.id].stats.tackles++;s.side=other;s.owner=near.id;s.assist=null;addEvent(s,'tackle',other,near.id,last)}
+    if(random(s)<risk){
+      op.squad[near.id].stats.tackles++;s.side=other;s.owner=near.id;s.assist=null;addEvent(s,'tackle',other,near.id,last);if(s.defence)s.events.at(-1).ownX=Math.round(105-o.x)}
     else {addEvent(s,'carry',side,last);if(contested)s.events.at(-1).move='takeOn'}
     travel=dt;
   }else{
@@ -1465,6 +1480,7 @@ function action(s){
         if(s.defenceStatsVersion===1&&!interceptor.keeper&&(pick.cross||long&&own.x>=70))stats.aerialWon++;
         addEvent(s,'intercept',other,interceptor.id,last);
         if(won)s.events.at(-1).move=won;
+        if(s.defence)s.events.at(-1).ownX=Math.round(105-own.x);
         // A ball cut out in the defenders' own box can go behind for a corner.
         if(P?.engine.cornerWin!==undefined&&!interceptor.keeper&&own.x>=88.5&&Math.abs(own.y-34)<=20.16&&random(s)<P.engine.cornerClear){
           awardCorner(s,side,flip(target,dir).y);dead=true;
@@ -1621,6 +1637,20 @@ const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.3,
 // long shots, headers, how won balls are counted), tuned with the learned network.
 const tacticsBounds={parry:[0,1],blockSpill:[0,1],boxForward:[-2,2],boxMidfield:[-2,2],lateRuns:[0,2],outsideShot:[.3,3],
   receiverDuel:[0,15],straightRed:[0,.01],highHeader:[.3,4],lowHeader:[0,3],landingRecovery:[0,1]};
+// A downloaded network must have exactly the shapes netInput/netTrunk/netDest read
+// (37 inputs, 12 pass features), finite weights, and stay small enough for the phone.
+function validNet(N){
+  const num=v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<1e3;
+  const mat=(m,r,c)=>Array.isArray(m)&&m.length===r&&m.every(row=>Array.isArray(row)&&row.length===c&&row.every(num));
+  const vec=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(num);
+  if(!N||N.format!==1||!Array.isArray(N.features)||N.features.length!==37||!Array.isArray(N.trunk)||!N.trunk.length||N.trunk.length>4)return false;
+  let width=37,params=0;
+  for(const L of N.trunk){const out=L?.b?.length;if(!(out>0&&out<=256)||!mat(L.w,width,out)||!vec(L.b,out))return false;params+=width*out+out;width=out}
+  const d=N.dest,k=d?.b?.length;
+  if(!mat(N.action?.w,width,3)||!vec(N.action.b,3)||!(k>0&&k<=128)||!mat(d.A,width,k)||!vec(d.b,k)||!mat(d.B,12,k)||!vec(d.v,k)||!vec(d.lin,12))return false;
+  return params+width*(3+k)<=60000;
+}
+const blockBounds={follow:[0,1.2],pull:[0,1],floor:[0,40]};
 function withPolicy(base,policy){
   const pm=base?.processModel,engine=policy?.engine,bundled=pm?.selfPlay?.version??0;
   if(!pm||policy?.format!==1||!Number.isInteger(policy.version)||policy.version<=bundled||!(policy.requires<=policyLevel))return null;
@@ -1642,9 +1672,18 @@ function withPolicy(base,policy){
     const range=tacticsBounds[k];
     if(!range||typeof v!=='number'||!Number.isFinite(v)||v<range[0]||v>range[1])return null;
   }
+  // Level 4: a policy may also replace the learned network and the defensive block.
+  if(policy.net!==undefined&&!validNet(policy.net))return null;
+  const block=policy.defence?.block;
+  if(policy.defence!==undefined){
+    if(!block||!base.defenceModel)return null;
+    for(const part of ['follow','pull','floor']){if(part==='floor'&&block.floor===undefined)continue;
+      for(const r of ['DF','MF','FW']){const v=block[part]?.[r],[lo,hi]=blockBounds[part];if(typeof v!=='number'||!Number.isFinite(v)||v<lo||v>hi)return null}}
+  }
   const playTypes=Object.keys(tactics).length?{...base.playTypes,tactics:{...base.playTypes.tactics,...tactics}}:base.playTypes;
   const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
-  return {...base,...(playTypes?{playTypes}:{}),strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},selfPlay}};
+  return {...base,...(playTypes?{playTypes}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{})}}}:{}),
+    strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }
 g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
 })(globalThis);

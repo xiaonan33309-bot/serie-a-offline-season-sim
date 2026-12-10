@@ -77,3 +77,20 @@ test('corners and direct free kicks exist only for a policy that knows set piece
   for(const e of corners)assert.ok(typeof e.a==='string'&&e.a.length,'every corner names its taker');
   assert.equal(Engine.withPolicy(model,{format:1,version:(model.processModel.selfPlay?.version??0)+1,requires:2,engine:{cornerWin:2}}),null,'out-of-range set-piece values are refused');
 });
+
+test('a level-4 policy can carry the network, the defensive block and play-type tactics, each checked',()=>{
+  const v=(model.processModel.selfPlay?.version??0)+1,net=model.processModel.net;
+  const block={follow:{DF:.4,MF:.7,FW:.3},pull:{DF:0,MF:.5,FW:.1}};
+  const ok={format:1,version:v,requires:4,engine:{shotScale:.6},net,defence:{block},tactics:{parry:.5}};
+  const merged=Engine.withPolicy(model,ok);
+  assert.ok(merged);
+  assert.equal(merged.processModel.net,net);
+  assert.deepEqual(merged.defenceModel.block,block);
+  assert.equal(merged.playTypes.tactics.parry,.5);
+  // A network with the wrong shape, a block out of range, or an unknown tactic is refused.
+  assert.equal(Engine.withPolicy(model,{...ok,net:{...net,trunk:[{w:[[1]],b:[1]}]}}),null);
+  assert.equal(Engine.withPolicy(model,{...ok,net:{...net,dest:{...net.dest,lin:net.dest.lin.map(()=>NaN)}}}),null);
+  assert.equal(Engine.withPolicy(model,{...ok,defence:{block:{...block,follow:{...block.follow,MF:3}}}}),null);
+  assert.equal(Engine.withPolicy(model,{...ok,tactics:{teleport:1}}),null);
+  assert.equal(Engine.withPolicy(model,{...ok,requires:5}),null,'needs a newer engine');
+});

@@ -349,7 +349,12 @@ function xG(p,side,header,fit=model){
 // Learned match process (model.processModel, Tools/train-match-model.py). Positions are
 // in the attacking direction, 105x68 metres. Each function mirrors the training features.
 function processAction(P,o,origin,scoreDiff,minute){
-  const A=P.action,c=Math.abs(o.y-34),f=[];let k=0;
+  const A=P.action,f=actionFeatures(A,o,origin,scoreDiff,minute);
+  const u=A.coef.map(w=>w.reduce((t,v,i)=>t+v*f[i],0)),top=Math.max(...u),z=u.map(v=>Math.exp(v-top)),sum=z[0]+z[1]+z[2];
+  return {pass:z[0]/sum,carry:z[1]/sum,shot:z[2]/sum};
+}
+function actionFeatures(A,o,origin,scoreDiff,minute){
+  const c=Math.abs(o.y-34),f=[];let k=0;
   for(let i=0;i<A.xBins.length;i++)if(o.x>=A.xBins[i])k=i;
   for(let i=0;i<A.xBins.length;i++)f.push(i===k?1:0);
   const final=o.x>=70?1:0,inBox=o.x>=88.5&&c<=20.16?1:0;
@@ -357,8 +362,42 @@ function processAction(P,o,origin,scoreDiff,minute){
   for(const g of ['loose','long','carry','cross'])f.push(origin===g?1:0);
   const d=clamp(scoreDiff,-2,2);
   f.push(inBox*(origin==='cross'),d,d*clamp((minute-60)/30,0,1),minute/90);
-  const u=A.coef.map(w=>w.reduce((t,v,i)=>t+v*f[i],0)),top=Math.max(...u),z=u.map(v=>Math.exp(v-top)),sum=z[0]+z[1]+z[2];
-  return {pass:z[0]/sum,carry:z[1]/sum,shot:z[2]/sum};
+  return f;
+}
+// Learned decision policy (model.processModel.net, Tools/train-policy-net.py; decision
+// version 5): a small network distilled from a teacher trained on the five big leagues.
+// Its trunk reads the action features above plus possession context, role and the
+// holder's skills; the action head replaces processAction and the destination head
+// replaces the linear destination score, evaluated at each teammate's receiving point.
+const netRoles=['GK','DF','MF','FW'],netSkills=['passing','finishing','dribbling','crossing'];
+function netInput(P,s,holder,o,origin,scoreDiff,minute,side,counter){
+  const f=actionFeatures(P.action,o,origin,scoreDiff,minute),r=holder.ratings,poss=s.possession,norm=skillNorms?.[r?.group];
+  f.push(o.x/105,Math.abs(o.y-34)/34,s.half===2?1:0,side===0?1:0,Math.min(s.possessionCount?.n??0,10)/10,
+    clamp((s.play-(poss?.time??s.play))/30,0,1),counter?1:0);
+  for(const role of netRoles)f.push(holder.role===role?1:0);
+  for(const k of netSkills){const v=r?.attrs?.[k];f.push(Number.isFinite(v)?clamp((v-(norm?.[k]??65))/10,-3,3):0)}
+  const amb=r?.personality?.ambition;f.push(Number.isFinite(amb)?clamp((amb-65)/10,-3,3):0);
+  return f;
+}
+function netTrunk(N,x){
+  let h=x;
+  for(const L of N.trunk){
+    const out=L.b.slice();
+    for(let i=0;i<h.length;i++){const v=h[i];if(v===0)continue;const w=L.w[i];for(let j=0;j<out.length;j++)out[j]+=v*w[j]}
+    for(let j=0;j<out.length;j++)if(out[j]<0)out[j]=0;
+    h=out;
+  }
+  const a=N.action.b.slice(),q=N.dest.b.slice();
+  for(let i=0;i<h.length;i++){const v=h[i];if(v===0)continue;for(let j=0;j<3;j++)a[j]+=v*N.action.w[i][j];const A=N.dest.A[i];for(let j=0;j<q.length;j++)q[j]+=v*A[j]}
+  const top=Math.max(...a),z=a.map(v=>Math.exp(v-top)),sum=z[0]+z[1]+z[2];
+  return {pass:z[0]/sum,carry:z[1]/sum,shot:z[2]/sum,q};
+}
+// Destination score of one pass (the 12 passFeatures) given the trunk's projection q.
+function netDest(N,q,f){
+  const B=N.dest.B,v=N.dest.v,lin=N.dest.lin;let u=0;
+  for(let i=0;i<f.length;i++)u+=f[i]*lin[i];
+  for(let j=0;j<q.length;j++){let x=q[j];for(let i=0;i<f.length;i++)x+=f[i]*B[i][j];if(x>0)u+=x*v[j]}
+  return u;
 }
 function passFeatures(o,d,fit){
   const dx=d.x-o.x,L=Math.hypot(dx,d.y-o.y)/10,oc=Math.abs(o.y-34),dc=Math.abs(d.y-34),ox=o.x/105,back=Math.max(0,-dx)/10;
@@ -739,7 +778,7 @@ function make(input){
   const teams=clubs.map((c,i)=>makeSide(c,players[i],drafts?.[i]?.shape||'4-3-3',drafts?.[i]?.ids,colors[i],drafts?.[i]?.bench));
   for(const team of teams)for(const p of Object.values(team.squad))p.stats.offsides=0;
   const s={version:1,rulesVersion:2,referee:{lost:0,delay:0,waiting:false},model:model.version,coefficients:{xg:model.xg,xt:model.xt,teamModel:model.teamModel},fixture:f.id,realKickoff:f.kickoff,start:now,verifiedAt:input.verifiedAt??now,seed:(seed>>>0)||1,rng:(seed>>>0)||1,
-    decisionVersion:model.processModel?4:3,reportNameVersion:2,controlled:input.controlled??-1,kitConfirmed:!!(kits?.[0]&&kits?.[1]),teams,score:[0,0],side:0,owner:teams[0].ids[9],assist:null,half:1,phase:'playing',play:0,inHalf:0,elapsed:0,next:0,stoppages:0,added:null,events:[],pending:[null,null],lastAction:'kickoff'};
+    decisionVersion:model.processModel?(model.processModel.net&&model.playTypes?.version===1?5:4):3,reportNameVersion:2,controlled:input.controlled??-1,kitConfirmed:!!(kits?.[0]&&kits?.[1]),teams,score:[0,0],side:0,owner:teams[0].ids[9],assist:null,half:1,phase:'playing',play:0,inHalf:0,elapsed:0,next:0,stoppages:0,added:null,events:[],pending:[null,null],lastAction:'kickoff'};
   if(input.dataMode)Object.assign(s,{dataMode:input.dataMode,dataChannel:input.dataChannel,rosterAsOf:input.rosterAsOf,availabilityAsOf:input.availabilityAsOf,usedCachedData:input.usedCachedData});
   if(input.incidentVersion===1 || input.dataMode){
     // Independent draws keep the calibrated football action sequence unchanged until an incident occurs.
@@ -754,7 +793,7 @@ function make(input){
   const plan=venuePlan(teams,model);
   if(plan)s.venuePlan=plan;
   // The learned process is frozen with the match so a later model refit cannot change it.
-  if(model.processModel){const {action,destination,success,tempo,header,engine,value}=model.processModel;s.process={action,destination,success,tempo,header,engine};if(value&&engine.valueWeight!==undefined)s.process.value=value}
+  if(model.processModel){const {action,destination,success,tempo,header,engine,value}=model.processModel;s.process={action,destination,success,tempo,header,engine};if(value&&engine.valueWeight!==undefined)s.process.value=value;if(s.decisionVersion===5)s.process.net=model.processModel.net}
   let strengthInput=input.strength;
   if(Array.isArray(strengthInput?.goals)&&strengthInput.goals.length===2){
     const effects=teams.map(t=>lineupEffect(Object.values(t.squad),t.ids,t.shape));
@@ -1088,7 +1127,7 @@ function setPieceDelivery(s,side,ball,dir,points,op,P){
 function action(s){
   const start=s.elapsed,indirectSetup=s.restart==='indirect';
   aiInstructions(s);
-  const P=s.decisionVersion===4?s.process:null;
+  const P=s.decisionVersion>=4?s.process:null,N=s.decisionVersion===5?s.process.net:null;
   // Seconds on the ball follow the observed time between on-ball actions.
   let duration=P?Math.max(2,Math.floor(P.engine.tempoOffset+sampleSeconds(s,P.tempo.pass)+random(s))):3+Math.floor(random(s)*5);
   const tp=instructionPair(s,s.side);
@@ -1148,6 +1187,7 @@ function action(s){
   const PT=s.playTypeVersion===1?s.playTypes:null,TT=PT?.tactics||{};
   if(PT&&s.possession?.side!==side)s.possession={side,time:s.play,x:o.x};
   const counter=PT?s.play-s.possession.time<=10&&s.possession.x<52.5:false;
+  if(N){const pc=s.possessionCount;s.possessionCount=pc&&pc.side===side?{side,n:pc.n+1}:{side,n:0}}
   // Attacking sides create more but also leave more space; the opponent's mentality
   // opens or closes the game for this side.
   const instructionShots=ip?Math.exp(E.shotOwn*I.mentality+E.shotAllowed*J.mentality+E.tempoShots*I.tempo+E.pressShots*J.pressing):1;
@@ -1163,7 +1203,7 @@ function action(s){
   const context=s.matchContext;
   const origin=context||P?shotOrigin(s.events.at(-1),side,holder.id,s.half,s.play):null;
   const minute=(s.half===1?0:45)+s.inHalf/60;
-  const choice=P?processAction(P,o,origin,s.score[side]-s.score[other],minute):null;
+  const choice=N?netTrunk(N,netInput(P,s,holder,o,origin,s.score[side]-s.score[other],minute,side,counter)):P?processAction(P,o,origin,s.score[side]-s.score[other],minute):null;
   const mind=s.personalityVersion===1?characterEffects(s,holder,side,minute):null;
   const deliveryZone=context?.shotDelivery[inBox?'box':'outside'];
   // receiverIDs excludes the ball holder; sending-offs already remove passing options.
@@ -1371,7 +1411,7 @@ function action(s){
         value=(P.engine.valueWeight+P.engine.valueSkill*(holder.skill.pass-.8))*gain*100;
       }
       // The learned destination model replaces the hand-set forward, threat and length terms.
-      const weight=P?Math.exp(clamp(dot(P.destination.coef,features)+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution*(mind?mind.risk:1)+support+preference+value,-8,6))
+      const weight=P?Math.exp(clamp((N?netDest(N,choice.q,features):dot(P.destination.coef,features))+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution*(mind?mind.risk:1)+support+preference+value,-8,6))
         :Math.exp(clamp(advance*.052*direct+gain*13-length*.026-risk*2.4*caution+support+preference,-5,4));
       return {id,dest,risk,beyond,type,cross:P?features[8]===1:cross,length,features,weight:beyond?weight*(P?P.engine.offsideWeight:.028):weight}});
     const pick=weighted(s,options,x=>x.weight);target=pick.dest;travel=dist(ball,target)/15;holder.stats.passes++;

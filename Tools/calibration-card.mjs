@@ -6,7 +6,9 @@
 // tolerance. A candidate is published only when every row passes and it is not
 // worse than the baseline on the forecast check.
 //
-//   node Tools/calibration-card.mjs [--matches=760] [--seed=7] [--out=Tools/calibration-card.json] [--baseline=FILE]
+//   node Tools/calibration-card.mjs [--matches=760] [--seed=7] [--out=FILE] [--baseline=FILE] [--net=FILE]
+//
+// --net plays decision version 5 with a learned policy exported by Tools/train-policy-net.py.
 //
 // References: football-data via datahub (PDDL, 2017/18-2025/26) and Wyscout Serie A
 // 2017/18 (CC BY 4.0) from Tools/selfplay-targets.json, the pre-match forecasts of
@@ -18,9 +20,10 @@ import '../Touchline/Resources/ratings.js';
 import '../Touchline/Resources/engine.js';
 
 const arg=(k,d)=>{const a=process.argv.find(s=>s.startsWith(`--${k}=`));return a?a.slice(k.length+3):d};
-const MATCHES=+arg('matches',760),SEED=+arg('seed',7),OUT=arg('out',null),BASE=arg('baseline',null);
+const MATCHES=+arg('matches',760),SEED=+arg('seed',7),OUT=arg('out',null),BASE=arg('baseline',null),NET=arg('net',null);
 const read=f=>JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/'+f,import.meta.url)));
-const model=read('model.json'),history=read('ratings-history.json'),league=read('season.json');
+const model=read('model.json');if(NET)model.processModel.net=JSON.parse(fs.readFileSync(NET));
+const history=read('ratings-history.json'),league=read('season.json');
 const T=JSON.parse(fs.readFileSync(new URL('./selfplay-targets.json',import.meta.url)));
 const fd=T.footballData,wy=T.wyscout;
 const forecasts=Ratings.season({params:model.ratingModel.params,history,clubs:league.clubs,fixtures:league.fixtures}).forecasts;

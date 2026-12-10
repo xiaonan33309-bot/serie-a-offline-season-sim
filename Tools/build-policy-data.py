@@ -141,9 +141,9 @@ def main():
     ispass = (a.event.values == 8) & a.X2.notna().values & ~((a.x2.values == 0) & (a.y2.values == 0)) & ~((a.x2.values == 100) & (a.y2.values == 100))
     cell = np.where(ispass, np.clip((a.Y2.fillna(0).values / 68 * 8).astype(int), 0, 7) * 12 + np.clip((a.X2.fillna(0).values / 105 * 12).astype(int), 0, 11), -1).astype(np.int16)
     np.savez_compressed(os.path.join(out, 'policy-data.npz'), X=X, names=np.array(names), league=league.astype(np.int8),
-        kind=kind, cell=cell, destX=a.X2.fillna(-1).values.astype(np.float32), destY=a.Y2.fillna(-1).values.astype(np.float32),
+        kind=kind, cell=cell, originX=a.X.values.astype(np.float32), originY=a.Y.values.astype(np.float32), destX=a.X2.fillna(-1).values.astype(np.float32), destY=a.Y2.fillna(-1).values.astype(np.float32),
         success=a.acc.values.astype(np.int8), scores=a.scores.values.astype(np.int8), concedes=a.concedes.values.astype(np.int8),
-        holdout=(a.gw.values >= HOLDOUT_GW), match=a.match.values.astype(np.int64), player=a.player.values.astype(np.int64))
+        holdout=(a.gw.values >= HOLDOUT_GW), gw=a.gw.values.astype(np.int8), match=a.match.values.astype(np.int64), player=a.player.values.astype(np.int64))
 
     summary = {'source': 'Wyscout public match events 2017/18 (Pappalardo et al. 2019, CC BY 4.0)', 'leagues': {},
                'features': names, 'abilities': ABILITIES, 'holdoutFromGameweek': HOLDOUT_GW, 'vaepHorizon': VAEP_HORIZON}

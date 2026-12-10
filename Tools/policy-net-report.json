@@ -1,0 +1,59 @@
+{
+ "note": "Serie A held-out gameweeks 31-38. action = log loss of pass/carry/shot; dest = per-cell log loss over the 12x8 grid; value = summed log loss of scores/concedes within 10 events. current = the linear models in model.json. Engine time per match without JIT (node --jitless, this sandbox): v4 187-200 ms, student64 +290 ms, student128 +550 ms.",
+ "width64": {
+  "current": {
+   "action": 0.2876167297363281,
+   "dest": 3.68533992767334
+  },
+  "direct": {
+   "action": 0.2608716918511938,
+   "dest": 3.56076724355085,
+   "value": 0.08273898064334434
+  },
+  "teacher": {
+   "beforeFineTuning": {
+    "action": 0.25082133904184534,
+    "dest": 3.500444936360307,
+    "value": 0.0818687770444708
+   },
+   "action": 0.2508782031674167,
+   "dest": 3.4997891118092603,
+   "value": 0.0819099650794803
+  },
+  "student": {
+   "action": 0.2564305585604262,
+   "dest": 3.545604916440732,
+   "value": 0.08219268277746937
+  },
+  "studentParams": 9425,
+  "studentBeatsDirect": true
+ },
+ "width128": {
+  "current": {
+   "action": 0.2876167297363281,
+   "dest": 3.68533992767334
+  },
+  "direct": {
+   "action": 0.2563186939781766,
+   "dest": 3.553465416101831,
+   "value": 0.08248986851488944
+  },
+  "teacher": {
+   "beforeFineTuning": {
+    "action": 0.25082133904184534,
+    "dest": 3.500444936360307,
+    "value": 0.0818687770444708
+   },
+   "action": 0.2508782031674167,
+   "dest": 3.4997891118092603,
+   "value": 0.0819099650794803
+  },
+  "student": {
+   "action": 0.2538217276945947,
+   "dest": 3.5395384966392265,
+   "value": 0.08229494962366461
+  },
+  "studentParams": 26577,
+  "studentBeatsDirect": true
+ }
+}

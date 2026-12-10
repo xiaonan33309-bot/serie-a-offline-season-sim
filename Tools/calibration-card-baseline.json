@@ -1,0 +1,333 @@
+{
+ "matches": 760,
+ "seed": 7,
+ "policy": 3,
+ "sim": {
+  "passes": 436.04802631578946,
+  "passAccuracy": 0.8268056542540431,
+  "crosses": 15.457894736842105,
+  "longPasses": 71.6,
+  "carries": 35.89868421052632,
+  "shots": 11.488815789473684,
+  "onTargetShare": 0.3950065853518869,
+  "boxShotShare": 0.5093704949543488,
+  "headedShots": 1.632236842105263,
+  "tackles": 14.226315789473684,
+  "interceptions": 14.79407894736842,
+  "recoveries": 39.25986842105263,
+  "fouls": 13.861184210526316,
+  "yellow": 2.3644736842105263,
+  "redPerMatch": 0.2118421052631579,
+  "corners": 4.0375,
+  "penalties": 0.10394736842105264,
+  "offsides": 1.7473684210526317,
+  "goalShareDF": 0.139760147601476,
+  "goalShareMF": 0.2679889298892989,
+  "goalShareFW": 0.5922509225092251,
+  "penaltyConversion": 0.7721518987341772,
+  "freeKickGoalsPerMatch": 0.02631578947368421,
+  "lateGoalShare": 0.1981859410430839,
+  "goalsVsForecast": 1.0150995248689723,
+  "forecastSlope": 0.9701076713957778,
+  "homeVsForecast": 0.021797894736842162,
+  "drawVsForecast": -0.0009339473684208299,
+  "awayVsForecast": -0.020863421052631694,
+  "nilNil": 0.05921052631578947,
+  "twoTwo": 0.07236842105263158
+ },
+ "card": [
+  {
+   "key": "passes",
+   "label": "Passes per team",
+   "real": 443.84,
+   "sim": 436.04802631578946,
+   "how": "rel",
+   "tol": 0.05,
+   "source": "wyscout",
+   "pass": true
+  },
+  {
+   "key": "passAccuracy",
+   "label": "Pass completion",
+   "real": 0.8327,
+   "sim": 0.8268056542540431,
+   "how": "abs",
+   "tol": 0.01,
+   "source": "wyscout",
+   "pass": true
+  },
+  {
+   "key": "crosses",
+   "label": "Crosses per team",
+   "real": 16.92,
+   "sim": 15.457894736842105,
+   "how": "rel",
+   "tol": 0.1,
+   "source": "wyscout",
+   "pass": true
+  },
+  {
+   "key": "longPasses",
+   "label": "Long passes (>= 30 m) per team",
+   "real": 74.99,
+   "sim": 71.6,
+   "how": "rel",
+   "tol": 0.1,
+   "source": "wyscout",
+   "pass": true
+  },
+  {
+   "key": "carries",
+   "label": "Carries and take-ons per team",
+   "real": 37.23,
+   "sim": 35.89868421052632,
+   "how": "rel",
+   "tol": 0.1,
+   "source": "wyscout",
+   "pass": true
+  },
+  {
+   "key": "shots",
+   "label": "Shots per team",
+   "real": 11.921,
+   "sim": 11.488815789473684,
+   "how": "rel",
+   "tol": 0.05,
+   "source": "football-data",
+   "pass": true
+  },
+  {
+   "key": "onTargetShare",
+   "label": "Shots on target",
+   "real": 0.3855,
+   "sim": 0.3950065853518869,
+   "how": "abs",
+   "tol": 0.02,
+   "source": "football-data",
+   "pass": true
+  },
+  {
+   "key": "boxShotShare",
+   "label": "Open-play shots from the box",
+   "real": 0.5687,
+   "sim": 0.5093704949543488,
+   "how": "abs",
+   "tol": 0.02,
+   "source": "wyscout",
+   "pass": false
+  },
+  {
+   "key": "headedShots",
+   "label": "Headed shots per team",
+   "real": 1.8,
+   "sim": 1.632236842105263,
+   "how": "rel",
+   "tol": 0.15,
+   "source": "wyscout",
+   "pass": true
+  },
+  {
+   "key": "tackles",
+   "label": "Tackles per team",
+   "real": 15,
+   "sim": 14.226315789473684,
+   "how": "rel",
+   "tol": 0.15,
+   "source": "estimate",
+   "pass": true
+  },
+  {
+   "key": "interceptions",
+   "label": "Interceptions per team",
+   "real": 10,
+   "sim": 14.79407894736842,
+   "how": "rel",
+   "tol": 0.25,
+   "source": "estimate",
+   "pass": false
+  },
+  {
+   "key": "fouls",
+   "label": "Fouls per team",
+   "real": 12.902,
+   "sim": 13.861184210526316,
+   "how": "rel",
+   "tol": 0.1,
+   "source": "football-data",
+   "pass": true
+  },
+  {
+   "key": "yellow",
+   "label": "Yellow cards per team",
+   "real": 2.181,
+   "sim": 2.3644736842105263,
+   "how": "rel",
+   "tol": 0.1,
+   "source": "football-data",
+   "pass": true
+  },
+  {
+   "key": "redPerMatch",
+   "label": "Red cards per match",
+   "real": 0.208,
+   "sim": 0.2118421052631579,
+   "how": "abs",
+   "tol": 0.05,
+   "source": "football-data",
+   "pass": true
+  },
+  {
+   "key": "corners",
+   "label": "Corners per team",
+   "real": 4.893,
+   "sim": 4.0375,
+   "how": "rel",
+   "tol": 0.1,
+   "source": "football-data",
+   "pass": false
+  },
+  {
+   "key": "penalties",
+   "label": "Penalties per team",
+   "real": 0.17,
+   "sim": 0.10394736842105264,
+   "how": "rel",
+   "tol": 0.25,
+   "source": "wyscout",
+   "pass": false
+  },
+  {
+   "key": "offsides",
+   "label": "Offsides per team",
+   "real": 2.13,
+   "sim": 1.7473684210526317,
+   "how": "rel",
+   "tol": 0.15,
+   "source": "wyscout",
+   "pass": false
+  },
+  {
+   "key": "goalShareDF",
+   "label": "Goals scored by defenders",
+   "real": 0.1348,
+   "sim": 0.139760147601476,
+   "how": "abs",
+   "tol": 0.03,
+   "source": "wyscout",
+   "pass": true
+  },
+  {
+   "key": "goalShareMF",
+   "label": "Goals scored by midfielders",
+   "real": 0.3283,
+   "sim": 0.2679889298892989,
+   "how": "abs",
+   "tol": 0.03,
+   "source": "wyscout",
+   "pass": false
+  },
+  {
+   "key": "goalShareFW",
+   "label": "Goals scored by forwards",
+   "real": 0.5358,
+   "sim": 0.5922509225092251,
+   "how": "abs",
+   "tol": 0.03,
+   "source": "wyscout",
+   "pass": false
+  },
+  {
+   "key": "penaltyConversion",
+   "label": "Penalties scored",
+   "real": 0.77,
+   "sim": 0.7721518987341772,
+   "how": "abs",
+   "tol": 0.04,
+   "source": "estimate",
+   "pass": true
+  },
+  {
+   "key": "freeKickGoalsPerMatch",
+   "label": "Direct free-kick goals per match",
+   "real": 0.04,
+   "sim": 0.02631578947368421,
+   "how": "abs",
+   "tol": 0.015,
+   "source": "estimate",
+   "pass": true
+  },
+  {
+   "key": "lateGoalShare",
+   "label": "Goals after the 75th minute",
+   "real": 0.2,
+   "sim": 0.1981859410430839,
+   "how": "abs",
+   "tol": 0.03,
+   "source": "estimate",
+   "pass": true
+  },
+  {
+   "key": "nilNil",
+   "label": "0-0 draws",
+   "real": 0.0699,
+   "sim": 0.05921052631578947,
+   "how": "abs",
+   "tol": 0.015,
+   "source": "football-data",
+   "pass": true
+  },
+  {
+   "key": "goalsVsForecast",
+   "label": "Goals / forecast goals",
+   "real": 1,
+   "sim": 1.0150995248689723,
+   "how": "abs",
+   "tol": 0.03,
+   "source": "forecast",
+   "pass": true
+  },
+  {
+   "key": "forecastSlope",
+   "label": "Goal difference vs forecast (slope)",
+   "real": 1,
+   "sim": 0.9701076713957778,
+   "how": "range",
+   "tol": [
+    0.93,
+    1.05
+   ],
+   "source": "forecast",
+   "pass": true
+  },
+  {
+   "key": "homeVsForecast",
+   "label": "Home wins minus forecast",
+   "real": 0,
+   "sim": 0.021797894736842162,
+   "how": "abs",
+   "tol": 0.035,
+   "source": "forecast",
+   "pass": true
+  },
+  {
+   "key": "drawVsForecast",
+   "label": "Draws minus forecast",
+   "real": 0,
+   "sim": -0.0009339473684208299,
+   "how": "abs",
+   "tol": 0.035,
+   "source": "forecast",
+   "pass": true
+  },
+  {
+   "key": "awayVsForecast",
+   "label": "Away wins minus forecast",
+   "real": 0,
+   "sim": -0.020863421052631694,
+   "how": "abs",
+   "tol": 0.035,
+   "source": "forecast",
+   "pass": true
+  }
+ ]
+}

@@ -6,34 +6,42 @@
   "seed": 11,
   "matches": 760,
   "before": {
-   "loss": 24.866,
-   "pass": 27,
+   "loss": 42.968,
+   "pass": 25,
    "failing": [
+    "shots",
+    "headedShots",
     "interceptions",
-    "freeKickGoalsPerMatch",
+    "goalShareDF",
+    "goalShareMF",
+    "nilNil",
     "winDFdeep",
     "winMFdeep",
     "winMFhigh",
     "winFWhigh",
-    "homeVsForecast"
+    "goalsVsForecast",
+    "drawVsForecast"
    ]
   },
   "after": {
-   "loss": 25.818,
+   "loss": 35.806,
    "pass": 22,
    "failing": [
-    "boxShotShare",
+    "crosses",
+    "headedShots",
+    "tackles",
     "interceptions",
-    "fouls",
-    "offsides",
-    "freeKickGoalsPerMatch",
+    "corners",
+    "goalShareDF",
+    "goalShareFW",
     "nilNil",
     "winDFdeep",
     "winMFhigh",
     "winFWhigh",
     "clearDF",
     "goalsVsForecast",
-    "drawVsForecast"
+    "forecastSlope",
+    "homeVsForecast"
    ]
   }
  },
@@ -70,193 +78,193 @@
   "def_pull_FW": 0.014432,
   "shotResponse": 2.6727,
   "finishResponse": 1,
-  "finishScale": 0.53
+  "finishScale": 0.515
  },
  "trained": {
-  "shotScale": 0.87256,
+  "shotScale": 0.82836,
   "boxShotScale": 0.85,
-  "carryScale": 1.6665,
-  "riskWeight": 3.3815,
-  "lengthBias": 0.69337,
-  "crossBias": -0.49342,
-  "offsideWeight": 0.079897,
-  "successShift": 0.36267,
-  "foulRate": 0.025369,
-  "foulBoxRate": 0.010102,
-  "cardRate": 0.19687,
-  "savedMissRate": 0.29855,
-  "shotDF": 1.3659,
-  "shotMF": 0.42184,
-  "cornerWin": 0.69291,
-  "cornerDF": 6,
-  "freeKickShot": 0.9,
-  "tt_parry": 0.69254,
-  "tt_boxForward": -0.65343,
-  "tt_boxMidfield": 1.3991,
-  "tt_lateRuns": 0.7415,
-  "tt_outsideShot": 1.2087,
-  "tt_receiverDuel": 8.4613,
-  "tt_straightRed": 0.0010297,
-  "def_follow_DF": 0.50397,
-  "def_follow_MF": 0.70906,
-  "def_follow_FW": 0.6962,
-  "def_pull_DF": 0.030488,
-  "def_pull_MF": 0.41012,
-  "def_pull_FW": 0.01253,
-  "shotResponse": 2.4138,
-  "finishResponse": 0.90221,
-  "finishScale": 0.59337
+  "carryScale": 1.8227,
+  "riskWeight": 4.2871,
+  "lengthBias": 0.70288,
+  "crossBias": -1,
+  "offsideWeight": 0.12972,
+  "successShift": 0.17334,
+  "foulRate": 0.028217,
+  "foulBoxRate": 0.016107,
+  "cardRate": 0.18552,
+  "savedMissRate": 0.29675,
+  "shotDF": 1.7555,
+  "shotMF": 0.50239,
+  "cornerWin": 0.60957,
+  "cornerDF": 5.3726,
+  "freeKickShot": 0.8145,
+  "tt_parry": 0.75951,
+  "tt_boxForward": -0.70701,
+  "tt_boxMidfield": 1.0344,
+  "tt_lateRuns": 0.66593,
+  "tt_outsideShot": 1.131,
+  "tt_receiverDuel": 8.8797,
+  "tt_straightRed": 0.0011728,
+  "def_follow_DF": 0.48171,
+  "def_follow_MF": 0.67076,
+  "def_follow_FW": 0.69383,
+  "def_pull_DF": 0.018115,
+  "def_pull_MF": 0.42657,
+  "def_pull_FW": 0.010216,
+  "shotResponse": 2.6643,
+  "finishResponse": 1.1554,
+  "finishScale": 0.51721
  },
  "log": [
   {
    "generation": 0,
    "sigma": 0.0372,
-   "best": 31.912,
-   "mean": 28.513
+   "best": 37.85,
+   "mean": 42.922
   },
   {
    "generation": 1,
-   "sigma": 0.0354,
-   "best": 34.536,
-   "mean": 36.802
+   "sigma": 0.0356,
+   "best": 42.787,
+   "mean": 41.507
   },
   {
    "generation": 2,
-   "sigma": 0.0337,
-   "best": 33.623,
-   "mean": 36.769
+   "sigma": 0.0346,
+   "best": 40.891,
+   "mean": 34.958
   },
   {
    "generation": 3,
-   "sigma": 0.0326,
-   "best": 25.707,
-   "mean": 23.79
+   "sigma": 0.0338,
+   "best": 39.637,
+   "mean": 34.472
   },
   {
    "generation": 4,
-   "sigma": 0.0315,
-   "best": 29.867,
-   "mean": 29.942
+   "sigma": 0.0336,
+   "best": 42.671,
+   "mean": 37.96
   },
   {
    "generation": 5,
-   "sigma": 0.0306,
-   "best": 26.027,
-   "mean": 24.633
+   "sigma": 0.0334,
+   "best": 42.492,
+   "mean": 46.345
   },
   {
    "generation": 6,
-   "sigma": 0.0303,
-   "best": 30.721,
-   "mean": 26.289
+   "sigma": 0.0334,
+   "best": 37.355,
+   "mean": 39.752
   },
   {
    "generation": 7,
-   "sigma": 0.0303,
-   "best": 26.932,
-   "mean": 27.089
+   "sigma": 0.0334,
+   "best": 43.63,
+   "mean": 44.962
   },
   {
    "generation": 8,
-   "sigma": 0.031,
-   "best": 30.011,
-   "mean": 33.841
+   "sigma": 0.0332,
+   "best": 47.065,
+   "mean": 51.959
   },
   {
    "generation": 9,
-   "sigma": 0.0309,
-   "best": 26.591,
-   "mean": 26.043
+   "sigma": 0.0324,
+   "best": 42.121,
+   "mean": 37.904
   },
   {
    "generation": 10,
-   "sigma": 0.0307,
-   "best": 23.612,
-   "mean": 25.634
+   "sigma": 0.0314,
+   "best": 41.142,
+   "mean": 39.556
   },
   {
    "generation": 11,
-   "sigma": 0.0303,
-   "best": 25.357,
-   "mean": 32.828
+   "sigma": 0.0311,
+   "best": 42.782,
+   "mean": 36.101
   },
   {
    "generation": 12,
-   "sigma": 0.0297,
-   "best": 21.856,
-   "mean": 21.628
+   "sigma": 0.0311,
+   "best": 43.041,
+   "mean": 43.714
   },
   {
    "generation": 13,
-   "sigma": 0.029,
-   "best": 26.712,
-   "mean": 25.901
+   "sigma": 0.0309,
+   "best": 39.664,
+   "mean": 39.865
   },
   {
    "generation": 14,
-   "sigma": 0.0278,
-   "best": 28.33,
-   "mean": 28.327
+   "sigma": 0.0307,
+   "best": 40.075,
+   "mean": 44.749
   },
   {
    "generation": 15,
-   "sigma": 0.027,
-   "best": 22.18,
-   "mean": 29.257
+   "sigma": 0.0306,
+   "best": 46.426,
+   "mean": 37.31
   },
   {
    "generation": 16,
-   "sigma": 0.0262,
-   "best": 23.107,
-   "mean": 30.506
+   "sigma": 0.0303,
+   "best": 38.411,
+   "mean": 44.158
   },
   {
    "generation": 17,
-   "sigma": 0.0256,
-   "best": 28.463,
-   "mean": 29.16
+   "sigma": 0.0295,
+   "best": 45.72,
+   "mean": 44.903
   },
   {
    "generation": 18,
-   "sigma": 0.0252,
-   "best": 27.305,
-   "mean": 27.053
+   "sigma": 0.0289,
+   "best": 35.794,
+   "mean": 40.064
   },
   {
    "generation": 19,
-   "sigma": 0.0253,
-   "best": 25.784,
-   "mean": 28.724
+   "sigma": 0.028,
+   "best": 36.277,
+   "mean": 38.629
   },
   {
    "generation": 20,
-   "sigma": 0.025,
-   "best": 26.584,
-   "mean": 33.527
+   "sigma": 0.0269,
+   "best": 40.635,
+   "mean": 37.442
   },
   {
    "generation": 21,
-   "sigma": 0.025,
-   "best": 29.029,
-   "mean": 30.244
+   "sigma": 0.026,
+   "best": 34.855,
+   "mean": 37.761
   },
   {
    "generation": 22,
-   "sigma": 0.025,
-   "best": 26.526,
-   "mean": 27.66
+   "sigma": 0.0253,
+   "best": 34.933,
+   "mean": 32.895
   },
   {
    "generation": 23,
-   "sigma": 0.0249,
-   "best": 23.484,
-   "mean": 23.932
+   "sigma": 0.025,
+   "best": 39.99,
+   "mean": 30.954
   },
   {
    "generation": 24,
    "sigma": 0.0247,
-   "best": 25.126,
-   "mean": 25.962
+   "best": 38.958,
+   "mean": 39.219
   }
  ]
 }

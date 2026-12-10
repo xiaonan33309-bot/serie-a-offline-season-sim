@@ -1,0 +1,83 @@
+{
+ "source": "Wyscout public match events 2017/18 (Pappalardo et al. 2019, CC BY 4.0)",
+ "fiveLeagues": {
+  "matches": 1826,
+  "corner": {
+   "perTeam": 4.978,
+   "shotPerCorner": 0.2724,
+   "goalPerCorner": 0.0249,
+   "headerShare": 0.4837,
+   "shotRoles": {
+    "DF": 0.4248,
+    "MF": 0.3236,
+    "FW": 0.251
+   },
+   "finish": {
+    "DF": 1.102,
+    "MF": 0.641,
+    "FW": 1.293
+   }
+  },
+  "freeKick": {
+   "bands": [
+    74,
+    80,
+    85,
+    90
+   ],
+   "direct": [
+    0.47,
+    0.826,
+    0.957,
+    0.348
+   ],
+   "shots": 2038,
+   "goals": 126,
+   "xg": {
+    "intercept": -0.8921,
+    "dist": -0.06595
+   },
+   "goalsPerMatch": 0.069
+  }
+ },
+ "serieA": {
+  "matches": 380,
+  "corner": {
+   "perTeam": 5.153,
+   "shotPerCorner": 0.2753,
+   "goalPerCorner": 0.0235,
+   "headerShare": 0.4731,
+   "shotRoles": {
+    "DF": 0.3887,
+    "MF": 0.3404,
+    "FW": 0.2709
+   },
+   "finish": {
+    "DF": 1.37,
+    "MF": 0.575,
+    "FW": 1.003
+   }
+  },
+  "freeKick": {
+   "bands": [
+    74,
+    80,
+    85,
+    90
+   ],
+   "direct": [
+    0.459,
+    0.858,
+    1.0,
+    0.5
+   ],
+   "shots": 415,
+   "goals": 36,
+   "xg": {
+    "intercept": -1.7132,
+    "dist": -0.0232
+   },
+   "goalsPerMatch": 0.0947
+  }
+ }
+}

@@ -337,6 +337,10 @@ struct Matchday:View {
                         MatchdayLineupBoard(club:team, fixture:nil, editable:true)
                             .background(Ink.forest, in: RoundedRectangle(cornerRadius:16))
                     }
+                    ClubHubTiles(club:team)
+                    if let featured,active.isEmpty,!l.saved.contains(where:{$0.id==featured.id}) {
+                        OpponentScoutCard(fixture:featured,club:team)
+                    }
                     if hasResults { MatchdayClubForm(club:team) } else { squadPreview(team) }
                     MatchdayNewsView(preview:true)
                     if !following.isEmpty { upcomingList(following,team:team) }
@@ -1182,6 +1186,46 @@ struct LineupView:View{
         draft.shape=shape
         save()
     }
+    /// Pre-match team instructions (FM's tactics screen): saved with the lineup and
+    /// used from kickoff; they can still be changed during the match.
+    private var preMatchInstructions:some View{
+        let text=InstructionText(l:l)
+        let current=draft.instructions ?? TeamInstructions()
+        return Section{
+            ForEach(TeamInstructions.keys,id:\.self){key in
+                VStack(alignment:.leading,spacing:6){
+                    Text(text.title(key)).font(.subheadline.weight(.semibold))
+                    Picker(text.title(key),selection:Binding(get:{current[key]},set:{value in
+                        var next=current;next[key]=value
+                        draft.instructions=next==TeamInstructions() ? nil:next
+                        save()
+                    })){
+                        ForEach([-1,0,1],id:\.self){value in Text(text.option(key,value)).tag(value)}
+                    }.pickerStyle(.segmented).labelsHidden()
+                        .accessibilityIdentifier("lineup.instructions."+key)
+                    if current[key] != 0 {
+                        Text(text.effect(key,current[key])).font(.caption).foregroundStyle(Ink.quiet)
+                    }
+                }.padding(.vertical,4)
+            }
+            if draft.instructions != nil {
+                Button(l.tr("全部恢复均衡","Reset to balanced","すべて標準に戻す")){draft.instructions=nil;save()}
+            }
+        }header:{
+            HStack{
+                Text(l.tr("赛前战术","Match plan","試合前の戦術"))
+                Spacer()
+                Text(summary(current)).font(.caption).textCase(nil)
+            }
+        }footer:{
+            Text(l.tr("开赛时按这里的设置执行，比赛中仍可随时调整。","Your side starts the match with these instructions. You can still change them during the match.","キックオフからこの設定で戦います。試合中も変更できます。"))
+        }
+    }
+    private func summary(_ i:TeamInstructions)->String{
+        let text=InstructionText(l:l)
+        let changed=TeamInstructions.keys.filter{i[$0] != 0}.map{text.option($0,i[$0])}
+        return changed.isEmpty ? l.tr("均衡","Balanced","標準") : changed.joined(separator:" · ")
+    }
     private func lineupForm(kickoff:Double?)->some View{
         List{
             Section {
@@ -1240,6 +1284,7 @@ struct LineupView:View{
                     }
                 }
             }
+            preMatchInstructions
             NavigationLink(l.tr("球员资料、特点与伤停","Player profiles, traits & availability","選手の詳細・特徴・出場可否")){RosterView(club:club)}
             Section {
                 if let kickoff {

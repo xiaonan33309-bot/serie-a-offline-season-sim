@@ -442,6 +442,8 @@ struct Draft: Codable {
     var shape = "4-3-3"
     var ids: [String?] = []
     var bench: [String]?
+    /// Team instructions chosen before kickoff; the engine starts the match with them.
+    var instructions: TeamInstructions?
 }
 struct ReportPlayer: Codable, Identifiable, Named {
     let id, en, club, role: String

@@ -38,6 +38,21 @@ import WebKit
 }
 
 final class DeviceTests:XCTestCase {
+    func testSeasonTargetFollowsThePowerRankingAndProjectionSetsItsStatus() {
+        XCTAssertEqual([1,2,4,5,7,8,10,11,14,15,20].map(SeasonObjective.target(forExpectedPlace:)),[1,4,4,7,7,10,10,14,14,17,17])
+        XCTAssertEqual(SeasonObjective(target:4,expected:3,projected:4,projectedPoints:70).status,.onTrack)
+        XCTAssertEqual(SeasonObjective(target:4,expected:3,projected:6,projectedPoints:62).status,.close)
+        XCTAssertEqual(SeasonObjective(target:17,expected:16,projected:19,projectedPoints:30).status,.behind)
+    }
+
+    func testDraftKeepsItsPreMatchInstructionsAndOlderDraftsStillDecode() throws {
+        let old=try JSONDecoder().decode(Draft.self,from:Data(#"{"shape":"4-4-2","ids":[]}"#.utf8))
+        XCTAssertNil(old.instructions)
+        var draft=Draft();draft.instructions=TeamInstructions();draft.instructions?.mentality=1
+        let copy=try JSONDecoder().decode(Draft.self,from:JSONEncoder().encode(draft))
+        XCTAssertEqual(copy.instructions?.mentality,1)
+    }
+
     @MainActor func testRealReportEventRowsKeepSourceNamesAndAddedTime() throws {
         let raw=Data(try Runtime.resource("season","json").utf8)
         let season=try JSONDecoder().decode(Season.self,from:raw)

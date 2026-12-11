@@ -313,6 +313,7 @@ struct MatchLineupView: View {
     @State private var pairs:[SwapChoice]=[]
     @State private var picked:Pick?
     @State private var error=""
+    @State private var fits:[Double?]=[]
 
     private var game:LiveGame?{
         guard let g=matchDisplay.game,g.fixture==fixture,l.canControl(g) else{return nil}
@@ -475,6 +476,10 @@ struct MatchLineupView: View {
                 }
             }
         }
+        .onChange(of:[shape]+ids.map{$0 ?? ""},initial:true){_,_ in
+            guard let g=game,!ids.isEmpty else{fits=[];return}
+            fits=l.positionFits(fixture,side:g.controlled,shape:shape,ids:ids)
+        }
         .onChange(of:game.map{liveIDs($0.teams[$0.controlled])},initial:true){_,live in
             guard let live,let g=game else{return}
             if ids.isEmpty {reset(g.teams[g.controlled])}
@@ -524,7 +529,9 @@ struct MatchLineupView: View {
         let p=player(id,team),vacant=p==nil || injuredVacancy(id,team)
         let selected=picked == .slot(slot)
         let keeper=slot==0
-        let offRole=p.map{$0.role != slotRole(slot) && $0.role != "UNK" && !vacant} ?? false
+        // Under half a percent is within the noise of the fitted curve, so it is not flagged.
+        let drop=!vacant && fits.indices.contains(slot) ? fits[slot].flatMap{$0>=0.5 ? $0:nil}:nil
+        let pct=drop.map{String(format:"%.1f",$0)}
         Button{ if let g=game {tapSlot(slot,team,g)} }label:{
             VStack(spacing:2){
                 ZStack(alignment:.topTrailing){
@@ -549,13 +556,15 @@ struct MatchLineupView: View {
                     Capsule().fill(.white.opacity(0.25)).frame(width:34,height:3)
                         .overlay(alignment:.leading){Capsule().fill(fitness>=70 ? Ink.leaf:fitness>=50 ? .yellow:.orange).frame(width:34*CGFloat(fitness)/100,height:3)}
                 }
-                if offRole {
-                    Text(l.tr("非本位","Out of position","本職外")).font(.system(size:9,weight:.semibold)).foregroundStyle(.orange)
+                if let pct {
+                    Text(l.tr("非本位","Out of position","本職外")+" −\(pct)%")
+                        .font(.system(size:9,weight:.semibold).monospacedDigit()).foregroundStyle(.orange)
+                        .lineLimit(1).minimumScaleFactor(0.7)
                 }
             }.frame(width:80).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel(Text(vacant ? l.tr("空位","Vacant position","空きポジション"):p.map{"#\($0.number ?? 0) \($0.name(l.language))"} ?? ""))
-            .accessibilityValue(Text(positionName(slotRole(slot),l:l)))
+            .accessibilityValue(Text([positionName(slotRole(slot),l:l),pct.map{l.tr("非本位，能力下降 \($0)%","Out of position, ability −\($0)%","本職外、能力 −\($0)%")}].compactMap{$0}.joined(separator:", ")))
             .accessibilityAddTraits(selected ? .isSelected:[])
     }
     private func shortName(_ p:ActivePlayer?)->String{

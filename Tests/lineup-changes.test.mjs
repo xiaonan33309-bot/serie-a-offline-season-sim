@@ -57,3 +57,26 @@ test('a substitution queued before a position change enters the slot its player 
   while(s.pending[0]&&s.phase==='playing')Engine.advance(s,s.start+s.next);
   assert.equal(t.ids[8],sub);
 });
+test('out of position: the fitted curve lowers pass and duel skill, and it returns when he moves back',()=>{
+  const s=game(),t=s.teams[0];
+  assert.equal(s.positionVersion,1);
+  const back=t.ids[2],striker=t.ids[10];
+  const base={...t.squad[back].baseSkill};
+  assert.ok(t.squad[back].skill.pass<=base.pass+1e-12);
+  Engine.tactics(s,0,'lineup',{ids:swapped(t.ids,2,10)});
+  const moved=t.squad[back];
+  assert.ok(moved.skill.pass<base.pass-.005,'defender up front passes worse');
+  assert.ok(moved.skill.work<base.work-.005,'and wins fewer duels');
+  assert.ok(t.squad[striker].skill.work<t.squad[striker].baseSkill.work);
+  const worst=Math.min(...s.positionModel.pass);
+  assert.ok(base.pass-moved.skill.pass<=-worst+1e-12,'never more than the fitted curve');
+  Engine.tactics(s,0,'lineup',{ids:swapped(t.ids,2,10)});
+  assert.deepEqual(t.squad[back].skill,{...base,pass:base.pass+(t.squad[back].positionFit?.pass??0),work:base.work+(t.squad[back].positionFit?.duel??0),finish:base.finish*(1+(t.squad[back].positionFit?.pass??0)/.8)});
+});
+test('a match started before the position model keeps its players as they were',()=>{
+  const s=game(),t=s.teams[0];
+  delete s.positionVersion;
+  const skill={...t.squad[t.ids[2]].skill};
+  Engine.tactics(s,0,'lineup',{ids:swapped(t.ids,2,10)});
+  assert.deepEqual(t.squad[t.ids[10]].skill,skill);
+});

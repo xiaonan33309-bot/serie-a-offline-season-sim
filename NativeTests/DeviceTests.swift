@@ -1367,12 +1367,12 @@ extension DeviceTests {
         try await captureStoreScreen("SimReport-375", view: ReportView(sim: true, id: fixture.id, openedPlayer: player),
                                      store: store, display: display, viewport: phone)
         try await captureStoreScreen("Flow-05-Match",view:MatchRoom(),store:store,display:display,requiresPitch:true,viewport:phone)
-        try await captureStoreScreen("Flow-07-Substitution",view:SubstitutionView(fixture:fixture.id),store:store,display:display,viewport:phone)
+        try await captureStoreScreen("Flow-07-Substitution",view:MatchLineupView(fixture:fixture.id),store:store,display:display,viewport:phone)
         try await captureStoreScreen("Flow-08-FullTime",view:MatchRoom(),store:store,display:MatchDisplay(capturing:final),requiresPitch:true,viewport:phone)
         try await captureStoreScreen("MatchReplay-375", view: MatchReplayPlayer(timeline: replay),
                                      store: store, display: display, requiresPitch: true,
                                      viewport: CGSize(width: 375, height: 812))
-        try await captureStoreScreen("Formation-375", view: MatchFormationView(fixture: fixture.id),
+        try await captureStoreScreen("Formation-375", view: MatchLineupView(fixture: fixture.id),
                                      store: store, display: display, viewport: CGSize(width: 375, height: 812))
         let languages: [(Language, String)] = [(.en, "en-US"), (.zh, "zh-Hans"), (.ja, "ja")]
         for (language, tag) in languages {

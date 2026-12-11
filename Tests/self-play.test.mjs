@@ -92,5 +92,5 @@ test('a level-4 policy can carry the network, the defensive block and play-type 
   assert.equal(Engine.withPolicy(model,{...ok,net:{...net,dest:{...net.dest,lin:net.dest.lin.map(()=>NaN)}}}),null);
   assert.equal(Engine.withPolicy(model,{...ok,defence:{block:{...block,follow:{...block.follow,MF:3}}}}),null);
   assert.equal(Engine.withPolicy(model,{...ok,tactics:{teleport:1}}),null);
-  assert.equal(Engine.withPolicy(model,{...ok,requires:5}),null,'needs a newer engine');
+  assert.equal(Engine.withPolicy(model,{...ok,requires:Engine.policyLevel+1}),null,'needs a newer engine');
 });

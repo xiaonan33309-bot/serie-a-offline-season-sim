@@ -15,12 +15,15 @@ if(!meta?.version)throw Error('model.json has no self-play version: run Tools/se
 const policy={format:1,version:meta.version,requires:Engine.policyLevel,trainedAt:meta.trainedAt,engine:pm.engine,
   strength:{shotResponse:model.strengthResponse.shotResponse,finishResponse:model.strengthResponse.finishResponse,finishScale:model.strengthResponse.finishScale},
   // Policy level 4 and up: the play-type tactics tuned together with the network.
-  ...(Engine.policyLevel>=4&&model.playTypes?.tactics?{tactics:Object.fromEntries(['parry','blockSpill','boxForward','boxMidfield','lateRuns','outsideShot','receiverDuel','straightRed','highHeader','lowHeader','landingRecovery']
+  ...(Engine.policyLevel>=4&&model.playTypes?.tactics?{tactics:Object.fromEntries(['parry','blockSpill','boxForward','boxMidfield','lateRuns','outsideShot','receiverDuel','straightRed','highHeader','lowHeader','landingRecovery',
+    ...(Engine.policyLevel>=5?['longShotAppetite','boxFree','penaltyBase','freeKickOdds','lateOpen','lateShots']:[])]
     .filter(k=>Number.isFinite(model.playTypes.tactics[k])).map(k=>[k,model.playTypes.tactics[k]]))}:{}),
   // Level 4: the learned network and the defensive block travel with the policy too.
   ...(Engine.policyLevel>=4&&pm.net?{net:pm.net}:{}),
   ...(Engine.policyLevel>=4&&model.defenceModel?.block?{defence:{block:model.defenceModel.block}}:{}),
   ...(Engine.policyLevel>=4&&model.setPieces?{setPieces:{corner:model.setPieces.corner,freeKick:model.setPieces.freeKick}}:{}),
+  // Level 5: team-centred player abilities.
+  ...(Engine.policyLevel>=5&&model.abilityModel?{ability:{centre:model.abilityModel.centre,...(model.abilityModel.centreSkill!==undefined?{centreSkill:model.abilityModel.centreSkill}:{}),skill:model.abilityModel.skill}}:{}),
   training:{method:meta.method,sources:meta.sources,lossBefore:meta.lossBefore,lossAfter:meta.lossAfter}};
 // The app runs the same check; refuse to publish what it would refuse to install.
 if(!Engine.withPolicy({...model,processModel:{...pm,selfPlay:{version:meta.version-1}}},policy))throw Error('policy fails the engine checks');

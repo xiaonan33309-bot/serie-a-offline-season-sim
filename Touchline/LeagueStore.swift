@@ -1298,6 +1298,9 @@ final class LeagueStore: ObservableObject {
         if let id{lastReport=(sim,id,rows)}
         return rows
     }
+    func fixtureReports(_ sim:Bool)->[(fixture:String,row:ReportPlayer)] {
+        (try? db?.reportRows(sim ? "sim":"real")) ?? []
+    }
     func appearances(_ sim:Bool,_ player:String)->[String:ReportPlayer] {
         if let hit=lastHistory,hit.sim==sim,hit.id==player{return hit.rows}
         guard let rows=try? db?.appearances(sim ? "sim":"real",player:player) else{return [:]}

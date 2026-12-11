@@ -66,6 +66,19 @@ g.Device={
   },
   restore(raw){const s=JSON.parse(raw);if(s.version!==1)throw Error('version');sessions.set(s.fixture,s);return s.fixture},
   tick(id,now){return brief(...sessionAt(id,now))},
+  // Ability lost by each player in a planned lineup (percent, one decimal); null where none.
+  positionFits(id,side,shape,ids){
+    const s=sessions.get(id);
+    if(!s||![0,1].includes(side)||!Array.isArray(ids))throw Error('missing');
+    const t=s.teams[side];
+    return ids.map((pid,index)=>{
+      const p=pid&&t.squad[pid];
+      if(s.positionVersion!==1||!p)return null;
+      const fit=Engine.positionFit(s.positionModel,p,shape,index),base=p.baseSkill||p.skill;
+      const drop=-50*(fit.pass/base.pass+fit.duel/base.work);
+      return drop>=.05?Math.round(drop*10)/10:null;
+    });
+  },
   tickDisplay(id,now,previous){
     const [s,at]=sessionAt(id,now),timing=clock(s,at);
     // Between event boundaries the real-time clock advances independently of the teams and ball path.

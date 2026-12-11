@@ -24,8 +24,9 @@ test('player abilities are centred within each squad, so club strength comes fro
       const dev=ps.filter(p=>norms[p.ratings.group]?.[k]!==undefined).map(p=>p.ratings.attrs[k]-norms[p.ratings.group][k]);
       assert.ok(Math.abs(dev.reduce((a,b)=>a+b,0)/dev.length)<1e-9,k);
     }
+    // Centring sets each player's own skill (baseSkill); the slot he plays in moves it from there.
     for(const role of ['DF','MF','FW']){
-      const v=Object.values(t.squad).filter(p=>p.role===role).map(p=>p.skill.finish);
+      const v=Object.values(t.squad).filter(p=>p.role===role).map(p=>(p.baseSkill??p.skill).finish);
       assert.ok(Math.abs(v.reduce((a,b)=>a+b,0)/v.length-model.abilityModel.skill[role].finish)<1e-9,role);
     }
   }

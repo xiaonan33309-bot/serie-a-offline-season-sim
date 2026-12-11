@@ -773,7 +773,15 @@ struct MatchInstructionsView: View {
             }
         }
     }
-    private func title(_ key:String)->String {
+    private func title(_ key:String)->String { InstructionText(l:l).title(key) }
+    private func option(_ key:String,_ value:Int)->String { InstructionText(l:l).option(key,value) }
+    private func effect(_ key:String,_ value:Int)->String { InstructionText(l:l).effect(key,value) }
+}
+/// Names and explanations of the team instructions, shared by the in-match panel and
+/// the pre-match tactics on the lineup screen.
+@MainActor struct InstructionText {
+    let l: LeagueStore
+    func title(_ key:String)->String {
         switch key {
         case "mentality": l.tr("心态","Mentality","メンタリティ")
         case "pressing": l.tr("逼抢","Pressing","プレス")
@@ -783,7 +791,7 @@ struct MatchInstructionsView: View {
         default: l.tr("宽度","Width","幅")
         }
     }
-    private func option(_ key:String,_ value:Int)->String {
+    func option(_ key:String,_ value:Int)->String {
         switch (key,value) {
         case ("mentality",-1): l.tr("防守","Defensive","守備的")
         case ("mentality",1): l.tr("进攻","Attacking","攻撃的")
@@ -800,7 +808,7 @@ struct MatchInstructionsView: View {
         default: l.tr("均衡","Balanced","標準")
         }
     }
-    private func effect(_ key:String,_ value:Int)->String {
+    func effect(_ key:String,_ value:Int)->String {
         switch (key,value) {
         case ("mentality",-1): l.tr("对手机会更少、质量更低，但自己也很难创造机会。适合弱队守住比分。","Fewer and poorer chances for the opponent, but fewer for you too. Suits an underdog or protecting a lead.","相手の決定機は減るが、自分たちのチャンスも減る。格下や逃げ切りに向く。")
         case ("mentality",1): l.tr("射门更多，但身后空当更大，对手反击质量更高。适合强队或落后时追分。","More shots, but more space behind and better counter-attacks against you. Suits a favourite or chasing a goal.","シュートは増えるが背後のスペースが広がり、カウンターの質が上がる。格上や追う展開に向く。")

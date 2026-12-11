@@ -530,7 +530,8 @@ struct MatchLineupView: View {
         let selected=picked == .slot(slot)
         let keeper=slot==0
         // Under half a percent is within the noise of the fitted curve, so it is not flagged.
-        let drop=!vacant && fits.indices.contains(slot) ? fits[slot].flatMap{$0>=0.5 ? $0:nil}:nil
+        let flagged=fits.indices.contains(slot) ? fits[slot].flatMap{$0 >= 0.5 ? $0:nil}:nil
+        let drop=vacant ? nil:flagged
         let pct=drop.map{String(format:"%.1f",$0)}
         Button{ if let g=game {tapSlot(slot,team,g)} }label:{
             VStack(spacing:2){

@@ -46,8 +46,8 @@ kept only if it beats the starting settings there.
 """)
 code("""
 #@title Settings
-GENERATIONS = 50  #@param {type:"integer"}
-MATCHES_PER_GENERATION = 380  #@param {type:"integer"}
+GENERATIONS = 40  #@param {type:"integer"}
+MATCHES_PER_GENERATION = 760  #@param {type:"integer"}
 SIGMA = 0.04  #@param {type:"number"}
 USE_DRIVE = False  #@param {type:"boolean"}
 """)
@@ -103,7 +103,7 @@ code(f'BUNDLE = "{bundle}"', cellView='form')
 # The bundle cell is defined last in the file but must run first: move it to the top.
 cells.insert(1, cells.pop())
 
-nb = {'nbformat': 4, 'nbformat_minor': 0, 'metadata': {'colab': {'provenance': []}, 'kernelspec': {'name': 'python3', 'display_name': 'Python 3'}}, 'cells': cells}
+nb = {'nbformat': 4, 'nbformat_minor': 0, 'metadata': {'colab': {'provenance': [], 'machine_shape': 'hm'}, 'kernelspec': {'name': 'python3', 'display_name': 'Python 3'}}, 'cells': cells}
 out = os.path.join(ROOT, 'Tools/colab/touchline-card-train.ipynb')
 json.dump(nb, open(out, 'w'), indent=1)
 print(out, os.path.getsize(out), 'bytes')

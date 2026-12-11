@@ -34,8 +34,10 @@ export const knobs=[
   ['tt_parry',.2,.9,false],['tt_boxForward',-1,1,false],['tt_boxMidfield',-.5,1.5,false],['tt_lateRuns',0,1.2,false],
   ['tt_outsideShot',.6,2,true],['tt_receiverDuel',2,10,false],['tt_straightRed',.0005,.004,true],
   // Defensive block (model.defenceModel.block): how far each line follows the ball, and how hard it closes towards it.
-  ['def_follow_DF',.1,.7,false],['def_follow_MF',.1,1,false],['def_follow_FW',0,1,false],['def_pull_DF',0,.5,false],['def_pull_MF',0,.8,false],['def_pull_FW',0,.6,false],
+  ['def_follow_DF',.1,.8,false],['def_follow_MF',.1,1.2,false],['def_follow_FW',0,1.2,false],['def_pull_DF',0,.5,false],['def_pull_MF',0,.8,false],['def_pull_FW',0,.6,false],
   ['def_push_DF',-.2,1.2,false],['def_push_MF',-.5,1,false],['def_push_FW',-.8,.6,false],
+  // Deepest point of the back line: decides whether defenders or midfielders win the ball near their own goal.
+  ['def_floor_DF',0,12,false],
   // Late game and long shots: tiring defences after the hour, appetite for shots from range.
   ['tt_lateOpen',0,.8,false],['tt_lateShots',0,.8,false],['tt_longShotAppetite',0,.45,false],
   ['shotResponse',.5,3.5,true],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];

@@ -913,6 +913,7 @@ struct MyClubView:View {
     private enum ClubDestination:Hashable { case change, browse }
     @State private var destination:ClubDestination?
 
+    @AppStorage("rosterSort") private var sort=RosterSort.number
     var body:some View {
         List {
             if let club=league.club(league.clubID) {
@@ -921,9 +922,15 @@ struct MyClubView:View {
                         clubCard(club)
                             .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
                             .listRowBackground(Ink.forest)
+                        NavigationLink { SquadDepthView(club:club) } label: {
+                            Label(league.tr("阵容深度","Squad depth","選手層"),systemImage:"square.stack.3d.up")
+                        }.accessibilityIdentifier("club.depth")
+                        Picker(league.tr("名单排序","Sort squad","並べ替え"),selection:$sort){
+                            ForEach(RosterSort.allCases){Text($0.title(league)).tag($0)}
+                        }
                     }
                 }
-                ClubRosterRows(club:club,search:search)
+                ClubRosterRows(club:club,search:search,sort:sort)
             }
         }
         .listStyle(.plain).navigationBarTitleDisplayMode(.inline)
@@ -1008,14 +1015,24 @@ struct RosterView:View{
     let club:Club
     @State private var search=""
     @AppStorage("rosterCards") private var cards=false
+    @AppStorage("rosterSort") private var sort=RosterSort.number
     var body:some View{
         Group {
             if cards { ClubCardWall(club:club,search:search) }
-            else { List { ClubRosterRows(club:club,search:search) }.listStyle(.plain) }
+            else { List { ClubRosterRows(club:club,search:search,sort:sort) }.listStyle(.plain) }
         }
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(club.name(l.language)).searchable(text:$search,prompt:l.tr("搜索球员","Find a player","選手を検索"))
             .toolbar {
+                ToolbarItem(placement:.topBarTrailing) {
+                    Menu {
+                        Picker(l.tr("排序","Sort","並べ替え"),selection:$sort){
+                            ForEach(RosterSort.allCases){Text($0.title(l)).tag($0)}
+                        }
+                        NavigationLink{SquadDepthView(club:club)}label:{Label(l.tr("阵容深度","Squad depth","選手層"),systemImage:"square.stack.3d.up")}
+                    } label: { Image(systemName:"arrow.up.arrow.down.circle") }
+                    .accessibilityLabel(l.tr("排序与阵容深度","Sort and depth","並べ替えと選手層"))
+                }
                 ToolbarItem(placement:.topBarTrailing) {
                     Button { withAnimation{cards.toggle()} } label: {
                         Image(systemName:cards ? "list.bullet" : "square.grid.3x2.fill")
@@ -1058,10 +1075,11 @@ private struct ClubRosterRows:View {
     @EnvironmentObject private var l:LeagueStore
     let club:Club
     let search:String
+    var sort:RosterSort = .number
     var body:some View {
-        let players=(l.book?.players ?? []).filter{p in
+        let players=sort.sorted((l.book?.players ?? []).filter{p in
             p.club==club.id && (p.matchesName(search) || p.original?.localizedCaseInsensitiveContains(search)==true)
-        }.sorted{($0.number ?? 999,$0.id)<($1.number ?? 999,$1.id)}
+        },language:l.language)
         if players.isEmpty {
             if search.isEmpty {Text(l.tr("本机尚无这支球队的名单。","This squad is not available on this device yet.","このクラブの名簿はまだ端末にありません。")).foregroundStyle(.secondary)}
             else {ContentUnavailableView.search(text:search)}

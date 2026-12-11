@@ -167,6 +167,12 @@ final class Database {
         let sql = "SELECT value FROM player_reports WHERE origin=?" + (id == nil ? "" : " AND fixture=?")
         return try rows(sql,[origin]+(id.map{[$0]} ?? [])).map { try JSONDecoder().decode(ReportPlayer.self,from:Data($0[0].utf8)) }
     }
+    /// Every stored report row of one origin with the fixture it belongs to.
+    func reportRows(_ origin: String) throws -> [(fixture: String, row: ReportPlayer)] {
+        try rows("SELECT fixture,value FROM player_reports WHERE origin=?",[origin]).map {
+            (fixture: $0[0], row: try JSONDecoder().decode(ReportPlayer.self,from:Data($0[1].utf8)))
+        }
+    }
     func leaders(_ origin:String,stat:String,fixtures:[String])throws->[ScoringLeader] {
         guard !fixtures.isEmpty,["goals","assists"].contains(stat) else{return []}
         let sql="""

@@ -45,6 +45,27 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(SeasonObjective(target:17,expected:16,projected:19,projectedPoints:30).status,.behind)
     }
 
+    func testSeasonStatLeadersCountCleanSheetsAndLetSimulationsReplaceRealReports() throws {
+        func row(_ id:String,_ role:String,_ stats:[String:Double],started:Bool=true) throws -> ReportPlayer {
+            let json:[String:Any]=["id":id,"en":id,"club":"MIL","role":role,"stats":stats,"started":started,"appeared":true]
+            return try JSONDecoder().decode(ReportPlayer.self,from:JSONSerialization.data(withJSONObject:json))
+        }
+        let real=[(fixture:"A",row:try row("gk","GK",["minutes":90,"conceded":0])),
+                  (fixture:"B",row:try row("gk","GK",["minutes":90,"conceded":0])),
+                  (fixture:"B",row:try row("df","DF",["minutes":90,"yellow":1]))]
+        let sim=[(fixture:"B",row:try row("gk","GK",["minutes":90,"conceded":2,"saves":4]))]
+        XCTAssertEqual(SeasonStat.leaders(.cleanSheets,simulated:false,sim:[],real:real).first?.value,2)
+        // The simulated fixture B replaces its real report.
+        XCTAssertEqual(SeasonStat.leaders(.cleanSheets,simulated:true,sim:sim,real:real).first?.value,1)
+        XCTAssertEqual(SeasonStat.leaders(.saves,simulated:true,sim:sim,real:real).first?.value,4)
+        XCTAssertTrue(SeasonStat.leaders(.yellow,simulated:true,sim:sim,real:real).isEmpty)
+        let totals=TeamTotals([try row("a","MF",["passes":40,"completed":30]),try row("b","MF",["passes":10,"completed":10])])
+        XCTAssertEqual(totals["passes"],50)
+        XCTAssertEqual(totals.passAccuracy ?? 0,80,accuracy:0.001)
+        XCTAssertEqual(formationLineRoles("4-2-3-1").map(\.role),["GK","DF","MF","MF","FW"])
+        XCTAssertEqual(formationLineRoles("4-2-3-1").map(\.slots),[1,4,2,3,1])
+    }
+
     func testDraftKeepsItsPreMatchInstructionsAndOlderDraftsStillDecode() throws {
         let old=try JSONDecoder().decode(Draft.self,from:Data(#"{"shape":"4-4-2","ids":[]}"#.utf8))
         XCTAssertNil(old.instructions)

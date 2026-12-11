@@ -34,19 +34,21 @@ md(f"""
 
 Self-contained: the engine, data and tools (built from commit `{commit}`) are inside this notebook.
 
-**Method.** CMA-ES (an evolution strategy) searches the engine's scale settings (shots, carries, risk, set pieces,
-the defensive block, late-game and long-shot knobs) with the *calibration card* as the loss: every generation
-plays the same Serie A fixtures for each candidate and measures how far each statistic is from the real
-reference, in units of its tolerance. At the end the result is checked on a seed never used in training and
-kept only if it beats the starting settings there.
+**Method.** CMA-ES (an evolution strategy) searches 39 engine settings (shots, carries, risk, set pieces, the
+defensive block, late-game and long-shot knobs) with the *calibration card* as the loss: every generation plays
+the same 760 Serie A fixtures for each candidate and measures how far each of 37 statistics is from the real
+reference, in units of its tolerance. Every 5 generations the search mean is played on a fixed validation seed
+and the best validated point is kept; after 10 generations without progress the search restarts from it with a
+1.5x population (IPOP). The result is accepted only if it beats the starting settings on three test seeds
+(11, 12, 13; 760 matches each) never used in training or validation.
 
 **Nothing is lost.** The search state is written to Google Drive after every generation
 (`MyDrive/touchline-training/card-train/` with USE_DRIVE, otherwise on the runtime's disk and printed as
-`STATE` lines). If the runtime disconnects, run all cells again: it resumes from the saved state.
+`CHECKPOINT` lines). If the runtime disconnects, run all cells again: it resumes from the saved state.
 """)
 code("""
 #@title Settings
-GENERATIONS = 40  #@param {type:"integer"}
+GENERATIONS = 36  #@param {type:"integer"}
 MATCHES_PER_GENERATION = 760  #@param {type:"integer"}
 SIGMA = 0.04  #@param {type:"number"}
 USE_DRIVE = False  #@param {type:"boolean"}
@@ -57,7 +59,7 @@ from google.colab import drive
 import base64, io, json, os, subprocess, tarfile
 # With USE_DRIVE the state survives a recycled runtime (needs a one-time Google sign-in
 # pop-up); without it the state stays on the runtime's disk and every generation's
-# state is also printed (STATE lines) so it can be copied out of the page.
+# checkpoint is also printed (CHECKPOINT lines) so it can be copied out of the page.
 if USE_DRIVE:
     drive.mount('/content/drive')
 SAVE = '/content/drive/MyDrive/touchline-training/card-train' if USE_DRIVE else '/content/touchline-training/card-train'
@@ -80,7 +82,8 @@ with open(f'{SAVE}/log.txt', 'a') as log:
     for line in p.stdout:
         print(line, end='', flush=True); log.write(line); log.flush()
         if line.startswith('gen ') and os.path.exists(state):
-            print('STATE ' + open(state).read(), flush=True)
+            S = json.load(open(state))  # small checkpoint in the page: current mean and best validated point
+            print('CHECKPOINT ' + json.dumps({'generation': S['generation'], 'current': S['current'], 'best': S.get('best')}), flush=True)
     p.wait()
 assert p.returncode == 0, 'card-train failed'
 """)

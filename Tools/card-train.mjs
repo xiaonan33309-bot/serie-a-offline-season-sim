@@ -8,15 +8,20 @@
 // Loss: every card row's miss measured in its own tolerance, squared (estimate rows
 // count half; the noisy 1X2 rows are left to the slope and goals rows).
 //
-//   node Tools/card-train.mjs [--generations=30] [--matches=380] [--workers=4] [--state=FILE] [--write]
+//   node Tools/card-train.mjs [--generations=30] [--matches=380] [--workers=4] [--state=FILE]
+//        [--validate=5] [--valseed=101] [--patience=10] [--test=11,12,13] [--heldout=760] [--write]
+//
+// Every --validate generations the mean is played on a fixed validation seed; the best
+// validated point is the result. After --patience generations without progress the search
+// restarts from that point with a 1.5x population (IPOP). The result is accepted only if it
+// beats the start on the --test seeds (mean rows passed and mean loss), never used before.
 //
 // --state saves the search after every generation and resumes from it when the file
 // exists, so a long run can be split over several sessions (rerun the same command).
 // Knobs are matched by name, so a state file from a different knob list is refused.
 //
 // Candidates in one generation play the same matches and seeds (common random
-// numbers). The result is accepted only if it passes more card rows than the start
-// on a seed never used in training (--write then updates model.json).
+// numbers).
 import fs from 'node:fs';
 import os from 'node:os';
 import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads';
@@ -84,54 +89,90 @@ async function main(){
   const run=(values,slots,seed)=>Promise.all(workers.map((w,i)=>new Promise(res=>{const id=next++;waiting.set(id,res);w.postMessage({id,values,slots:slots.filter((_,j)=>j%size===i),seed})})));
   const evaluate=async(values,slots,seed)=>{const {sim,rows}=core.summarise(core.merge(await run(values,slots,seed)));return core.score(sim,rows)};
   const start=current(core.baseModel);
-  const n=knobs.length,lambda=+(args.population||4+Math.floor(3*Math.log(n))),mu=Math.floor(lambda/2);
-  let wts=Array.from({length:mu},(_,i)=>Math.log(mu+.5)-Math.log(i+1));const ws=wts.reduce((a,b)=>a+b,0);wts=wts.map(v=>v/ws);
-  const mueff=1/wts.reduce((a,b)=>a+b*b,0);
-  const cc=(4+mueff/n)/(n+4+2*mueff/n),cs=(mueff+2)/(n+mueff+5),c1=2/((n+1.3)**2+mueff),cmu=Math.min(1-c1,2*(mueff-2+1/mueff)/((n+2)**2+mueff));
-  const damps=1+2*Math.max(0,Math.sqrt((mueff-1)/(n+1))-1)+cs,chiN=Math.sqrt(n)*(1-1/(4*n)+1/(21*n*n));
-  let m=knobs.map(k=>toUnit(start[k[0]],k)),sigma=+(args.sigma||.05);
-  let C=m.map((_,i)=>m.map((_,j)=>+(i===j))),pc=new Array(n).fill(0),ps=new Array(n).fill(0);
+  const n=knobs.length,sigma0=+(args.sigma||.05),V=+(args.validate||5),patience=+(args.patience||10);
+  const testSeeds=(args.test||'11,12,13').split(',').map(Number),valSeed=+(args.valseed||101);
+  const all=Array.from({length:+(args.heldout||760)},(_,i)=>i);
+  // CMA-ES constants for a population size (a restart grows the population: IPOP).
+  const setup=lambda=>{
+    const mu=Math.floor(lambda/2);let wts=Array.from({length:mu},(_,i)=>Math.log(mu+.5)-Math.log(i+1));const ws=wts.reduce((a,b)=>a+b,0);wts=wts.map(v=>v/ws);
+    const mueff=1/wts.reduce((a,b)=>a+b*b,0);
+    const cc=(4+mueff/n)/(n+4+2*mueff/n),cs=(mueff+2)/(n+mueff+5),c1=2/((n+1.3)**2+mueff),cmu=Math.min(1-c1,2*(mueff-2+1/mueff)/((n+2)**2+mueff));
+    const damps=1+2*Math.max(0,Math.sqrt((mueff-1)/(n+1))-1)+cs,chiN=Math.sqrt(n)*(1-1/(4*n)+1/(21*n*n));
+    return {lambda,mu,wts,mueff,cc,cs,c1,cmu,damps,chiN};
+  };
+  const fresh=()=>({C:Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>+(i===j))),pc:new Array(n).fill(0),ps:new Array(n).fill(0)});
+  let lambda=+(args.population||4+Math.floor(3*Math.log(n))),K=setup(lambda);
+  let m=knobs.map(k=>toUnit(start[k[0]],k)),sigma=sigma0,{C,pc,ps}=fresh();
+  // best: the mean with the lowest loss on the fixed validation seed (checked every V generations);
+  // it, not the last mean, is the result, so late noise cannot carry the search away.
+  let best=null,stall=0,restarts=0,sinceRestart=0,bestTrain=Infinity;
   const r=rng(20261210);let log=[],g0=0;
   const stateURL=args.state?new URL(args.state,'file://'+process.cwd()+'/'):null;
+  const save=g=>{if(stateURL)fs.writeFileSync(stateURL,JSON.stringify({knobs:knobs.map(k=>k[0]),generation:g,m,sigma,C,pc,ps,lambda,best,stall,restarts,sinceRestart,bestTrain,rng:r.state(),start,log,current:decode(m)}))};
   if(stateURL&&fs.existsSync(stateURL)){
     const S=JSON.parse(fs.readFileSync(stateURL));
     if(JSON.stringify(S.knobs)!==JSON.stringify(knobs.map(k=>k[0])))throw Error('state file is for a different knob list');
     ({m,sigma,C,pc,ps,log}=S);g0=S.generation+1;r.restore(S.rng);Object.assign(start,S.start);
+    if(S.lambda){lambda=S.lambda;K=setup(lambda);({best,stall,restarts,sinceRestart,bestTrain}=S)}
     console.error(`resuming at generation ${g0} from ${args.state}`);
   }
+  const validate=async(values)=>loss(await evaluate(values,all,valSeed));
+  if(!best){const l=await validate(start);best={loss:l,generation:-1,values:{...start}};console.error(`validation (seed ${valSeed}) start ${l.toFixed(3)}`)}
   for(let g=g0;g<G;g++){
+    const {lambda:lam,mu,wts,mueff,cc,cs,c1,cmu,damps,chiN}=K;
     const {values,vectors}=eig(C),D=values.map(Math.sqrt);
     const offset=Math.floor(r()*380),slots=Array.from({length:perGen},(_,i)=>offset+i),seed=2000+g;
-    const z=Array.from({length:lambda},()=>Array.from({length:n},()=>gauss(r)));
+    const z=Array.from({length:lam},()=>Array.from({length:n},()=>gauss(r)));
     const y=z.map(zi=>vectors.map(row=>row.reduce((t,v,j)=>t+v*D[j]*zi[j],0)));
     const x=y.map(yi=>yi.map((v,i)=>m[i]+sigma*v));
     const L=[];for(const xi of [...x,m])L.push(loss(await evaluate(decode(xi),slots,seed)));
-    const order=[...Array(lambda).keys()].sort((a,b)=>L[a]-L[b]),old=m.slice();
+    const order=[...Array(lam).keys()].sort((a,b)=>L[a]-L[b]),old=m.slice();
     m=m.map((_,i)=>order.slice(0,mu).reduce((t,k,j)=>t+wts[j]*x[k][i],0));
     const yw=m.map((v,i)=>(v-old[i])/sigma);
     const proj=values.map((_,j)=>vectors.reduce((t,row,k)=>t+row[j]*yw[k],0)/D[j]);
     const invsq=vectors.map(row=>row.reduce((t,v,j)=>t+v*proj[j],0));
     ps=ps.map((v,i)=>(1-cs)*v+Math.sqrt(cs*(2-cs)*mueff)*invsq[i]);
-    const psn=Math.hypot(...ps),hsig=psn/Math.sqrt(1-(1-cs)**(2*(g+1)))/chiN<1.4+2/(n+1)?1:0;
+    sinceRestart++;
+    const psn=Math.hypot(...ps),hsig=psn/Math.sqrt(1-(1-cs)**(2*sinceRestart))/chiN<1.4+2/(n+1)?1:0;
     pc=pc.map((v,i)=>(1-cc)*v+hsig*Math.sqrt(cc*(2-cc)*mueff)*yw[i]);
     C=C.map((row,i)=>row.map((v,j)=>(1-c1-cmu)*v+c1*(pc[i]*pc[j]+(1-hsig)*cc*(2-cc)*v)+cmu*order.slice(0,mu).reduce((t,k,q)=>t+wts[q]*y[k][i]*y[k][j],0)));
     sigma=Math.min(.2,sigma*Math.exp((cs/damps)*(psn/chiN-1)));
-    log.push({generation:g,sigma:+sigma.toFixed(4),best:+L[order[0]].toFixed(3),mean:+L.at(-1).toFixed(3)});
-    if(stateURL)fs.writeFileSync(stateURL,JSON.stringify({knobs:knobs.map(k=>k[0]),generation:g,m,sigma,C,pc,ps,rng:r.state(),start,log,current:decode(m)}));
-    console.error(`gen ${g} sigma ${sigma.toFixed(4)} best ${L[order[0]].toFixed(3)} mean(prev) ${L.at(-1).toFixed(3)}`);
+    const entry={generation:g,population:lam,sigma:+sigma.toFixed(4),best:+L[order[0]].toFixed(3),mean:+L.at(-1).toFixed(3)};
+    // Stall: the mean's training loss has not improved for `patience` generations.
+    if(L.at(-1)<bestTrain-1e-9){bestTrain=L.at(-1);stall=0}else stall++;
+    if((g+1)%V===0||g===G-1){
+      const vals=decode(m),l=await validate(vals);entry.validation=+l.toFixed(3);
+      if(l<best.loss){best={loss:l,generation:g,values:vals};entry.newBest=true}
+    }
+    if(stall>=patience&&g<G-1){
+      // IPOP restart: from the best validated point, with a larger population and a fresh covariance.
+      restarts++;lambda=Math.min(64,Math.round(lambda*1.5));K=setup(lambda);
+      m=knobs.map(k=>toUnit(best.values[k[0]],k));sigma=sigma0;({C,pc,ps}=fresh());stall=0;sinceRestart=0;bestTrain=Infinity;
+      entry.restart={population:lambda};
+    }
+    log.push(entry);save(g);
+    console.error(`gen ${g} pop ${lam} sigma ${sigma.toFixed(4)} best ${entry.best} mean(prev) ${entry.mean}`+(entry.validation!==undefined?` validation ${entry.validation}${entry.newBest?' (new best)':''}`:'')+(entry.restart?` restart -> population ${lambda}`:''));
   }
-  const trained=decode(m),all=Array.from({length:+(args.heldout||760)},(_,i)=>i);
-  // Held out: seed 11 was never used in training (the published card uses seed 7).
-  const before=await evaluate(start,all,11),after=await evaluate(trained,all,11);
+  const trained=best.generation>=0?best.values:decode(m);
+  // Acceptance on seeds never used in training or validation (the published card uses seed 7).
+  const passes=c=>c.filter(r=>r.pass).length,test=[];
+  for(const seed of testSeeds){
+    const b=await evaluate(start,all,seed),a=await evaluate(trained,all,seed);
+    test.push({seed,before:{loss:+loss(b).toFixed(3),pass:passes(b),failing:b.filter(r=>!r.pass).map(r=>r.key)},after:{loss:+loss(a).toFixed(3),pass:passes(a),failing:a.filter(r=>!r.pass).map(r=>r.key)}});
+    console.error(`test seed ${seed}: before ${passes(b)} rows, loss ${loss(b).toFixed(2)}; after ${passes(a)} rows, loss ${loss(a).toFixed(2)}`);
+  }
   workers.forEach(w=>w.terminate());
-  const passes=c=>c.filter(r=>r.pass).length;
-  const report={generations:G,matchesPerGeneration:perGen,population:lambda,heldOut:{seed:11,matches:all.length,
-    before:{loss:+loss(before).toFixed(3),pass:passes(before),failing:before.filter(r=>!r.pass).map(r=>r.key)},
-    after:{loss:+loss(after).toFixed(3),pass:passes(after),failing:after.filter(r=>!r.pass).map(r=>r.key)}},start,trained,log};
+  const mean=f=>test.reduce((t,x)=>t+f(x),0)/test.length;
+  const summary={matchesPerSeed:all.length,seeds:testSeeds,passBefore:+mean(x=>x.before.pass).toFixed(2),passAfter:+mean(x=>x.after.pass).toFixed(2),
+    lossBefore:+mean(x=>x.before.loss).toFixed(3),lossAfter:+mean(x=>x.after.loss).toFixed(3),
+    passRangeAfter:[Math.min(...test.map(x=>x.after.pass)),Math.max(...test.map(x=>x.after.pass))]};
+  const accepted=summary.passAfter>summary.passBefore&&summary.lossAfter<summary.lossBefore;
+  const report={generations:G,matchesPerGeneration:perGen,restarts,validation:{seed:valSeed,every:V,bestGeneration:best.generation,bestLoss:+best.loss.toFixed(3)},
+    test:{...summary,accepted,seeds:test},heldOut:{seed:test[0].seed,matches:all.length,before:test[0].before,after:test[0].after},start,trained,log};
   fs.writeFileSync(new URL('./card-train-report.json',import.meta.url),JSON.stringify(report,null,1)+'\n');
-  console.log(JSON.stringify(report.heldOut));
+  console.log(JSON.stringify({validation:report.validation,test:summary,accepted}));
   if(process.argv.includes('--write')){
-    if(passes(after)<passes(before)||loss(after)>=loss(before)){console.error('trained scales do not beat the start on the held-out seed; model.json unchanged');return}
+    if(!accepted){console.error('trained scales do not beat the start on the test seeds; model.json unchanged');return}
     const url=new URL('../Touchline/Resources/model.json',import.meta.url);
     fs.writeFileSync(url,JSON.stringify(apply(JSON.parse(fs.readFileSync(url)),trained))+'\n');
     console.error('wrote model.json');

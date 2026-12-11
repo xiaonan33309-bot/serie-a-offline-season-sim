@@ -37,7 +37,10 @@ test('the opposing manager sits deep as an underdog and chases a late deficit',(
   assert.equal(g.teams[0].instructions.mentality,-1);
   const late=Engine.make(input({controlled:1,strength:{goals:[.8,2.2],probs:[.12,.2,.68]}}));
   Engine.advance(late,late.start+3600+900+1800);
-  if(late.score[0]<late.score[1]&&late.half===2)assert.equal(late.teams[0].instructions.mentality,1);
+  // The manager chases from the 70th minute and reviews the plan at each action, so check
+  // once that point has passed and play has resumed after the latest goal.
+  Engine.advance(late,late.start+3600+900+1800+90);
+  if(late.score[0]<late.score[1]&&late.half===2&&late.inHalf>=25*60)assert.equal(late.teams[0].instructions.mentality,1);
   const watch=Engine.make(input({controlled:-1,strength:{goals:[.8,2.2],probs:[.12,.2,.68]}}));
   assert.equal(watch.teams[0].instructions.mentality,0);
 });

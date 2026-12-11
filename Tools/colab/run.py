@@ -24,9 +24,8 @@ REPO = 'xiaonan33309-bot/serie-a-offline-season-sim'
 URL = f'https://x-access-token:{TOKEN}@github.com/{REPO}.git'
 OUT = f'colab-results/{JOB}'
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# Google Drive (mounted by the notebook) keeps the state and log when the runtime is recycled;
-# the branch colab-results/<job> keeps a second copy.
-SAVE = '/content/drive/MyDrive/touchline-training' if os.path.isdir('/content/drive/MyDrive') else '/content/results'
+# Local scratch; the branch colab-results/<job> is the one durable copy (pushed every 10 minutes).
+SAVE = '/content/results'
 STATE = f'{SAVE}/card-train-state.json'
 
 
@@ -44,7 +43,6 @@ def fetch_results():
         shutil.rmtree('/content/prev', ignore_errors=True)
         sh(f'git clone -q --depth 1 -b {OUT} {URL} /content/prev', quiet=True)
         src = '/content/prev/colab-state/card-train-state.json'
-        # Use the branch copy only when Drive has none, or an older one.
         gen = lambda f: __import__('json').load(open(f)).get('generation', -1) if os.path.exists(f) else -2
         if os.path.exists(src) and gen(src) > gen(STATE):
             shutil.copy(src, STATE)

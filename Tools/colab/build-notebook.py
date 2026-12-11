@@ -41,20 +41,26 @@ reference, in units of its tolerance. At the end the result is checked on a seed
 kept only if it beats the starting settings there.
 
 **Nothing is lost.** The search state is written to Google Drive after every generation
-(`MyDrive/touchline-training/card-train/`). If the runtime disconnects, run all cells again: it resumes.
+(`MyDrive/touchline-training/card-train/` with USE_DRIVE, otherwise on the runtime's disk and printed as
+`STATE` lines). If the runtime disconnects, run all cells again: it resumes from the saved state.
 """)
 code("""
 #@title Settings
 GENERATIONS = 50  #@param {type:"integer"}
 MATCHES_PER_GENERATION = 380  #@param {type:"integer"}
 SIGMA = 0.04  #@param {type:"number"}
+USE_DRIVE = False  #@param {type:"boolean"}
 """)
 code("""
 #@title Google Drive and the engine bundle
 from google.colab import drive
 import base64, io, json, os, subprocess, tarfile
-drive.mount('/content/drive')
-SAVE = '/content/drive/MyDrive/touchline-training/card-train'
+# With USE_DRIVE the state survives a recycled runtime (needs a one-time Google sign-in
+# pop-up); without it the state stays on the runtime's disk and every generation's
+# state is also printed (STATE lines) so it can be copied out of the page.
+if USE_DRIVE:
+    drive.mount('/content/drive')
+SAVE = '/content/drive/MyDrive/touchline-training/card-train' if USE_DRIVE else '/content/touchline-training/card-train'
 os.makedirs(SAVE, exist_ok=True)
 tarfile.open(fileobj=io.BytesIO(base64.b64decode(BUNDLE)), mode='r:xz').extractall('/content/touchline')
 if not subprocess.run('node --version', shell=True, capture_output=True, text=True).stdout.startswith('v22'):
@@ -73,6 +79,8 @@ with open(f'{SAVE}/log.txt', 'a') as log:
     p = subprocess.Popen(cmd, shell=True, cwd='/content/touchline', stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     for line in p.stdout:
         print(line, end='', flush=True); log.write(line); log.flush()
+        if line.startswith('gen ') and os.path.exists(state):
+            print('STATE ' + open(state).read(), flush=True)
     p.wait()
 assert p.returncode == 0, 'card-train failed'
 """)

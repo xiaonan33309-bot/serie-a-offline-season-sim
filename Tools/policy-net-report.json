@@ -18,10 +18,11 @@
   "dest": 3.5024777191608725,
   "value": 0.08177117889522165
  },
+ "studentMethod": "distilled on all five leagues (16 epochs) then Serie A (4 epochs)",
  "student": {
-  "action": 0.256269058316238,
-  "dest": 3.5484443981719362,
-  "value": 0.08228207102075767
+  "action": 0.2509988852529601,
+  "dest": 3.507090341397732,
+  "value": 0.08187160310626553
  },
  "studentParams": 9425,
  "studentBeatsDirect": true

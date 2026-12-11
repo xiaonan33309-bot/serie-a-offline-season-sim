@@ -9,7 +9,7 @@ Data: Pappalardo et al. (2019), "A public data set of spatio-temporal match even
 in soccer competitions", Scientific Data 6:236, CC BY 4.0, compacted on branch
 `training-data` by Tools/compact-wyscout.mjs.
 
-    python3 Tools/build-policy-data.py DATA_DIR OUT_DIR
+    python3 Tools/build-policy-data.py DATA_DIR OUT_DIR [--absolute]
 
 Writes OUT_DIR/policy-data.npz (one row per on-ball decision) and
 OUT_DIR/player-abilities.csv, and Tools/policy-data-summary.json (counts and
@@ -36,6 +36,8 @@ tmm = importlib.util.module_from_spec(spec); spec.loader.exec_module(tmm)
 LEAGUES = ['Italy', 'England', 'Spain', 'Germany', 'France']  # World Cup and Euro excluded: national-team tempo differs.
 ROLES = ['GK', 'DF', 'MD', 'FW']
 HOLDOUT_GW = 31
+# --absolute keeps league-wide abilities (decision network before 2026-12-11).
+CENTRE = '--absolute' not in sys.argv
 VAEP_HORIZON = 10
 ABILITIES = ['passing', 'finishing', 'dribbling', 'crossing', 'shootAppetite']
 
@@ -132,7 +134,16 @@ def main():
     ctx = np.stack([a.X.values / 105, np.abs(a.Y.values - 34) / 34, (a.period.values == '2H').astype(float),
                     a.home.values, a.pn.values, a.pt.values, a.counter.values], 1)
     role = np.stack([(a.role.values == r).astype(float) for r in ROLES], 1)
-    skill = (ab.reindex(a.player.values)[ABILITIES].fillna(65).values - 65) / 10
+    raw_skill = ab.reindex(a.player.values)[ABILITIES].fillna(65).values
+    if CENTRE:
+        # Team-centred abilities, as the engine plays them (model.abilityModel): each player's
+        # ability minus the mean of his side's players in that match, so the network learns who
+        # does what inside a team and leaves club strength to the team ratings.
+        side = e[e.player.notna()].groupby(['match', 'team']).player.unique()
+        means = {k: ab.reindex(v)[ABILITIES].fillna(65).values.mean(0) for k, v in side.items()}
+        team_mean = np.stack([means[(m, t)] for m, t in zip(a.match.values, a.team.values)])
+        raw_skill = raw_skill - team_mean + 65
+    skill = (raw_skill - 65) / 10
     league = np.eye(len(LEAGUES))[a.league.values]
     X = np.hstack([A, ctx, role, skill]).astype(np.float32)
     names = tmm.ACTION_NAMES + ['x', 'centrality', 'secondHalf', 'home', 'possessionActions', 'possessionSeconds', 'counter'] + \
@@ -145,7 +156,7 @@ def main():
         success=a.acc.values.astype(np.int8), scores=a.scores.values.astype(np.int8), concedes=a.concedes.values.astype(np.int8),
         holdout=(a.gw.values >= HOLDOUT_GW), gw=a.gw.values.astype(np.int8), match=a.match.values.astype(np.int64), player=a.player.values.astype(np.int64))
 
-    summary = {'source': 'Wyscout public match events 2017/18 (Pappalardo et al. 2019, CC BY 4.0)', 'leagues': {},
+    summary = {'abilityInputs': 'team-centred' if CENTRE else 'league-wide', 'source': 'Wyscout public match events 2017/18 (Pappalardo et al. 2019, CC BY 4.0)', 'leagues': {},
                'features': names, 'abilities': ABILITIES, 'holdoutFromGameweek': HOLDOUT_GW, 'vaepHorizon': VAEP_HORIZON}
     for i, name in enumerate(LEAGUES):
         s = a.league.values == i; k = kind[s]

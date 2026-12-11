@@ -24,7 +24,9 @@ REPO = 'xiaonan33309-bot/serie-a-offline-season-sim'
 URL = f'https://x-access-token:{TOKEN}@github.com/{REPO}.git'
 OUT = f'colab-results/{JOB}'
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SAVE = '/content/results'
+# Google Drive (mounted by the notebook) keeps the state and log when the runtime is recycled;
+# the branch colab-results/<job> keeps a second copy.
+SAVE = '/content/drive/MyDrive/touchline-training' if os.path.isdir('/content/drive/MyDrive') else '/content/results'
 STATE = f'{SAVE}/card-train-state.json'
 
 
@@ -42,7 +44,9 @@ def fetch_results():
         shutil.rmtree('/content/prev', ignore_errors=True)
         sh(f'git clone -q --depth 1 -b {OUT} {URL} /content/prev', quiet=True)
         src = '/content/prev/colab-state/card-train-state.json'
-        if os.path.exists(src) and not os.path.exists(STATE):
+        # Use the branch copy only when Drive has none, or an older one.
+        gen = lambda f: __import__('json').load(open(f)).get('generation', -1) if os.path.exists(f) else -2
+        if os.path.exists(src) and gen(src) > gen(STATE):
             shutil.copy(src, STATE)
             print('resuming from the saved state on', OUT, flush=True)
 
@@ -106,6 +110,8 @@ def card_train():
         sys.exit(p.returncode)
     for seed in (7, 11):
         sh(f'node Tools/calibration-card.mjs --seed={seed} --out=Tools/colab-card-seed{seed}.json | tail -1', check=False)
+    for f in ['Touchline/Resources/model.json', 'Tools/card-train-report.json', 'Tools/colab-card-seed7.json', 'Tools/colab-card-seed11.json']:
+        shutil.copy(os.path.join(ROOT, f), SAVE)
     push('card-train finished', ['Touchline/Resources/model.json', 'Tools/card-train-report.json',
                                  'Tools/colab-card-seed7.json', 'Tools/colab-card-seed11.json'])
 
@@ -119,6 +125,8 @@ def policy_net():
     sh('python3 Tools/build-policy-data.py /content/wy /content/policy-data')
     sh(f'python3 Tools/train-policy-net.py /content/policy-data --epochs={ARGS.get("epochs", 8)} --width={ARGS.get("width", 64)} '
        '--export=Tools/policy-net-student.json')
+    for f in ['Tools/policy-net-student.json', 'Tools/policy-net-report.json']:
+        shutil.copy(os.path.join(ROOT, f), SAVE)
     push('policy-net finished', ['Tools/policy-net-student.json', 'Tools/policy-net-report.json', 'Tools/policy-data-summary.json'])
 
 

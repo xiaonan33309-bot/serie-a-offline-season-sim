@@ -305,6 +305,62 @@ function preferredPositions(shape){
   return positions;
 }
 const formationPositions=Object.fromEntries(Object.keys(formations).map(s=>[s,preferredPositions(s)]));
+// Out of position (model.positionModel, Tools/fit-position-fit.py). Each position code has a home
+// on the formation board: the slots that list it, nearer the front of their list counting more.
+// A player's distance from a slot is the shortest from any of his positions, in the units of the
+// Wyscout action centres the curve was fitted on; the curve gives how much his pass completion
+// and duel win rate drop at that distance.
+const positionHomes=(()=>{
+  const sum={};
+  for(const shape of Object.keys(formations))slots(shape).forEach((slot,i)=>{
+    if(!i)return;
+    formationPositions[shape][i].forEach((code,rank)=>{
+      const w=1/(rank+1),h=(sum[code]??={x:0,width:0,w:0});
+      h.x+=w*slot.x;h.width+=w*Math.abs(slot.y-34);h.w+=w;
+    });
+  });
+  const homes=Object.fromEntries(Object.entries(sum).map(([code,h])=>[code,{x:h.x/h.w,width:h.width/h.w}]));
+  for(const role of ['DF','MF','FW']){
+    const line=Object.keys(formations).flatMap(shape=>slots(shape).filter((slot,i)=>i&&slot.role===role));
+    homes[role]={x:line.reduce((a,slot)=>a+slot.x,0)/line.length,width:null};
+  }
+  homes.ST=homes.CF;
+  return homes;
+})();
+const boardScale=(()=>{
+  const outfield=Object.keys(formations).flatMap(shape=>slots(shape).slice(1)),widths=outfield.map(slot=>Math.abs(slot.y-34));
+  const mean=widths.reduce((a,b)=>a+b,0)/widths.length;
+  return {depth:positionHomes.FW.x-positionHomes.DF.x,width:Math.sqrt(widths.reduce((a,b)=>a+(b-mean)**2,0)/widths.length)};
+})();
+function positionCodes(p){
+  const codes=[p.providerPosition?.slot,...(p.positionEvidence||[]).map(x=>x?.slot),p.ratings?.group].filter(code=>positionHomes[code]);
+  return codes.length?[...new Set(codes)]:positionHomes[p.role]?[p.role]:[];
+}
+function positionFit(P,p,shape,index){
+  const slot=slots(shape)[index],codes=positionCodes(p);
+  if(!P||!slot||!index||p.role==='GK'||!codes.length)return {distance:0,pass:0,duel:0};
+  const A=P.actionCentres,kd=(A.FW-A.DF)/boardScale.depth,kw=A.widthSpread/boardScale.width;
+  const distance=Math.min(...codes.map(code=>{
+    const h=positionHomes[code];
+    return Math.hypot(kd*(slot.x-h.x),h.width===null?0:kw*(Math.abs(slot.y-34)-h.width));
+  }));
+  const at=curve=>curve[Math.min(curve.length-1,Math.floor(distance/P.step))]??0;
+  return {distance,pass:at(P.pass),duel:at(P.duel)};
+}
+// Each player's working skill is his own skill (baseSkill) moved by the fit of the slot he stands in.
+function fitPositions(s,side){
+  if(s.positionVersion!==1)return;
+  for(const i of side===undefined?[0,1]:[side]){
+    const t=s.teams[i];
+    for(const [index,id] of t.ids.entries()){
+      if(!id)continue;
+      const p=t.squad[id];p.baseSkill??={...p.skill};
+      const fit=positionFit(s.positionModel,p,t.shape,index),b=p.baseSkill;
+      p.skill={...b,pass:b.pass+fit.pass,work:b.work+fit.duel,finish:b.finish*(1+fit.pass/.8)};
+      if(fit.pass||fit.duel)p.positionFit={pass:fit.pass,duel:fit.duel};else delete p.positionFit;
+    }
+  }
+}
 function lineup(players,shape,draft){
   const available=players.filter(selectable),ratings=new Map(available.map(p=>[p.id,ability(p).rating]));
   available.sort((a,b)=>ratings.get(b.id)-ratings.get(a.id)||(statsOf(b).minutes||0)-(statsOf(a).minutes||0)||a.number-b.number);
@@ -880,6 +936,7 @@ function make(input){
           p.moodBase=base;p.mood=base}
     });
   }
+  if(model.positionModel?.version===1){s.positionVersion=1;s.positionModel=model.positionModel;fitPositions(s)}
   const b=pos(52.5,34);const points=teams.flatMap((t,i)=>anchors(s,i,b,0));Object.assign(points.find(p=>p.id===s.owner),b);
   s.motion={begin:0,end:0,from:points,to:points,ballFrom:b,ballTo:b,travel:1,delay:0};
   addEvent(s,'kickoff',s.side,s.owner);return s;
@@ -920,6 +977,7 @@ function applySubs(s,side,pairs,interval){
     }
   }
   if(!interval)t.windows++;
+  fitPositions(s,side);
   if(!s.referee)s.stoppages+=20;
   else if(!interval)delayRestart(s,18+12*(pairs.length-1));
 }
@@ -934,7 +992,7 @@ function tactics(s,side,kind,value,now=s.start+s.elapsed){
         const index=t.ids.indexOf(id);t.injuryVacancies[id]=index;t.ids[index]=null;
       }
     }
-    t.shape=value;return;
+    t.shape=value;fitPositions(s,side);return;
   }
   if(kind==='lineup'){
     // The manager moves players between slots (and may change the shape) without a substitution.
@@ -949,7 +1007,7 @@ function tactics(s,side,kind,value,now=s.start+s.elapsed){
        key(next)!==key(ids)||next[0]!==ids[0])throw Error('formation');
     t.shape=shape;t.ids=next.slice();
     for(const id of vacant){const index=t.ids.indexOf(id);vacancies[id]=index;t.ids[index]=null}
-    return;
+    fitPositions(s,side);return;
   }
   if(kind==='instructions'){
     if(s.instructionVersion!==1)throw Error('control');
@@ -1723,6 +1781,6 @@ function withPolicy(base,policy){
   return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{})}}}:{}),
     strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }
-g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
+g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,positionFit,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
 })(globalThis);
 

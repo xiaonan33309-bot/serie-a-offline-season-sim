@@ -807,6 +807,11 @@ final class LeagueStore: ObservableObject {
             draftRevision += 1
         } catch { notice=error.localizedDescription }
     }
+    /// Ability each player in a planned lineup loses for standing out of position, in percent.
+    func positionFits(_ fixture:String,side:Int,shape:String,ids:[String?])->[Double?] {
+        guard let vm,let value=try? ids.object() else{return []}
+        return (try? vm.call("Device","positionFits",[fixture,side,shape,value],as:[Double?].self)) ?? []
+    }
     func reshape(_ old:String,_ new:String,ids:[String?],roles:[String:String])->[String?] {
         guard let vm else{notice="coverage";return ids}
         do {

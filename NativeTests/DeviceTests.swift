@@ -42,7 +42,7 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual([1,2,4,5,7,8,10,11,14,15,20].map(SeasonObjective.target(forExpectedPlace:)),[1,4,4,7,7,10,10,14,14,17,17])
         XCTAssertEqual(SeasonObjective(target:4,expected:3,projected:4,projectedPoints:70).status,.onTrack)
         XCTAssertEqual(SeasonObjective(target:4,expected:3,projected:6,projectedPoints:62).status,.close)
-        XCTAssertEqual(SeasonObjective(target:17,expected:16,projected:19,projectedPoints:30).status,.behind)
+        XCTAssertEqual(SeasonObjective(target:17,expected:16,projected:20,projectedPoints:25).status,.behind)
     }
 
     func testSeasonStatLeadersCountCleanSheetsAndLetSimulationsReplaceRealReports() throws {

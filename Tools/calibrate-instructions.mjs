@@ -15,7 +15,9 @@ const seeds=(args.seeds||'0,1').split(',').map(Number);
 const forecasts=Ratings.season({params:model.ratingModel.params,history,clubs:league.clubs,fixtures:league.fixtures}).forecasts;
 const engine=globalThis.Engine;engine.configure(model);
 const club=new Map(league.clubs.map(c=>[c.id,c]));
-const roster=new Map(league.clubs.map(c=>[c.id,league.players.filter(p=>p.club===c.id).map(p=>({...p,statsCovered:true,availability:'available'}))]));
+// Players carry the published ratings, as in the app.
+const playerRatings=JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/player-ratings.json',import.meta.url))).players;
+const roster=new Map(league.clubs.map(c=>[c.id,league.players.filter(p=>p.club===c.id).map(p=>({...p,statsCovered:true,availability:'available',...(playerRatings[p.id]?{ratings:playerRatings[p.id]}:{})}))]));
 const sets={balanced:{},attacking:{mentality:1},defensive:{mentality:-1},highPress:{pressing:1},lowBlock:{pressing:-1,mentality:-1},
   fastTempo:{tempo:1},patient:{tempo:-1},wide:{width:1},narrow:{width:-1},allOut:{mentality:1,pressing:1,tempo:1}};
 const play=(f,i,seedSet,ins)=>{

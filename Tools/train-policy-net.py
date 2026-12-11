@@ -4,7 +4,7 @@
 Phase 2 of the self-trained match engine plan. Input: OUT_DIR/policy-data.npz from
 Tools/build-policy-data.py. Needs jax and optax (CPU is enough).
 
-    python3 Tools/train-policy-net.py DATA_DIR [--epochs=8] [--width=64] [--export=FILE] [--quick]
+    python3 Tools/train-policy-net.py DATA_DIR [--epochs=8] [--width=64] [--distil=all] [--student-epochs=N] [--export=FILE] [--quick]
 
 The fine-tuned teacher is cached in DATA_DIR/teacher.pkl; delete it to retrain the teacher.
 
@@ -199,7 +199,15 @@ def main():
         if not QUICK: pickle.dump((jax.device_get(teacher), report['teacher']), open(cache, 'wb'))
     print('teacher (fine-tuned) test', report['teacher'], flush=True)
 
-    student = train(D, it_tr, it_va, init(key, n, **small), 3e-3, EPOCHS, teacher=(teacher, None), tag='student')
+    if args.get('distil') == 'all':
+        # Distil on all five leagues: the teacher's probabilities carry its top-5-league knowledge into
+        # the small net on 5x more rows, then a short Serie A pass with the teacher still guiding it.
+        SE = int(args.get('student-epochs', EPOCHS))
+        student = train(D, all_tr, it_va, init(key, n, **small), 3e-3, SE, teacher=(teacher, None), tag='student-all')
+        student = train(D, it_tr, it_va, student, 5e-4, max(2, SE // 4), teacher=(teacher, None), tag='student-ft')
+        report['studentMethod'] = f'distilled on all five leagues ({SE} epochs) then Serie A ({max(2, SE // 4)} epochs)'
+    else:
+        student = train(D, it_tr, it_va, init(key, n, **small), 3e-3, EPOCHS, teacher=(teacher, None), tag='student')
     report['student'] = evaluate(student, D, it_te); print('student test', report['student'], flush=True)
     report['studentParams'] = int(sum(np.size(x) for x in jax.tree_util.tree_leaves(student)))
     report['studentBeatsDirect'] = report['student']['action'] + report['student']['dest'] < report['direct']['action'] + report['direct']['dest']

@@ -936,6 +936,21 @@ function tactics(s,side,kind,value,now=s.start+s.elapsed){
     }
     t.shape=value;return;
   }
+  if(kind==='lineup'){
+    // The manager moves players between slots (and may change the shape) without a substitution.
+    // The value lists all eleven slots; an injury vacancy is written as the injured player's id,
+    // as the formation editor sees it, and stays vacant at its new slot.
+    const shape=value?.shape??t.shape,next=value?.ids;
+    if(!Object.hasOwn(formations,shape)||!Array.isArray(next)||next.length!==11)throw Error('formation');
+    const ids=t.ids.slice(),vacancies=t.injuryVacancies||{},vacant=[];
+    for(const [id,index] of Object.entries(vacancies))if(ids[index]===null){ids[index]=id;vacant.push(id)}
+    const key=list=>list.map(id=>id??'').sort().join('|');
+    if(next.some(id=>id!==null&&typeof id!=='string')||new Set(next.filter(Boolean)).size!==next.filter(Boolean).length||
+       key(next)!==key(ids)||next[0]!==ids[0])throw Error('formation');
+    t.shape=shape;t.ids=next.slice();
+    for(const id of vacant){const index=t.ids.indexOf(id);vacancies[id]=index;t.ids[index]=null}
+    return;
+  }
   if(kind==='instructions'){
     if(s.instructionVersion!==1)throw Error('control');
     normalizeInstructions(value);

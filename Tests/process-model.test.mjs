@@ -7,7 +7,9 @@ const file=p=>readFileSync(new URL(p,import.meta.url));
 const model=JSON.parse(file('../Touchline/Resources/model.json'));
 const league=JSON.parse(file('../Touchline/Resources/season.json'));
 const clubOf=id=>league.clubs.find(c=>c.id===id);
-const squad=id=>league.players.filter(p=>p.club===id).map(p=>({...p,statsCovered:true,availability:'available'}));
+// Players carry the published ratings, as in the app (the engine is calibrated with them).
+const rated=JSON.parse(file('../Touchline/Resources/player-ratings.json')).players;
+const squad=id=>league.players.filter(p=>p.club===id).map(p=>({...p,statsCovered:true,availability:'available',ratings:rated[p.id]}));
 function make(i){
   const f={...league.fixtures[i],status:'scheduled',kickoff:1800000000};
   return Engine.make({f,clubs:[clubOf(f.home),clubOf(f.away)],players:[squad(f.home),squad(f.away)],seed:1000+i*7919,now:f.kickoff-100,verified:true});

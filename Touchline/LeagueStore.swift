@@ -1072,7 +1072,11 @@ final class LeagueStore: ObservableObject {
     }
     private func viewGame(_ id:String) {
         guard matches.contains(where:{$0.id==id && $0.pausedAt==nil}) else{return}
-        do {try load(id);visibleID=id;try tick(id,at:now,display:true)}catch{closeRoom(id);notice=error.localizedDescription}
+        do {
+            try load(id);visibleID=id;try tick(id,at:now,display:true)
+            // A hold left by a closed app (lineup screen open at the time) is released on return.
+            holdMatch(false)
+        }catch{closeRoom(id);notice=error.localizedDescription}
     }
     func leaveGame() {
         guard let id=visibleID else{return}
@@ -1210,6 +1214,24 @@ final class LeagueStore: ObservableObject {
         let id=state.fixture,t=max(now,draft.savedAt)
         do {
             let view:LiveGame=try vm.call("Device","speed",[id,t,value])
+            let raw:String=try vm.call("Device","save",[id])
+            guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
+            forecastEnds[id]=nil;live=view;displayRevision="";recordedCheckpoint(id,at:t)
+            return true
+        }catch {
+            release(id);displayRevision=""
+            do {try load(id);try tick(id,at:t,display:true)}catch{closeRoom(id)}
+            notice=error.localizedDescription;return false
+        }
+    }
+    /// The match clock stands still while the manager has the lineup or instructions screen open,
+    /// as in FM. The hold is checkpointed, so a relaunch finds the same moment.
+    @discardableResult func holdMatch(_ on:Bool)->Bool {
+        guard let vm,let db,let state=live,on ? canControl(state) : true,
+              let draft=matches.first(where:{$0.id==state.fixture && $0.pausedAt==nil}) else{return false}
+        let id=state.fixture,t=max(now,draft.savedAt)
+        do {
+            let view:LiveGame=try vm.call("Device","hold",[id,t,on])
             let raw:String=try vm.call("Device","save",[id])
             guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
             forecastEnds[id]=nil;live=view;displayRevision="";recordedCheckpoint(id,at:t)

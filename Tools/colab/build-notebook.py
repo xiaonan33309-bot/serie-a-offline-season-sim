@@ -34,7 +34,7 @@ md(f"""
 
 Self-contained: the engine, data and tools (built from commit `{commit}`) are inside this notebook.
 
-**Method.** CMA-ES (an evolution strategy) searches 39 engine settings (shots, carries, risk, set pieces, the
+**Method.** CMA-ES (an evolution strategy) searches 40 engine settings (shots, carries, risk, set pieces, the
 defensive block, late-game and long-shot knobs) with the *calibration card* as the loss: every generation plays
 the same 760 Serie A fixtures for each candidate and measures how far each of 37 statistics is from the real
 reference, in units of its tolerance. Every 5 generations the search mean is played on a fixed validation seed
@@ -48,9 +48,10 @@ and the best validated point is kept; after 10 generations without progress the 
 """)
 code("""
 #@title Settings
-GENERATIONS = 36  #@param {type:"integer"}
+GENERATIONS = 30  #@param {type:"integer"}
 MATCHES_PER_GENERATION = 760  #@param {type:"integer"}
 SIGMA = 0.04  #@param {type:"number"}
+POPULATION = 20  #@param {type:"integer"}
 USE_DRIVE = False  #@param {type:"boolean"}
 """)
 code("""
@@ -74,7 +75,7 @@ code("""
 state = f'{SAVE}/card-train-state.json'
 if os.path.exists(state):
     print('resuming after generation', json.load(open(state))['generation'])
-cmd = (f'node Tools/card-train.mjs --generations={GENERATIONS} --matches={MATCHES_PER_GENERATION} --sigma={SIGMA} '
+cmd = (f'node Tools/card-train.mjs --generations={GENERATIONS} --matches={MATCHES_PER_GENERATION} --sigma={SIGMA} --population={POPULATION} '
        f'--workers={os.cpu_count()} --state={state} --write')
 with open(f'{SAVE}/log.txt', 'a') as log:
     log.write('$ ' + cmd + '\\n')

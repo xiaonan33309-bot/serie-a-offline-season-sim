@@ -57,3 +57,10 @@ test('attacking football raises goals at both ends over many matches',()=>{
   assert.ok(aa>=da*.9,`against ${aa} vs ${da}`);
   assert.ok(bf+ba>0);
 });
+
+test('a pre-match plan saved with the lineup starts the match for the managed side',()=>{
+  Engine.configure(model);
+  const plan={mentality:1,pressing:1,tempo:0,width:-1,route:0,delivery:1};
+  const g=Engine.make(input({controlled:0,drafts:[{shape:'4-3-3',instructions:plan},{shape:'4-3-3'}]}));
+  assert.deepEqual(g.teams[0].instructions,plan);
+});

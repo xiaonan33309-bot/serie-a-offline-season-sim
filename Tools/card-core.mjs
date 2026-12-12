@@ -41,7 +41,7 @@ export function play(model,slots,SEED){
   const sl={n:0,x:0,y:0,xx:0,xy:0};
   const wins={deep:{DF:0,MF:0,FW:0,GK:0},high:{DF:0,MF:0,FW:0,GK:0}},clear={DF:0,all:0},cs={corners:0,shots:0,headers:0,goals:0};
   // Per season (slot / season length): points by club and goals by player, summed over workers.
-  const season={points:{},scorers:{}},ho={n:0,goals:0,home:0,draw:0},rp={};
+  const season={points:{},scorers:{},games:{}},ho={n:0,goals:0,home:0,draw:0},rp={};
   for(const n of slots){
     if(withReplay&&n%2===0){const {m,st}=replay(Math.floor(n/2)%380,SEED);addByClub(rp,m,st)}
     const f=league.fixtures[n%league.fixtures.length],fc=forecasts[f.id];
@@ -67,7 +67,8 @@ export function play(model,slots,SEED){
     for(const t of g.teams){c.teams++;for(const p of Object.values(t.squad)){
       for(const k of counts)sum[k]+=p.stats[k]||0;clear.all+=p.stats.clearances||0;if(p.role==='DF')clear.DF+=p.stats.clearances||0;goalsBy[roles.includes(p.role)?p.role:'MF']+=p.stats.goals||0}}
     const [h,a]=g.score;c.goals+=h+a;c.expected+=fc.goals[0]+fc.goals[1];
-    const sn='s'+Math.floor(n/league.fixtures.length),P=season.points[sn]??={};
+    // Seasons are slot blocks 0-379, 380-759, ...: only complete blocks count for the points spread.
+    const sn='s'+Math.floor(n/league.fixtures.length),P=season.points[sn]??={};season.games[sn]=(season.games[sn]||0)+1;
     P[f.home]=(P[f.home]||0)+(h>a?3:h===a?1:0);P[f.away]=(P[f.away]||0)+(a>h?3:h===a?1:0);
     for(const t of g.teams){const S=season.scorers[sn+':'+t.club]??={};for(const [id,p] of Object.entries(t.squad))if(p.stats.goals)S[id]=(S[id]||0)+p.stats.goals}
     if(f.status==='final'&&Array.isArray(f.score)){ho.n++;ho.goals+=h+a;if(h>a)ho.home++;else if(h===a)ho.draw++}
@@ -83,10 +84,10 @@ export function merge(parts){
   return parts.reduce((a,p)=>add(a,structuredClone(p)),{});
 }
 const roles=['GK','DF','MF','FW'],counts=['passes','completed','crosses','longPasses','shots','onTarget','goals','fouls','offsides','headedShots','yellow','tackles','interceptions','recoveries'];
-export function summarise({sum,goalsBy,c,sl,wins,clear,cs,season={points:{},scorers:{}},ho={n:0},rp={}}){
+export function summarise({sum,goalsBy,c,sl,wins,clear,cs,season={points:{},scorers:{},games:{}},ho={n:0},rp={}}){
   const rc=clubCorrelations(rp),replayed=Object.keys(rp).length>2;
   // Only complete seasons count for the points spread.
-  const tables=Object.values(season.points).map(P=>Object.values(P)).filter(v=>v.length===league.clubs.length);
+  const tables=Object.entries(season.points).filter(([k])=>season.games?.[k]===league.fixtures.length).map(([,P])=>Object.values(P));
   const sd=v=>{const m=v.reduce((a,b)=>a+b,0)/v.length;return Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/v.length)};
   const teams=Object.values(season.scorers).map(S=>Object.values(S)).filter(v=>v.length);
   const share=(b,r)=>wins[b][r]/Math.max(1,Object.values(wins[b]).reduce((x,y)=>x+y,0));

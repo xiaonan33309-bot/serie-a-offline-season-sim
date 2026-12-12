@@ -139,7 +139,8 @@ async function main(){
   for(let g=g0;g<G;g++){
     const {lambda:lam,mu,wts,mueff,cc,cs,c1,cmu,damps,chiN}=K;
     const {values,vectors}=eig(C),D=values.map(Math.sqrt);
-    const offset=Math.floor(r()*380),slots=Array.from({length:perGen},(_,i)=>offset+i),seed=2000+g;
+    // Slots start at 0 so every block of 380 is a whole season (points spread); the seed varies.
+    r();const slots=Array.from({length:perGen},(_,i)=>i),seed=2000+g;
     const z=Array.from({length:lam},()=>Array.from({length:n},()=>gauss(r)));
     const y=z.map(zi=>vectors.map(row=>row.reduce((t,v,j)=>t+v*D[j]*zi[j],0)));
     const x=y.map(yi=>yi.map((v,i)=>m[i]+sigma*v));

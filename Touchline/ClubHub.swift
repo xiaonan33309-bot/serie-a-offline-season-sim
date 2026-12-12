@@ -230,7 +230,7 @@ struct ClubHubTiles: View {
                     }
                 }.buttonStyle(.plain).accessibilityIdentifier("hub.record")
                 NavigationLink { LineupView(club: club, fixtureID: l.upcomingFixtures(for: club.id, at: l.now).first?.id) } label: {
-                    HubTile(title: l.tr("阵型与战术", "Tactics", "戦術"), systemImage: "rectangle.split.3x3") {
+                    HubTile(title: l.tr("首发与战术", "XI & tactics", "先発と戦術"), systemImage: "rectangle.split.3x3") {
                         let draft = l.draft(club.id)
                         Text(draft.shape).font(.title2.weight(.heavy).monospacedDigit())
                         Text(tacticSummary(draft.instructions)).font(.caption).foregroundStyle(Ink.quiet).lineLimit(2)

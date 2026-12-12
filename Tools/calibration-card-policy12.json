@@ -1,7 +1,6 @@
 {
  "matches": 760,
  "seed": 7,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
  "policy": 12,
  "sim": {
   "passes": 436.02697368421053,
@@ -43,60 +42,13 @@
   "cornerShot": 0.31880033324076645,
   "cornerHeader": 0.4634146341463415,
   "cornerGoal": 0.03471257983893363
-========
- "policy": 11,
- "sim": {
-  "passes": 433.84736842105264,
-  "passAccuracy": 0.837994807778627,
-  "crosses": 16.61842105263158,
-  "longPasses": 69.80855263157895,
-  "carries": 37.33157894736842,
-  "shots": 12.145394736842105,
-  "onTargetShare": 0.3809111099073723,
-  "boxShotShare": 0.5739752536210637,
-  "headedShots": 1.880921052631579,
-  "tackles": 15.218421052631578,
-  "interceptions": 9.427631578947368,
-  "recoveries": 37.982236842105266,
-  "fouls": 13.676973684210527,
-  "yellow": 2.1473684210526316,
-  "redPerMatch": 0.19078947368421054,
-  "corners": 4.588815789473684,
-  "penalties": 0.18421052631578946,
-  "offsides": 2.105921052631579,
-  "goalShareDF": 0.1414611447184737,
-  "goalShareMF": 0.3341088878548162,
-  "goalShareFW": 0.5244299674267101,
-  "penaltyConversion": 0.7714285714285715,
-  "freeKickGoalsPerMatch": 0.09868421052631579,
-  "lateGoalShare": 0.199179580674567,
-  "goalsVsForecast": 1.0100355363095352,
-  "forecastSlope": 0.9319489054819825,
-  "homeVsForecast": -0.007149473684210468,
-  "drawVsForecast": 0.01617131578947391,
-  "awayVsForecast": -0.009021315789473797,
-  "nilNil": 0.07105263157894737,
-  "twoTwo": 0.07105263157894737,
-  "winDFdeep": 0.6703287890938252,
-  "winMFdeep": 0.31134723336006415,
-  "winFWhigh": 0.2566271479952045,
-  "winMFhigh": 0.4836152923937658,
-  "clearDF": 0.5739489222451448,
-  "cornerShot": 0.30050179211469535,
-  "cornerHeader": 0.47041984732824427,
-  "cornerGoal": 0.02967741935483871
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
  },
  "card": [
   {
    "key": "passes",
    "label": "Passes per team",
    "real": 443.84,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 436.02697368421053,
-========
-   "sim": 433.84736842105264,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.05,
    "source": "wyscout",
@@ -106,11 +58,7 @@
    "key": "passAccuracy",
    "label": "Pass completion",
    "real": 0.8327,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.8363391931631463,
-========
-   "sim": 0.837994807778627,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.01,
    "source": "wyscout",
@@ -120,11 +68,7 @@
    "key": "crosses",
    "label": "Crosses per team",
    "real": 16.92,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 17.673684210526314,
-========
-   "sim": 16.61842105263158,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.1,
    "source": "wyscout",
@@ -134,11 +78,7 @@
    "key": "longPasses",
    "label": "Long passes (>= 30 m) per team",
    "real": 74.99,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 72.75263157894737,
-========
-   "sim": 69.80855263157895,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.1,
    "source": "wyscout",
@@ -148,11 +88,7 @@
    "key": "carries",
    "label": "Carries and take-ons per team",
    "real": 37.23,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 36.55328947368421,
-========
-   "sim": 37.33157894736842,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.1,
    "source": "wyscout",
@@ -162,11 +98,7 @@
    "key": "shots",
    "label": "Shots per team",
    "real": 11.921,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 11.982894736842105,
-========
-   "sim": 12.145394736842105,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.05,
    "source": "football-data",
@@ -176,11 +108,7 @@
    "key": "onTargetShare",
    "label": "Shots on target",
    "real": 0.3855,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.39134731525200395,
-========
-   "sim": 0.3809111099073723,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.02,
    "source": "football-data",
@@ -190,11 +118,7 @@
    "key": "boxShotShare",
    "label": "Open-play shots from the box",
    "real": 0.5687,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.5785230950279494,
-========
-   "sim": 0.5739752536210637,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.02,
    "source": "wyscout",
@@ -204,11 +128,7 @@
    "key": "headedShots",
    "label": "Headed shots per team",
    "real": 1.8,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 2.0157894736842104,
-========
-   "sim": 1.880921052631579,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.15,
    "source": "wyscout",
@@ -218,11 +138,7 @@
    "key": "tackles",
    "label": "Tackles per team",
    "real": 15,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 16.264473684210525,
-========
-   "sim": 15.218421052631578,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.15,
    "source": "estimate",
@@ -232,11 +148,7 @@
    "key": "interceptions",
    "label": "Interceptions per team",
    "real": 10,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 9.388157894736842,
-========
-   "sim": 9.427631578947368,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.25,
    "source": "estimate",
@@ -246,11 +158,7 @@
    "key": "fouls",
    "label": "Fouls per team",
    "real": 12.902,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 12.760526315789473,
-========
-   "sim": 13.676973684210527,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.1,
    "source": "football-data",
@@ -260,11 +168,7 @@
    "key": "yellow",
    "label": "Yellow cards per team",
    "real": 2.181,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 2.136842105263158,
-========
-   "sim": 2.1473684210526316,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.1,
    "source": "football-data",
@@ -274,11 +178,7 @@
    "key": "redPerMatch",
    "label": "Red cards per match",
    "real": 0.208,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.16973684210526316,
-========
-   "sim": 0.19078947368421054,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.05,
    "source": "football-data",
@@ -288,11 +188,7 @@
    "key": "corners",
    "label": "Corners per team",
    "real": 4.893,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 4.738157894736842,
-========
-   "sim": 4.588815789473684,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.1,
    "source": "football-data",
@@ -302,11 +198,7 @@
    "key": "penalties",
    "label": "Penalties per team",
    "real": 0.17,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.17039473684210527,
-========
-   "sim": 0.18421052631578946,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.25,
    "source": "wyscout",
@@ -316,11 +208,7 @@
    "key": "offsides",
    "label": "Offsides per team",
    "real": 2.13,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 2.3019736842105263,
-========
-   "sim": 2.105921052631579,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "rel",
    "tol": 0.15,
    "source": "wyscout",
@@ -330,11 +218,7 @@
    "key": "goalShareDF",
    "label": "Goals scored by defenders",
    "real": 0.1348,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.13801224682053698,
-========
-   "sim": 0.1414611447184737,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.03,
    "source": "wyscout",
@@ -344,11 +228,7 @@
    "key": "goalShareMF",
    "label": "Goals scored by midfielders",
    "real": 0.3283,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.35233160621761656,
-========
-   "sim": 0.3341088878548162,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.03,
    "source": "wyscout",
@@ -358,11 +238,7 @@
    "key": "goalShareFW",
    "label": "Goals scored by forwards",
    "real": 0.5358,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.5096561469618465,
-========
-   "sim": 0.5244299674267101,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.03,
    "source": "wyscout",
@@ -372,11 +248,7 @@
    "key": "penaltyConversion",
    "label": "Penalties scored",
    "real": 0.77,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.7722007722007722,
-========
-   "sim": 0.7714285714285715,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.04,
    "source": "estimate",
@@ -386,11 +258,7 @@
    "key": "freeKickGoalsPerMatch",
    "label": "Direct free-kick goals per match",
    "real": 0.069,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.060526315789473685,
-========
-   "sim": 0.09868421052631579,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.025,
    "source": "wyscout",
@@ -400,11 +268,7 @@
    "key": "cornerShot",
    "label": "Corners followed by a shot within 10 s",
    "real": 0.2724,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.31880033324076645,
-========
-   "sim": 0.30050179211469535,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.04,
    "source": "wyscout",
@@ -414,11 +278,7 @@
    "key": "cornerHeader",
    "label": "Headers among those shots",
    "real": 0.4837,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.4634146341463415,
-========
-   "sim": 0.47041984732824427,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.08,
    "source": "wyscout",
@@ -428,11 +288,7 @@
    "key": "cornerGoal",
    "label": "Goals per corner",
    "real": 0.0249,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.03471257983893363,
-========
-   "sim": 0.02967741935483871,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.01,
    "source": "wyscout",
@@ -442,11 +298,7 @@
    "key": "lateGoalShare",
    "label": "Goals after the 75th minute",
    "real": 0.2,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.18294930875576038,
-========
-   "sim": 0.199179580674567,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.03,
    "source": "estimate",
@@ -456,11 +308,7 @@
    "key": "nilNil",
    "label": "0-0 draws",
    "real": 0.0699,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.06578947368421052,
-========
-   "sim": 0.07105263157894737,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.015,
    "source": "football-data",
@@ -470,11 +318,7 @@
    "key": "winDFdeep",
    "label": "Ball wins in own 40 m by defenders",
    "real": 0.5894589901658593,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.6942938198010558,
-========
-   "sim": 0.6703287890938252,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.06,
    "source": "wyscout",
@@ -484,11 +328,7 @@
    "key": "winMFdeep",
    "label": "Ball wins in own 40 m by midfielders",
    "real": 0.30144378394246296,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.2918447229504076,
-========
-   "sim": 0.31134723336006415,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.06,
    "source": "wyscout",
@@ -498,11 +338,7 @@
    "key": "winMFhigh",
    "label": "Ball wins beyond 60 m by midfielders",
    "real": 0.5129040747028862,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.5046014345648938,
-========
-   "sim": 0.4836152923937658,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.06,
    "source": "wyscout",
@@ -512,11 +348,7 @@
    "key": "winFWhigh",
    "label": "Ball wins beyond 60 m by forwards",
    "real": 0.23027826825127334,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.26458248748139124,
-========
-   "sim": 0.2566271479952045,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.06,
    "source": "wyscout",
@@ -526,11 +358,7 @@
    "key": "clearDF",
    "label": "Clearances by defenders",
    "real": 0.685,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.6095750128008193,
-========
-   "sim": 0.5739489222451448,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.08,
    "source": "wyscout",
@@ -540,11 +368,7 @@
    "key": "goalsVsForecast",
    "label": "Goals / forecast goals",
    "real": 1,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.9989868339980361,
-========
-   "sim": 1.0100355363095352,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.03,
    "source": "forecast",
@@ -554,11 +378,7 @@
    "key": "forecastSlope",
    "label": "Goal difference vs forecast (slope)",
    "real": 1,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 1.0406325472634166,
-========
-   "sim": 0.9319489054819825,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "range",
    "tol": [
     0.93,
@@ -571,11 +391,7 @@
    "key": "homeVsForecast",
    "label": "Home wins minus forecast",
    "real": 0,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": -0.008465263157894679,
-========
-   "sim": -0.007149473684210468,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.035,
    "source": "forecast",
@@ -585,11 +401,7 @@
    "key": "drawVsForecast",
    "label": "Draws minus forecast",
    "real": 0,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": 0.03459236842105286,
-========
-   "sim": 0.01617131578947391,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.035,
    "source": "forecast",
@@ -599,11 +411,7 @@
    "key": "awayVsForecast",
    "label": "Away wins minus forecast",
    "real": 0,
-<<<<<<<< HEAD:Tools/calibration-card-policy12.json
    "sim": -0.026126578947368535,
-========
-   "sim": -0.009021315789473797,
->>>>>>>> origin/main:Tools/calibration-card-policy11.json
    "how": "abs",
    "tol": 0.035,
    "source": "forecast",

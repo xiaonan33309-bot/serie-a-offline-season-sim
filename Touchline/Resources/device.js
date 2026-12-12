@@ -9,7 +9,8 @@ function visible(s,time){return s.phase==='playing'&&s.reveal&&time<s.reveal.at?
 // device clock onto them. A change of speed re-anchors the mapping at the current moment,
 // so the match never jumps. Without s.pace one match second is one real second.
 const speeds=[1,2,4,8,16];
-function matchTime(s,wall){const p=s.pace;return p?p.sim+(wall-p.wall)*p.speed:wall}
+// A hold (the manager's lineup or instructions screen is open) freezes match time at s.hold.
+function matchTime(s,wall){if(s.hold!=null)return s.hold;const p=s.pace;return p?p.sim+(wall-p.wall)*p.speed:wall}
 function deviceTime(s,sim){const p=s.pace;return p?p.wall+(sim-p.sim)/p.speed:sim}
 function sessionAt(id,time){
   const s=sessions.get(id);
@@ -109,7 +110,22 @@ g.Device={
       catch(error){return {id,error:error.message||'engine'}}
     });
   },
+  // Freeze or restart match time while the manager edits the lineup or instructions.
+  // Releasing re-anchors the clock at the held moment, so no match time passes while held.
+  hold(id,now,on){
+    const [s,at]=sessionAt(id,now);
+    if(s.phase==='final'||s.phase==='abandoned'||s.pausedAt!=null)return brief(s,at);
+    if(on){if(s.hold==null)s.hold=at}
+    else if(s.hold!=null){
+      const held=s.hold;delete s.hold;
+      if(s.pace)s.pace={speed:s.pace.speed,wall:now,sim:held};
+      else s.start+=now-held;
+    }
+    deadlines.delete(s);
+    return brief(s,matchTime(s,now));
+  },
   interrupt(id,now){
+    if(sessions.get(id)?.hold!=null)g.Device.hold(id,now,false);
     const [s,at]=sessionAt(id,now);
     if(s.phase!=='final'&&s.phase!=='abandoned'){s.pausedAt=at;if(s.pace)s.pausedWall=now}
     return JSON.stringify(s);
@@ -129,7 +145,7 @@ g.Device={
   },
   finishTime(id){
     const source=sessions.get(id);
-    if(!source||source.pausedAt!=null)throw Error('paused');
+    if(!source||source.pausedAt!=null||source.hold!=null)throw Error('paused');
     if(deadlines.has(source))return deadlines.get(source);
     // Only the deadline leaves this copy. The live seed, score and statistics stay at the checkpoint.
     const {replayPitch,...forecastState}=source;

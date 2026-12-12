@@ -6,6 +6,12 @@ struct MatchRoom:View{
     @State private var panel: MatchPanel?
     @State private var confirmExit=false
     var body:some View{
+        room.onChange(of:panel){_,entry in
+            // Editing the lineup or instructions stops the clock; closing the sheet restarts it.
+            l.holdMatch(entry == .lineup || entry == .instructions)
+        }
+    }
+    private var room:some View{
         ScrollView{if let g=matchDisplay.game{VStack(alignment:.leading,spacing:10){
             MatchScoreboard(home:l.club(g.teams[0].club)?.name(l.language) ?? g.teams[0].club,
                             away:l.club(g.teams[1].club)?.name(l.language) ?? g.teams[1].club,
@@ -76,10 +82,6 @@ struct MatchRoom:View{
             }else{
                 Text(l.tr("真实开球时间已过，现在退出会作废这场模拟。","Real kickoff has passed. Leaving now discards this unfinished match.","実際のキックオフを過ぎました。退出するとこの試合は無効になります。"))
             }
-        }
-        .onChange(of:panel){_,entry in
-            // Editing the lineup or instructions stops the clock; closing the sheet restarts it.
-            l.holdMatch(entry == .lineup || entry == .instructions)
         }
         .sheet(item:$panel){entry in
             if let g=matchDisplay.game{

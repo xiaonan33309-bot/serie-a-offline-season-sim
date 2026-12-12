@@ -368,6 +368,10 @@ struct PlayerRating: Codable, Equatable {
     var group: String
     var attrs: [String: Int]
     var personality: [String: Int]?
+    /// Hidden attributes (consistency, big matches, versatility, ...); `hiddenMeasured`
+    /// lists those that rest on evidence rather than estimate.
+    var hidden: [String: Int]?
+    var hiddenMeasured: [String]?
     var specialties: [String]?
     var captain: Bool?
     var captainEstimated: Bool?

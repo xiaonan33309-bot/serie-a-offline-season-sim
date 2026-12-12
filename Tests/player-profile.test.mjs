@@ -43,3 +43,16 @@ test('percentiles rank players within their line, keeper items for keepers only'
   assert.equal(out.G0.conceded,100,'conceding least ranks highest');
   assert.equal(out.G0.tackles,undefined);
 });
+
+test('match marks give a spread and a big-match difference', async () => {
+  const {markShape}=await import('../Tools/web-evidence.mjs');
+  const clubs=['A','B','C','D','E','F','G','H','I'];
+  const fixtures=[];let round=1;
+  // A beats everyone else, so the seven teams with most points are A..G.
+  for(const [i,c] of clubs.entries())for(const d of clubs.slice(i+1))fixtures.push({home:c,away:d,round:round++,status:'final',score:[clubs.indexOf(c)<clubs.indexOf(d)?1:0,0]});
+  const roundAgainst=o=>fixtures.find(f=>(f.home==='I'&&f.away===o)||(f.away==='I'&&f.home===o)).round;
+  const e={club:'I',rates:{},marks:['A','B','C','H'].map(o=>({round:roundAgainst(o),mark:7})).concat([{round:roundAgainst('D'),mark:7}],[{round:999,mark:5},{round:998,mark:5}])};
+  markShape(e,{fixtures});
+  assert.ok(e.rates.fanSpread>0.8);
+  assert.ok(e.rates.fanBig>1,'better against the top of the table');
+});

@@ -11,6 +11,7 @@ struct TablesView: View {
     private var source: String { sim ? l.tr("模拟","Simulated","シミュレーション") : l.tr("真实","Real","実際") }
     private var categories: [String] {
         [l.tr("积分榜","Standings","順位表"), l.tr("射手榜","Goals","得点"), l.tr("助攻榜","Assists","アシスト")]
+            + SeasonStat.allCases.map { $0.title(l) }
     }
 
     var body: some View {
@@ -46,8 +47,10 @@ struct TablesView: View {
                     } footer: {
                         Text(sim ? l.tr("已完成模拟的场次使用模拟比分，其余已完场比赛使用真实比分。","Completed simulations replace the real score for those fixtures. Other finished matches use their real scores.","シミュレーションが完了した試合はそのスコアを、ほかの終了済み試合は実際のスコアを使用します。") : l.usesOfficialTable ? l.tr("数据供应方公布的联赛排名。","League standings supplied by the data provider.","データ提供元のリーグ順位です。"):l.tr("按已收录的实际赛果计算，可能晚于官方榜。","Calculated from recorded results. Official standings may be newer.","収録済みの試合結果から集計。公式順位と異なる場合があります。"))
                     }
-                } else {
+                } else if mode <= 2 {
                     Leaders(sim:sim,stat:mode == 1 ? "goals":"assists")
+                } else if SeasonStat.allCases.indices.contains(mode-3) {
+                    SeasonStatLeaders(stat:SeasonStat.allCases[mode-3],simulated:sim)
                 }
             }
             .listStyle(.plain)
@@ -275,6 +278,14 @@ struct ReportView:View{
                     if rows.isEmpty {Text(l.tr("此存档没有球员统计。","No player statistics in this save.","このセーブには選手記録がありません。")).foregroundStyle(.secondary)}
                 } else {
                     RealReportSummary(fixture:f,hasPlayerRows:!rows.isEmpty)
+                }
+                if rows.contains(where:{$0.club==f.home}) && rows.contains(where:{$0.club==f.away}) {
+                    Section(l.tr("全场数据","Match stats","試合スタッツ")){
+                        TeamStatsComparison(home:TeamTotals(rows.filter{$0.club==f.home}),away:TeamTotals(rows.filter{$0.club==f.away}),simulated:sim)
+                    }
+                    Section(l.tr("本场之最","Standout numbers","この試合のトップ")){
+                        MatchStandouts(rows:rows).listRowInsets(EdgeInsets(top:6,leading:16,bottom:6,trailing:16))
+                    }
                 }
                 ForEach([f.home,f.away].filter{side in rows.contains{$0.club==side}},id:\.self){side in
                     Section(l.club(side)?.name(l.language) ?? side){
@@ -822,6 +833,15 @@ struct PlayerView:View{
                 }
             }
         }.listStyle(.plain).navigationTitle(p.name(l.language)).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if p.ratings != nil {
+                ToolbarItem(placement:.topBarTrailing) {
+                    NavigationLink { PlayerCompareView(first:p) } label: {
+                        Label(l.tr("对比","Compare","比較"),systemImage:"arrow.left.arrow.right")
+                    }.accessibilityIdentifier("player.compare")
+                }
+            }
+        }
     }
     private var unknown:String {l.tr("未知","Unknown","不明")}
 
@@ -1097,21 +1117,7 @@ struct PlayerView:View{
     /// Touchline's rating: overall out of 100 and detailed attributes. Attributes the
     /// public sources do not measure are estimates and carry "≈".
     @ViewBuilder private func playerRating(_ r:PlayerRating)->some View {
-        let name:[String:String]=[
-            "finishing":l.tr("射门","Finishing","決定力"),"heading":l.tr("头球","Heading","ヘディング"),"dribbling":l.tr("盘带","Dribbling","ドリブル"),
-            "passing":l.tr("传球","Passing","パス"),"vision":l.tr("视野","Vision","視野"),"crossing":l.tr("传中","Crossing","クロス"),
-            "tackling":l.tr("抢断","Tackling","タックル"),"positioning":l.tr("站位","Positioning","ポジショニング"),"aerial":l.tr("制空","Aerial","空中戦"),
-            "pace":l.tr("速度","Pace","スピード"),"stamina":l.tr("体能","Stamina","スタミナ"),"discipline":l.tr("纪律","Discipline","規律"),
-            "experience":l.tr("经验","Experience","経験"),"reflexes":l.tr("扑救","Reflexes","反応"),"handling":l.tr("手型与出击","Handling","キャッチング"),
-            "distribution":l.tr("出球","Distribution","配球"),
-            "longShots":l.tr("远射","Long shots","ミドルシュート"),"power":l.tr("射门力量","Shot power","シュート力"),"technique":l.tr("技术","Technique","テクニック"),
-            "marking":l.tr("盯人","Marking","マーク"),"interceptions":l.tr("拦截预判","Interceptions","インターセプト"),"blocking":l.tr("封堵","Blocking","シュートブロック"),
-            "strength":l.tr("身体对抗","Strength","フィジカル"),"sliding":l.tr("滑铲","Sliding tackle","スライディング"),"recovery":l.tr("回追","Recovery pace","戻りの速さ"),
-            "diving":l.tr("扑救范围","Diving","ダイビング"),"oneOnOne":l.tr("单刀扑救","One-on-ones","1対1"),"sweeping":l.tr("出击清道","Sweeping","飛び出し"),
-            "commanding":l.tr("控制禁区","Command of area","エリア支配"),"kicking":l.tr("大脚开球","Kicking","キック"),
-            "freeKicks":l.tr("任意球","Free kicks","フリーキック"),"penalties":l.tr("点球","Penalties","PK"),"longPassing":l.tr("长传","Long passing","ロングパス"),
-            "aggression":l.tr("侵略性","Aggression","闘争心"),"composure":l.tr("冷静","Composure","冷静さ"),"flair":l.tr("创造力","Flair","閃き"),
-            "ambition":l.tr("射门欲望","Shooting appetite","シュート意欲"),"leadership":l.tr("领导力","Leadership","リーダーシップ"),"determination":l.tr("斗志","Determination","不屈")]
+        let name=attributeNames(l)
         let groups:[(String,[String])] = r.group=="GK" ? [
             (l.tr("门将","Goalkeeping","GK"),["reflexes","diving","handling","oneOnOne","positioning"]),
             (l.tr("出击与出球","Sweeping and distribution","飛び出しと配球"),["aerial","commanding","sweeping","distribution","kicking"]),
@@ -1324,4 +1330,23 @@ struct PlayerView:View{
             LabeledContent(title,value:value.formatted(.number.precision(.fractionLength(digits)).locale(l.language.locale)))
         }
     }
+}
+
+/// Display names of the player rating attributes.
+@MainActor func attributeNames(_ l:LeagueStore)->[String:String] {
+    return [
+            "finishing":l.tr("射门","Finishing","決定力"),"heading":l.tr("头球","Heading","ヘディング"),"dribbling":l.tr("盘带","Dribbling","ドリブル"),
+            "passing":l.tr("传球","Passing","パス"),"vision":l.tr("视野","Vision","視野"),"crossing":l.tr("传中","Crossing","クロス"),
+            "tackling":l.tr("抢断","Tackling","タックル"),"positioning":l.tr("站位","Positioning","ポジショニング"),"aerial":l.tr("制空","Aerial","空中戦"),
+            "pace":l.tr("速度","Pace","スピード"),"stamina":l.tr("体能","Stamina","スタミナ"),"discipline":l.tr("纪律","Discipline","規律"),
+            "experience":l.tr("经验","Experience","経験"),"reflexes":l.tr("扑救","Reflexes","反応"),"handling":l.tr("手型与出击","Handling","キャッチング"),
+            "distribution":l.tr("出球","Distribution","配球"),
+            "longShots":l.tr("远射","Long shots","ミドルシュート"),"power":l.tr("射门力量","Shot power","シュート力"),"technique":l.tr("技术","Technique","テクニック"),
+            "marking":l.tr("盯人","Marking","マーク"),"interceptions":l.tr("拦截预判","Interceptions","インターセプト"),"blocking":l.tr("封堵","Blocking","シュートブロック"),
+            "strength":l.tr("身体对抗","Strength","フィジカル"),"sliding":l.tr("滑铲","Sliding tackle","スライディング"),"recovery":l.tr("回追","Recovery pace","戻りの速さ"),
+            "diving":l.tr("扑救范围","Diving","ダイビング"),"oneOnOne":l.tr("单刀扑救","One-on-ones","1対1"),"sweeping":l.tr("出击清道","Sweeping","飛び出し"),
+            "commanding":l.tr("控制禁区","Command of area","エリア支配"),"kicking":l.tr("大脚开球","Kicking","キック"),
+            "freeKicks":l.tr("任意球","Free kicks","フリーキック"),"penalties":l.tr("点球","Penalties","PK"),"longPassing":l.tr("长传","Long passing","ロングパス"),
+            "aggression":l.tr("侵略性","Aggression","闘争心"),"composure":l.tr("冷静","Composure","冷静さ"),"flair":l.tr("创造力","Flair","閃き"),
+            "ambition":l.tr("射门欲望","Shooting appetite","シュート意欲"),"leadership":l.tr("领导力","Leadership","リーダーシップ"),"determination":l.tr("斗志","Determination","不屈")]
 }

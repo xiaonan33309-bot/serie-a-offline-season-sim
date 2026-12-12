@@ -433,6 +433,25 @@ function netInput(P,s,holder,o,origin,scoreDiff,minute,side,counter){
   for(const role of netRoles)f.push(holder.role===role?1:0);
   for(const k of netSkills){const v=r?.attrs?.[k];f.push(Number.isFinite(v)?clamp((v-(norm?.[k]??65))/10,-3,3):0)}
   const amb=r?.personality?.ambition;f.push(Number.isFinite(amb)?clamp((amb-65)/10,-3,3):0);
+  const k=netHistoryLength(P.net);if(k)f.push(...netHistoryInput(s,side,k));
+  return f;
+}
+// Event-sequence context (decision nets with history, as in LEM / EventGPT): the last
+// on-ball actions of the half, seen from the acting side: present, same side, pass, carry,
+// x and distance from the centre line in the acting side's direction, seconds before.
+const netHistoryLength=N=>Math.max(0,(N?.features?.length??37)-37)/7;
+function netRecord(s,side,kind,o){
+  if(!s.netHistory)return;
+  if(s.netHistory.half!==s.half){s.netHistory.items=[];s.netHistory.half=s.half}
+  s.netHistory.items.unshift({side,kind,x:o.x,y:o.y,t:s.play});s.netHistory.items.length=Math.min(s.netHistory.items.length,4);
+}
+function netHistoryInput(s,side,k){
+  const f=[],items=s.netHistory?.half===s.half?s.netHistory.items:[];
+  for(let j=0;j<k;j++){const h=items[j];
+    if(!h){f.push(0,0,0,0,0,0,1);continue}
+    const same=h.side===side;
+    f.push(1,same?1:0,h.kind==='pass'?1:0,h.kind==='carry'?1:0,(same?h.x:105-h.x)/105,Math.abs(h.y-34)/34,clamp((s.play-h.t)/20,0,1));
+  }
   return f;
 }
 function netTrunk(N,x){
@@ -508,20 +527,26 @@ function nearest(players,to){
   return best;
 }
 // A turnover can happen along the flight. Prefer the earliest reachable sample.
-function interceptPass(from,to,defenders){
+// ownBox (optional): whether a point is in the defending side's penalty area. There each
+// defender's arrival shifts by p.boxShift seconds (model.defenceModel.block.box): centre-backs
+// attack the ball in their own box and midfielders leave it to them.
+function interceptPass(from,to,defenders,ownBox){
   const dx=to.x-from.x,dy=to.y-from.y,flight=Math.hypot(dx,dy)/15;
   for(const fraction of [.25,.5,.75,1]){
-    const seconds=flight*fraction,point={x:from.x+dx*fraction,y:from.y+dy*fraction};
+    const seconds=flight*fraction,point={x:from.x+dx*fraction,y:from.y+dy*fraction},box=ownBox?.(point);
     let first,earliest=Infinity;
     for(const p of defenders){
       const reaction=p.laneDelay??.7,speed=p.speed||6.2;
       const distance=Math.hypot(point.x-p.x-(p.vx||0)*reaction,point.y-p.y-(p.vy||0)*reaction);
-      const arrivalTime=reaction+distance/speed;
-      if(arrivalTime<=seconds && arrivalTime<earliest){first=p;earliest=arrivalTime}
+      const arrivalTime=reaction+distance/speed,claim=arrivalTime+(box?p.boxShift||0:0);
+      if(arrivalTime<=seconds && claim<earliest){first=p;earliest=claim}
     }
     if(first)return {player:first,point,travel:seconds,fraction};
   }
-  return {player:nearest(defenders,to),point:to,travel:flight,fraction:null};
+  // Nobody cuts the pass out: the ball is picked up where it lands, in the own box by the
+  // first to get there after the same shift.
+  const player=ownBox?.(to)?defenders.reduce((b,p)=>{const v=Math.hypot(p.x-to.x,p.y-to.y)/(p.speed||6.2)+(p.boxShift||0);return v<b.v?{p,v}:b},{p:null,v:Infinity}).p:nearest(defenders,to);
+  return {player,point:to,travel:flight,fraction:null};
 }
 const blank=()=>({minutes:0,goals:0,assists:0,shots:0,onTarget:0,passes:0,completed:0,tackles:0,interceptions:0,fouls:0,yellow:0,red:0,saves:0,conceded:0,ownGoals:0});
 function makeSide(club,players,shape,draft,kit,benchDraft){
@@ -866,7 +891,7 @@ function make(input){
   const plan=venuePlan(teams,model);
   if(plan)s.venuePlan=plan;
   // The learned process is frozen with the match so a later model refit cannot change it.
-  if(model.processModel){const {action,destination,success,tempo,header,engine,value}=model.processModel;s.process={action,destination,success,tempo,header,engine};if(value&&engine.valueWeight!==undefined)s.process.value=value;if(s.decisionVersion===5)s.process.net=model.processModel.net}
+  if(model.processModel){const {action,destination,success,tempo,header,engine,value}=model.processModel;s.process={action,destination,success,tempo,header,engine};if(value&&engine.valueWeight!==undefined)s.process.value=value;if(s.decisionVersion===5){s.process.net=model.processModel.net;if(netHistoryLength(s.process.net))s.netHistory={half:1,items:[]}}}
   let strengthInput=input.strength;
   if(Array.isArray(strengthInput?.goals)&&strengthInput.goals.length===2){
     const effects=teams.map(t=>lineupEffect(Object.values(t.squad),t.ids,t.shape));
@@ -1277,7 +1302,7 @@ function action(s){
     // Reading passes cuts reaction time; recovery pace adds speed.
     const read=typed?.05*skillZ(defender,'interceptions'):0,recover=typed?1+.03*skillZ(defender,'recovery'):1;
     return {...old.get(id)||loc(id),speed:(4.6+2.4*defender.skill.work)*movementFactor(defender,32000,.8,.32)*recover,
-      laneDelay:.7-.20*(lane??0)-read};
+      laneDelay:.7-.20*(lane??0)-read,boxShift:s.defence?.block?.box?.[defender.role]??0};
   });
   const near=nearest(opponents,ball);
   const tackler=op.squad[near.id];
@@ -1361,7 +1386,7 @@ function action(s){
   // Direct free kicks: how often a free kick in range is struck at goal (model.setPieces, by distance band), or the self-played rate.
   const directFreeKick=setPieces&&s.restart==='freeKick'&&inRange&&!isKeeper&&random(s)<(FK?FK.direct[FK.bands.filter(v=>o.x>=v).length-1]??FK.direct.at(-1):P.engine.freeKickShot*clamp((o.x-74)/14,.35,1));
   const firstContact=s.firstContact?.id===holder.id?s.firstContact:null;if(s.firstContact)delete s.firstContact;
-  if(penalty||directFreeKick||firstContact&&!isKeeper||(!s.restart&&!delivery&&shot<shotChance&&!isKeeper)){
+  if(penalty||directFreeKick||firstContact&&!isKeeper||(!s.restart&&!delivery&&shot<shotChance&&!isKeeper)){netRecord(s,side,'shot',o);
     // Conditional on taking an open-play shot, shot/shotChance is uniform on [0,1).
     // A player in controlled ground possession cannot head their own dribble.
     const prevPass=PT&&s.events.at(-1)?.kind==='pass'&&s.events.at(-1).side===side&&s.events.at(-1).b===holder.id?s.events.at(-1).passType:null;
@@ -1449,7 +1474,7 @@ function action(s){
       s.side=follow?side:other;s.owner=follow?attacker.id:defender.id;s.restart=null;if(follow)s.spill=attacker.id;
       target=spill;dead=false;travel=Math.max(.4,dist(ball,spill)/20);
     }
-  }else if(s.restart==='corner'||setPieces&&s.restart==='freeKick'&&o.x>=68&&(Math.abs(o.y-34)>=14||o.x>=80)&&random(s)<P.engine.freeKickCross){
+  }else if(s.restart==='corner'||setPieces&&s.restart==='freeKick'&&o.x>=68&&(Math.abs(o.y-34)>=14||o.x>=80)&&random(s)<P.engine.freeKickCross){netRecord(s,side,'pass',o);
     // Corner or wide free kick: a delivery into the box, contested in the air.
     const res=setPieceDelivery(s,side,ball,dir,points,op,P);
     target=res.target;travel=res.travel;dead=false;
@@ -1486,7 +1511,7 @@ function action(s){
       if(red){offender.stats.red=1;offender.exited=s.play;op.ids[op.ids.indexOf(near.id)]=null;points=points.filter(p=>p.id!==near.id)}
       addEvent(s,red?'red':'yellow',other,near.id);}
     }
-  }else if(!delivery&&random(s)<(P?P.engine.carryScale*choice.carry/(choice.pass+choice.carry):.245)*(contested?1+.65*(style?.dribbleFrequency??0):1)*(mind?mind.carry:1)&&!isKeeper){
+  }else if(!delivery&&random(s)<(P?P.engine.carryScale*choice.carry/(choice.pass+choice.carry):.245)*(contested?1+.65*(style?.dribbleFrequency??0):1)*(mind?mind.carry:1)&&!isKeeper){netRecord(s,side,'carry',o);
     if(contested)holder.stats.dribbleAttempts++;
     target=flip(pos(o.x+4+random(s)*9*run,o.y+(random(s)-.5)*10),dir);const carryRisk=P?.engine.carryRisk??.04;
     // The duel: the defender's tackling, sliding and strength against the carrier's dribbling and strength.
@@ -1496,7 +1521,7 @@ function action(s){
       op.squad[near.id].stats.tackles++;s.side=other;s.owner=near.id;s.assist=null;addEvent(s,'tackle',other,near.id,last);if(s.defence)s.events.at(-1).ownX=Math.round(105-o.x)}
     else {addEvent(s,'carry',side,last);if(contested)s.events.at(-1).move='takeOn'}
     travel=dt;
-  }else{
+  }else{netRecord(s,side,'pass',o);
     const pressure=s.rulesVersion===2?clamp(1-dist(near,ball)/9,0,1):0;
     const modern=s.decisionVersion>=3;
     const line=modern && delivery!=='goalKick'?offsideLine(ball,opponents,dir):Infinity;
@@ -1571,7 +1596,7 @@ function action(s){
       }
     }
     else{
-      const cut=modern?interceptPass(ball,target,opponents):null;
+      const cut=modern?interceptPass(ball,target,opponents,s.defence?.block?.box?pt=>{const q=flip(pt,dir);return q.x>=88.5&&Math.abs(q.y-34)<=20.16}:null):null;
       const interceptor=cut?.player||nearest(opponents,target);
       if(cut){target=cut.point;travel=cut.travel}
       s.owner=interceptor.id;s.side=other;s.assist=null;
@@ -1742,7 +1767,7 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
 // Level 2: set pieces (corners, direct and crossed free kicks).
 // Level 3: shot choice by chance quality, rebounds, late runs, receiver tackles.
 // Level 5: team-centred player abilities (model.abilityModel); the scales are tuned with them.
-const policyLevel=5;
+const policyLevel=6;
 const policyBounds={tempoOffset:[0,6],shotScale:[.1,2],boxShotScale:[.2,3],carryScale:[.3,4],riskWeight:[.2,8],
   successSkill:[0,10],successRisk:[0,5],lengthBias:[-2,3],crossBias:[-2,4],offsideWeight:[.01,1.5],successShift:[-2,2],
   boxBias:[-4,2],valueWeight:[-2,4],valueSkill:[0,10],foulRate:[.005,.1],foulBoxRate:[.0002,.08],cardRate:[.03,.4],
@@ -1755,19 +1780,21 @@ const tacticsBounds={parry:[0,1],blockSpill:[0,1],boxForward:[-2,2],boxMidfield:
   receiverDuel:[0,15],straightRed:[0,.01],highHeader:[.3,4],lowHeader:[0,3],landingRecovery:[0,1],
   longShotAppetite:[0,.5],boxFree:[0,1.5],penaltyBase:[.6,.85],freeKickOdds:[.3,2],lateOpen:[0,1],lateShots:[0,1]};
 // A downloaded network must have exactly the shapes netInput/netTrunk/netDest read
-// (37 inputs, 12 pass features), finite weights, and stay small enough for the phone.
+// (37 inputs, or 37 plus event history; 12 pass features), finite weights, and stay small enough for the phone.
 function validNet(N){
   const num=v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<1e3;
   const mat=(m,r,c)=>Array.isArray(m)&&m.length===r&&m.every(row=>Array.isArray(row)&&row.length===c&&row.every(num));
   const vec=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(num);
-  if(!N||N.format!==1||!Array.isArray(N.features)||N.features.length!==37||!Array.isArray(N.trunk)||!N.trunk.length||N.trunk.length>4)return false;
-  let width=37,params=0;
+  // 37 inputs, plus 7 per remembered action (1 to 4) for nets with event history (policy level 6).
+  const n=N?.features?.length,hk=(n-37)/7;
+  if(!N||N.format!==1||!Array.isArray(N.features)||!(n===37||Number.isInteger(hk)&&hk>=1&&hk<=4)||!Array.isArray(N.trunk)||!N.trunk.length||N.trunk.length>4)return false;
+  let width=n,params=0;
   for(const L of N.trunk){const out=L?.b?.length;if(!(out>0&&out<=256)||!mat(L.w,width,out)||!vec(L.b,out))return false;params+=width*out+out;width=out}
   const d=N.dest,k=d?.b?.length;
   if(!mat(N.action?.w,width,3)||!vec(N.action.b,3)||!(k>0&&k<=128)||!mat(d.A,width,k)||!vec(d.b,k)||!mat(d.B,12,k)||!vec(d.v,k)||!vec(d.lin,12))return false;
   return params+width*(3+k)<=60000;
 }
-const blockBounds={follow:[0,1.2],pull:[0,1],floor:[0,40],push:[-1,1.5]};
+const blockBounds={follow:[0,1.2],pull:[0,1],floor:[0,40],push:[-1,1.5],box:[-1,1]};
 const structuredCloneSkill=S=>Object.fromEntries(['GK','DF','MF','FW'].map(r=>[r,{...S[r]}]));
 function withPolicy(base,policy){
   const pm=base?.processModel,engine=policy?.engine,bundled=pm?.selfPlay?.version??0;
@@ -1795,7 +1822,7 @@ function withPolicy(base,policy){
   const block=policy.defence?.block;
   if(policy.defence!==undefined){
     if(!block||!base.defenceModel)return null;
-    for(const part of ['follow','pull','floor','push']){if((part==='floor'||part==='push')&&block[part]===undefined)continue;
+    for(const part of ['follow','pull','floor','push','box']){if((part==='floor'||part==='push'||part==='box')&&block[part]===undefined)continue;
       for(const r of ['DF','MF','FW']){const v=block[part]?.[r],[lo,hi]=blockBounds[part];if(typeof v!=='number'||!Number.isFinite(v)||v<lo||v>hi)return null}}
   }
   // Learned set pieces: corner roles and first-contact rates, free-kick shot shares and goal model.
@@ -1815,7 +1842,7 @@ function withPolicy(base,policy){
   }
   const playTypes=Object.keys(tactics).length?{...base.playTypes,tactics:{...base.playTypes.tactics,...tactics}}:base.playTypes;
   const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
-  return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{}),...(block.push?{push:{...block.push}}:{})}}}:{}),
+  return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{}),...(block.push?{push:{...block.push}}:{}),...(block.box?{box:{...block.box}}:{})}}}:{}),
     ...(ab?{abilityModel:{...base.abilityModel,...(ab.centre!==undefined?{centre:ab.centre}:{}),...(ab.centreSkill!==undefined?{centreSkill:ab.centreSkill}:{}),...(ab.skill?{skill:structuredCloneSkill(ab.skill)}:{})}}:{}),
     strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }

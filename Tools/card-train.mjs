@@ -38,6 +38,8 @@ export const knobs=[
   ['def_push_DF',-.2,1.2,false],['def_push_MF',-.5,1,false],['def_push_FW',-.8,.6,false],
   // Deepest point of the back line: decides whether defenders or midfielders win the ball near their own goal.
   ['def_floor_DF',0,12,false],
+  // In the own box defenders attack the ball first (block.box: arrival shift in seconds per line).
+  ['def_box_DF',-1,0,false],['def_box_MF',0,1,false],['def_box_FW',0,1,false],
   // Late game and long shots: tiring defences after the hour, appetite for shots from range.
   ['tt_lateOpen',0,.8,false],['tt_lateShots',0,.8,false],['tt_longShotAppetite',0,.45,false],
   ['shotResponse',.5,3.5,true],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];

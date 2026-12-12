@@ -34,7 +34,7 @@ md(f"""
 
 Self-contained: the engine, data and tools (built from commit `{commit}`) are inside this notebook.
 
-**Method.** CMA-ES (an evolution strategy) searches 40 engine settings (shots, carries, risk, set pieces, the
+**Method.** CMA-ES (an evolution strategy) searches 43 engine settings (shots, carries, risk, set pieces, the
 defensive block, late-game and long-shot knobs) with the *calibration card* as the loss: every generation plays
 the same 760 Serie A fixtures for each candidate and measures how far each of 37 statistics is from the real
 reference, in units of its tolerance. Every 5 generations the search mean is played on a fixed validation seed

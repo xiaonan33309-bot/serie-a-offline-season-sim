@@ -28,7 +28,6 @@
 'use strict';
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const DAY=86400;
-function dayTime(day){return Date.parse(day+'T12:00:00Z')/1000}
 function seasonOf(day){const [y,m]=day.split('-').map(Number);return m>=7?y:y-1}
 function fresh(p,league){
   // A club first seen in the second tier sits at the Serie B mean; a club first

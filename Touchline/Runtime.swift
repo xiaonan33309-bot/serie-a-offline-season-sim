@@ -7,14 +7,18 @@ final class Runtime {
     /// Version of the match decision policy in use: the bundled one, or a newer one
     /// downloaded by LeagueStore.checkPolicyUpdate().
     private(set) var policyVersion = 0
+    /// The bundled model.json, parsed once: applyPolicy merges every downloaded policy into it.
+    private let bundledModel: Any
+    private let decoder = JSONDecoder()
     init(policy: String? = nil) throws {
         guard let js = JSContext() else { throw GameError.message("javascript") }
         context = js
+        let model = try JSONSerialization.jsonObject(with:Data(Self.resource("model","json").utf8))
+        bundledModel = model
         for file in ["feeds", "engine", "device", "ratings"] {
             js.evaluateScript(try Self.resource(file,"js"))
             try check()
         }
-        let model = try JSONSerialization.jsonObject(with:Data(Self.resource("model","json").utf8))
         policyVersion = Self.bundledPolicyVersion(model)
         _ = try raw("Engine","configure",[model])
         // A stored policy that no longer validates (for example after an app update
@@ -36,8 +40,7 @@ final class Runtime {
     /// the parameters frozen into their saved state.
     @discardableResult func applyPolicy(_ text: String) throws -> Int {
         guard let policy = try JSONSerialization.jsonObject(with:Data(text.utf8)) as? Payload else { throw GameError.message("policy") }
-        let model = try JSONSerialization.jsonObject(with:Data(Self.resource("model","json").utf8))
-        let merged = try JSONSerialization.jsonObject(with:raw("Engine","withPolicy",[model,policy]),options:.fragmentsAllowed)
+        let merged = try JSONSerialization.jsonObject(with:raw("Engine","withPolicy",[bundledModel,policy]),options:.fragmentsAllowed)
         guard let merged = merged as? Payload, let version = policy["version"] as? Int else { throw GameError.message("policy") }
         _ = try raw("Engine","configure",[merged])
         policyVersion = version
@@ -73,7 +76,7 @@ final class Runtime {
         return Data(value.utf8)
     }
     func call<T: Decodable>(_ api: String,_ method: String,_ args: [Any],as: T.Type = T.self) throws -> T {
-        try JSONDecoder().decode(T.self,from:raw(api,method,args))
+        try decoder.decode(T.self,from:raw(api,method,args))
     }
     func roster(_ data: Data) async throws -> [Payload] {
         let json=try await Task.detached(priority:.utility){try Self.decodeRoster(data)}.value

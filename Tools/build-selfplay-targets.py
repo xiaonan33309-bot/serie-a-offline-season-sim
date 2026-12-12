@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real Serie A targets for the self-play trainer (Tools/self-train.mjs).
+"""Real Serie A targets for the calibration card (Tools/card-core.mjs, Tools/card-train.mjs).
 
 Two free sources are combined, each used for what it measures best:
   * football-data.co.uk match statistics as republished by datahub.io

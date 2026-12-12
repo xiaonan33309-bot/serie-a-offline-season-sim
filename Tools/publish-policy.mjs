@@ -4,14 +4,15 @@
 //   Models/manifest.json          version, path and SHA-256 of that file
 // Commit both to main. An app installs a policy only if its version is newer than
 // the one it bundles and every parameter is one its engine knows, inside a safe range.
-//   node Tools/self-train.mjs --write && node Tools/publish-policy.mjs
+//   node Tools/card-train.mjs --write (or a Colab run), raise processModel.selfPlay.version,
+//   then node Tools/publish-policy.mjs
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import '../Touchline/Resources/engine.js';
 const root=new URL('../',import.meta.url);
 const model=JSON.parse(fs.readFileSync(new URL('Touchline/Resources/model.json',root)));
 const pm=model.processModel,meta=pm.selfPlay;
-if(!meta?.version)throw Error('model.json has no self-play version: run Tools/self-train.mjs --write first');
+if(!meta?.version)throw Error('model.json has no processModel.selfPlay.version: train and version a policy first');
 const policy={format:1,version:meta.version,requires:Engine.policyLevel,trainedAt:meta.trainedAt,engine:pm.engine,
   strength:{shotResponse:model.strengthResponse.shotResponse,finishResponse:model.strengthResponse.finishResponse,finishScale:model.strengthResponse.finishScale},
   // Policy level 4 and up: the play-type tactics tuned together with the network.

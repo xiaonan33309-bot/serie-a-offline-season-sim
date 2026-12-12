@@ -153,14 +153,6 @@ struct OpenSyncCover:View {
         }
     }
 }
-private extension LeagueStore {
-    var hasReturningClubMatch:Bool {
-        returnableMatches.contains{draft in
-            fixture(draft.id).map{[$0.home,$0.away].contains(clubID)}==true
-        }
-    }
-}
-
 /// Formerly a launch prompt. Public data now updates automatically when the app
 /// opens, so this shows the status of that update instead.
 struct LaunchDataPrompt:View {
@@ -224,17 +216,6 @@ enum FootballDataAction {
         case .refresh:return language.text("更新数据","Update data","データの更新")
         case .start:return language.text("选择开赛数据","Choose data for kickoff","開始時のデータを選ぶ")
         case .resume:return language.text("选择续赛数据","Choose data to resume","再開時のデータを選ぶ")
-        }
-    }
-    func quickTitle(for channel:DataUpdateChannel,language:Language)->String {
-        switch (self,channel) {
-        case (.start,.cached):return language.text("用现有资料开赛","Kick off with saved data","保存済みデータで開始")
-        case (.resume,.cached):return language.text("从中断处续赛","Resume from checkpoint","中断した場面から再開")
-        case (.refresh,.cached):return language.text("这次不更新","Skip this update","今回は更新しない")
-        case (.start,.openData):return language.text("更新公开资料并开赛","Update public data and kick off","公開データを更新して開始")
-        case (.resume,.openData):return language.text("更新公开资料并续赛","Update public data and resume","公開データを更新して再開")
-        case (.refresh,.openData):return language.text("更新全部公开资料","Update all public data","すべての公開データを更新")
-        default:return channel.title(language)
         }
     }
     @MainActor func apply(_ channel:DataUpdateChannel,to league:LeagueStore) async {

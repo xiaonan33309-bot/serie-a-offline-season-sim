@@ -673,7 +673,6 @@ function englishAppearances(text){
   }
   return rows;
 }
-const goalPrior={GK:0,DF:.04,MF:.1,FW:.32};
 function publicPlayerStats(clubs,players,italian,english,leaders,season){
   const sourceClubs=new Map(players.filter(p=>p.source?.endsWith(' 2026-2027')).map(p=>[p.source,p.club]));
   const byClub=new Map(clubs.map(c=>[c.id,players.filter(p=>p.club===c.id)]));

@@ -713,12 +713,32 @@ final class LeagueStore: ObservableObject {
     /// refreshed from public sources keep their ratings.
     private func applyPlayerRatings() {
         guard let file=playerRatings,let players=book?.players,
-              players.contains(where:{p in file.players[p.id] != nil && p.ratings?.version != file.version}) else{return}
+              players.contains(where:{p in
+                  guard let r=file.players[p.id] else{return false}
+                  return p.ratings?.version != file.version || Self.profileFills(p,r.profile) != nil
+              }) else{return}
         book?.players=players.map{player in
             var updated=player
-            if var rating=file.players[player.id] {rating.version=file.version;updated.ratings=rating}
+            if var rating=file.players[player.id] {
+                rating.version=file.version;updated.ratings=rating
+                if let filled=Self.profileFills(updated,rating.profile) {updated=filled}
+            }
             return updated
         }
+    }
+    /// The player with the gaps public squad data left (date of birth, detailed
+    /// positions, shirt number) filled from the ratings profile, or nil when there
+    /// is nothing to fill.
+    private static func profileFills(_ player:Player,_ profile:RatingProfile?)->Player? {
+        guard let profile else{return nil}
+        var updated=player,changed=false
+        if updated.birthDate==nil,let day=profile.birthDate {updated.birthDate=day;changed=true}
+        if updated.number==nil,let number=profile.number {updated.number=number;changed=true}
+        if !(updated.positionEvidence ?? []).contains(where:{!$0.isGeneral}) {
+            let detailed=(profile.positions ?? []).compactMap{PlayerPosition.slot($0)}
+            if !detailed.isEmpty {updated.positionEvidence=detailed+(updated.positionEvidence ?? []).filter{$0.isGeneral};changed=true}
+        }
+        return changed ? updated : nil
     }
     private static func mergeBiographies(_ roster:[Player],_ evidence:HTTP.Biographies)->[Player] {
         guard !evidence.countries.isEmpty else{return roster}

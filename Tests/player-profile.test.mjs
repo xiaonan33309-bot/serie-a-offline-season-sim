@@ -29,3 +29,17 @@ test('web facts fill Wikidata gaps and the ratings profile keeps them', () => {
   assert.equal(out['MON-new'].country.name,'Italy');
   assert.equal(out['MON-new'].birthDate,'2006-05-06');
 });
+
+test('percentiles rank players within their line, keeper items for keepers only', async () => {
+  const {percentiles}=await import('../Tools/build-player-ratings.mjs');
+  const players=[...Array(10)].map((_,i)=>({id:'D'+i,role:'DF'})).concat([...Array(9)].map((_,i)=>({id:'G'+i,role:'GK'})));
+  const web=Object.fromEntries(players.map((p,i)=>[p.id,{z:{tackles:i%10,dispossessed:i%10,saves:i%10,conceded:i%10}}]));
+  const out=percentiles({players,web});
+  assert.equal(out.D9.tackles,100);
+  assert.equal(out.D0.tackles,0);
+  assert.equal(out.D9.dispossessed,0,'losing the ball more ranks lower');
+  assert.equal(out.D9.saves,undefined);
+  assert.equal(out.G8.saves,100);
+  assert.equal(out.G0.conceded,100,'conceding least ranks highest');
+  assert.equal(out.G0.tackles,undefined);
+});

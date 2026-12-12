@@ -380,6 +380,8 @@ struct RatingProfile: Codable, Equatable {
     var country: PlayerCountry?
     var number: Int?
     var contractEnd: String?
+    /// This season's statistics as percentiles among players of the same line, 0–100, higher is better.
+    var percentiles: [String: Int]?
 }
 struct PlayerRatingsFile: Codable {
     let format: Int

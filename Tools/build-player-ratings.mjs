@@ -140,6 +140,36 @@ export function profiles(input){
     if(/^\d{4}-\d{2}-\d{2}$/.test(w.contractEnd||''))o.contractEnd=w.contractEnd;
     if(Object.keys(o).length)out[p.id]=o;
   }
+  const pct=percentiles(input);
+  for(const [id,v] of Object.entries(pct))(out[id]??={}).percentiles=v;
+  return out;
+}
+
+// Season statistics as percentiles among players of the same line (GK/DF/MF/FW)
+// who have played at least 270 minutes: 0–100, higher is better (for losing the
+// ball, being dribbled past, errors and goals conceded the order is reversed).
+// Built from the averaged z-scores of Tools/web-evidence.mjs, so no site's figures
+// are passed on as such.
+export const percentileConcepts=['goals','xg','shots','shotsOnTarget','headedShots','assists','xa','chances','bigChances','passes','passAccuracy',
+  'longBalls','longAccuracy','lineBreaking','crosses','crossAccuracy','dribbles','dribbleRate','touches','touchesInBox','fouled','dispossessed',
+  'duels','duelRate','aerials','aerialRate','tackles','interceptions','recoveries','clearances','blocks','defensiveActions','possessionWonFinalThird',
+  'dribbledPast','errors','saves','saveRate','goalsPrevented','conceded','claims','sweeper'];
+const reversed=new Set(['dispossessed','dribbledPast','errors','conceded']);
+const keeperConcepts=new Set(['saves','saveRate','goalsPrevented','conceded','claims','sweeper','errors','passes','passAccuracy','longBalls','longAccuracy']);
+const keeperOnly=new Set(['saves','saveRate','goalsPrevented','conceded','claims','sweeper']);
+const fits=(k,role)=>role==='GK'?keeperConcepts.has(k):!keeperOnly.has(k);
+export function percentiles(input){
+  const out={},line=new Map(input.players.map(p=>[p.id,p.role||'MF']));
+  for(const k of percentileConcepts)for(const role of ['GK','DF','MF','FW'].filter(r=>fits(k,r))){
+    const pool=input.players.filter(p=>line.get(p.id)===role).map(p=>[p.id,input.web?.[p.id]?.z?.[k]]).filter(x=>Number.isFinite(x[1]));
+    if(pool.length<8)continue;
+    for(const [id,z] of pool){
+      const below=pool.filter(x=>x[1]<z).length,same=pool.filter(x=>x[1]===z).length;
+      let pct=Math.round(100*(below+(same-1)/2)/(pool.length-1));
+      if(reversed.has(k))pct=100-pct;
+      (out[id]??={})[k]=pct;
+    }
+  }
   return out;
 }
 
@@ -161,7 +191,7 @@ if(import.meta.url===`file://${process.argv[1]}`){
   input.profiles=profiles(input);
   const players=buildRatings(input),file=ratingsFile(input,players);
   const n=Object.keys(players).length,top=Object.entries(players).sort((a,b)=>b[1].overall-a[1].overall).slice(0,15);
-  for(const k of ['positions','foot','weakFoot','heightCm','birthDate','country','number','contractEnd'])
+  for(const k of ['positions','foot','weakFoot','heightCm','birthDate','country','number','contractEnd','percentiles'])
     console.log('profile',k,Object.values(input.profiles).filter(o=>o[k]!=null).length,'of',input.players.length);
   console.log(n,'players;',input.seasons.map(s=>s.season+': '+Object.keys(s.stats).length).join(', '),'; career records',Object.values(input.career).filter(c=>c.apps).length);
   for(const [id,o] of top)console.log(o.overall,input.players.find(p=>p.id===id).en,o.group,JSON.stringify(o.attrs));

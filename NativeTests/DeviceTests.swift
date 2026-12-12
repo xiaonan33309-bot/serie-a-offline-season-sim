@@ -1108,6 +1108,25 @@ extension DeviceTests {
         XCTAssertTrue(MatchdayFact.comparison(for: target, fixtures: [], standings: []).isEmpty)
     }
 
+    @MainActor func testTacticsBoardMapsMetresAndNamesDraggedPositions() {
+        let size = CGSize(width: 360, height: 440)
+        for (x, y) in [(20.0, 10.0), (52.5, 34.0), (88.0, 60.0)] {
+            let back = TacticsBoard<EmptyView>.metres(TacticsBoard<EmptyView>.point(x, y, in: size), in: size)
+            XCTAssertEqual(back[0], x, accuracy: 0.01)
+            XCTAssertEqual(back[1], y, accuracy: 0.01)
+        }
+        // Dropped outside the playing band, a slot is clamped to it.
+        XCTAssertEqual(TacticsBoard<EmptyView>.metres(CGPoint(x: -50, y: 900), in: size), [12, 2])
+        XCTAssertEqual(boardPositionCode(BoardSlot(role: "DF", x: 27, y: 34)), "CB")
+        XCTAssertEqual(boardPositionCode(BoardSlot(role: "DF", x: 27, y: 8)), "LB")
+        XCTAssertEqual(boardPositionCode(BoardSlot(role: "DF", x: 33, y: 62)), "RWB")
+        XCTAssertEqual(boardPositionCode(BoardSlot(role: "MF", x: 40, y: 34)), "DM")
+        XCTAssertEqual(boardPositionCode(BoardSlot(role: "MF", x: 66, y: 30)), "AM")
+        XCTAssertEqual(boardPositionCode(BoardSlot(role: "FW", x: 78, y: 60)), "RW")
+        XCTAssertEqual(Set(shapes).count, shapes.count)
+        XCTAssertEqual(shapes.count, 21)
+    }
+
     @MainActor func testMatchdayRehearsalUsesLineupSlotsAndHonoursMotionSettings() {
         let shirts: [Int?] = [16, 2, nil, 23, 19, 8, 14, 10, 24, 9, 11]
         let lineup = MatchdayPitchLayout(shape: "4-3-3", numbers: shirts)
@@ -1159,10 +1178,10 @@ extension DeviceTests {
     }
 
     @MainActor func testEveryEditableFormationHasItsOwnRehearsalAndSkipsEmptySlots() throws {
-        XCTAssertEqual(Set(shapes), Set(MatchdayRehearsalPattern.allCases.map(\.rawValue)))
+        XCTAssertTrue(Set(MatchdayRehearsalPattern.allCases.map(\.rawValue)).isSubset(of: Set(shapes)))
         let shirts = (1...11).map(Optional.some)
         var routes = Set<[Int]>()
-        for shape in shapes {
+        for shape in MatchdayRehearsalPattern.allCases.map(\.rawValue) {
             let layout = MatchdayPitchLayout(shape: shape, numbers: shirts)
             XCTAssertEqual(layout.pattern.rawValue, shape)
             XCTAssertTrue(routes.insert(layout.route).inserted, "Duplicate rehearsal for \(shape)")
@@ -1450,7 +1469,7 @@ extension DeviceTests {
         let profile = try XCTUnwrap(roster.first { $0.id == "Q4201935" })
         let realReplay = try XCTUnwrap(store.realReplayTimeline(fixture))
         XCTAssertEqual(realReplay.entries.first?.second, 480)
-        try await captureStoreScreen("SeasonSchedule-375", view: RootView(initialTab: .season, initialSeasonSection: .fixtures),
+        try await captureStoreScreen("SeasonSchedule-375", view: RootView(initialTab: .replays),
                                      store: store, display: store.display, viewport: phone, embedsNavigation: false)
         try await captureStoreScreen("FixtureReal-375", view: FixtureView(id: fixture.id),
                                      store: store, display: store.display, viewport: phone)

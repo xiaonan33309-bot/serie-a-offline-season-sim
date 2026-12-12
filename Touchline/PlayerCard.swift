@@ -185,13 +185,14 @@ struct PlayerCardModel {
         code=CardRole.code(p.ratings?.group,fallback:p.role)
         club=l.club(p.club)
         let entry=p.qid.flatMap{PlayerBiographies.bundled?.byPlayer[$0]}
+        let profile=p.ratings?.profile
         let country=p.countries?.sportCountries.first ?? p.countries?.citizenships.first ?? p.providerNationality
-            ?? (entry?.sportCountries ?? entry?.citizenships)?.first.flatMap{PlayerBiographies.bundled?.labels[$0]}
+            ?? (entry?.sportCountries ?? entry?.citizenships)?.first.flatMap{PlayerBiographies.bundled?.labels[$0]} ?? profile?.country
         flag=country?.flag
         var facts:[String]=[]
         if let age {facts.append(l.tr("\(age) 岁","Age \(age)","\(age)歳"))}
-        if let cm=entry?.heightCm {facts.append("\(cm) cm")}
-        if let foot=entry?.foot {
+        if let cm=entry?.heightCm ?? profile?.heightCm {facts.append("\(cm) cm")}
+        if let foot=entry?.foot ?? profile?.foot {
             let feet=["left":l.tr("左脚","Left foot","左足"),"right":l.tr("右脚","Right foot","右足"),"both":l.tr("双脚","Both feet","両足")]
             if let f=feet[foot] {facts.append(f)}
         }

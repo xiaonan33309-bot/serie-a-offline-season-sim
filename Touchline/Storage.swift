@@ -149,8 +149,9 @@ final class Database {
     }
     private func writeReport(_ origin: String,_ id: String,_ players: [ReportPlayer],replace:Bool=true) throws {
         if replace {try execute("DELETE FROM player_reports WHERE origin=? AND fixture=?",[origin,id])}
+        let encoder=JSONEncoder()
         for p in players {
-            let json = String(decoding:try JSONEncoder().encode(p),as:UTF8.self)
+            let json = String(decoding:try encoder.encode(p),as:UTF8.self)
             if replace {
                 try execute("INSERT INTO player_reports VALUES(?,?,?,?,?)",[origin,id,p.id,p.club,json])
             }else{
@@ -165,12 +166,15 @@ final class Database {
     }
     func report(_ origin: String, _ id: String? = nil) throws -> [ReportPlayer] {
         let sql = "SELECT value FROM player_reports WHERE origin=?" + (id == nil ? "" : " AND fixture=?")
-        return try rows(sql,[origin]+(id.map{[$0]} ?? [])).map { try JSONDecoder().decode(ReportPlayer.self,from:Data($0[0].utf8)) }
+        let decoder=JSONDecoder()
+        return try rows(sql,[origin]+(id.map{[$0]} ?? [])).map { try decoder.decode(ReportPlayer.self,from:Data($0[0].utf8)) }
     }
-    /// Every stored report row of one origin with the fixture it belongs to.
-    func reportRows(_ origin: String) throws -> [(fixture: String, row: ReportPlayer)] {
-        try rows("SELECT fixture,value FROM player_reports WHERE origin=?",[origin]).map {
-            (fixture: $0[0], row: try JSONDecoder().decode(ReportPlayer.self,from:Data($0[1].utf8)))
+    /// Every stored report row of one origin (optionally of one club) with the fixture it belongs to.
+    func reportRows(_ origin: String, club: String? = nil) throws -> [(fixture: String, row: ReportPlayer)] {
+        let sql = "SELECT fixture,value FROM player_reports WHERE origin=?" + (club == nil ? "" : " AND club=?")
+        let decoder=JSONDecoder()
+        return try rows(sql,[origin]+(club.map{[$0]} ?? [])).map {
+            (fixture: $0[0], row: try decoder.decode(ReportPlayer.self,from:Data($0[1].utf8)))
         }
     }
     func leaders(_ origin:String,stat:String,fixtures:[String])throws->[ScoringLeader] {
@@ -188,8 +192,8 @@ final class Database {
         }
     }
     func appearances(_ origin:String,player:String)throws->[String:ReportPlayer] {
-        let matches=try rows("SELECT fixture,value FROM player_reports WHERE origin=? AND player=?",[origin,player])
-        return try Dictionary(matches.map{($0[0],try JSONDecoder().decode(ReportPlayer.self,from:Data($0[1].utf8)))},uniquingKeysWith:{a,_ in a})
+        let matches=try rows("SELECT fixture,value FROM player_reports WHERE origin=? AND player=?",[origin,player]),decoder=JSONDecoder()
+        return try Dictionary(matches.map{($0[0],try decoder.decode(ReportPlayer.self,from:Data($0[1].utf8)))},uniquingKeysWith:{a,_ in a})
     }
 }
 enum LocalPlayerIdentity {

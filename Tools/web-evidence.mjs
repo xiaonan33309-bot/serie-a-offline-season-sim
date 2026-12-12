@@ -16,12 +16,13 @@ import {PoliteClient} from './web-sources.mjs';
 
 const root=new URL('../',import.meta.url),res=f=>JSON.parse(fs.readFileSync(new URL('Touchline/Resources/'+f,root)));
 const nextData=html=>{const m=html?.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);try{return m?JSON.parse(m[1]):null}catch{return null}};
-export const plain=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/ø/g,'o').replace(/ł/g,'l').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
+export const plain=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/ø/g,'o').replace(/ł/g,'l').replace(/ı/g,'i').replace(/đ/g,'d').replace(/æ/g,'ae').replace(/ß/g,'ss').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
 const clubAliases={'milano fc':'INT','lombardia fc':'MIL','bergamo calcio':'ATA','ssc napoli':'NAP','ss lazio':'LAZ',internazionale:'INT',inter:'INT',milan:'MIL','ac milan':'MIL',juventus:'JUV',napoli:'NAP',roma:'ROM','as roma':'ROM',atalanta:'ATA',bologna:'BOL',cagliari:'CAG',como:'COM',fiorentina:'FIO',frosinone:'FRO',genoa:'GEN',lazio:'LAZ',lecce:'LEC',monza:'MON',parma:'PAR',sassuolo:'SAS',torino:'TOR',udinese:'UDI',venezia:'VEN',
   int:'INT',mil:'MIL',juv:'JUV',nap:'NAP',rom:'ROM',ata:'ATA',bol:'BOL',cag:'CAG',com:'COM',fio:'FIO',fro:'FRO',gen:'GEN',laz:'LAZ',lec:'LEC',mon:'MON',par:'PAR',sas:'SAS',tor:'TOR',udi:'UDI',ven:'VEN'};
 export const clubOf=name=>clubAliases[plain(name)]??clubAliases[plain(name).split(' ').find(w=>clubAliases[w])]??null;
 
 // Detailed positions as FotMob labels them -> Touchline slot codes.
+const footOf=v=>{const f=String(v??'').toLowerCase();return /both/.test(f)?'both':/left/.test(f)?'left':/right/.test(f)?'right':null};
 const slotOf={GK:'GK',CB:'CB',LB:'LB',RB:'RB',LWB:'LWB',RWB:'RWB',DM:'DM',CDM:'DM',CM:'CM',LM:'LM',RM:'RM',AM:'AM',CAM:'AM',LW:'LW',RW:'RW',ST:'ST',CF:'ST',SS:'AM'};
 
 // Concepts and where each source has them (per 90 unless marked as a rate).
@@ -38,6 +39,8 @@ const concepts={
   fouls:{fotmob:/^fouls(_committed)?$/,yahoo:'FC'},fouled:{fotmob:/was_fouled|fouls_won/,yahoo:'FS'},
   saves:{fotmob:/^saves$/},saveRate:{fotmob:/save_percentage|saves_percent/,rate:true},goalsPrevented:{fotmob:/goals_prevented/},conceded:{fotmob:/goals_conceded/},
   claims:{fotmob:/high_claim/},sweeper:{fotmob:/sweeper/},
+  markSpread:{fantavoti:'fanSpread'},bigMatchMark:{fantavoti:'fanBig'},
+  eaAcceleration:{ea:'acceleration'},eaAgility:{ea:'agility'},eaBalance:{ea:'balance'},eaReactions:{ea:'reactions'},eaAttPositioning:{ea:'positioning'},
   matchRating:{fotmob:'rating',fantacalcio:'mark',fantavoti:'fanMark'},marketValue:{fotmob:'value',fantacalcio:'price'},
   // EA SPORTS FC's published ratings: one more opinion, put on our scale like the rest.
   publishedRating:{ea:'overall'},eaPace:{ea:'pace'},eaFinishing:{ea:'finishing'},eaHeading:{ea:'headingAccuracy'},eaDribbling:{ea:'dribbling'},eaControl:{ea:'ballControl'},
@@ -77,6 +80,9 @@ async function fotmob(client,log){
         positions:[...new Set((d.positionDescription?.positions||[]).sort((a,b)=>(b.isMainPosition-a.isMainPosition)||(b.occurences-a.occurences)).map(p=>slotOf[p.strPosShort?.label]).filter(Boolean))],
         primary:positions[0]??null,keeper:d.careerHistory?.isKeeper===true,
         heightCm:info.height_sentencecase?.numberValue??null,marketValue:info.transfer_value?.numberValue??null,
+        foot:footOf(info.preferred_foot?.key??info.preferred_foot?.fallback),number:info.shirt?.numberValue??null,
+        country:info.country_sentencecase?.fallback?{name:String(info.country_sentencecase.fallback),code:(d.playerInformation||[]).find(x=>x.translationKey==='country_sentencecase')?.countryCode??null}:null,
+        contractEnd:info.contract_end?.dateValue??null,
         minutes:count('minutes_played')??null,goals:count('goals')??null,assists:count('assists')??null,yellow:count('yellow_cards')??null,red:count('red_cards')??null,
         matchRating:count('rating')??null,rates});
     }
@@ -134,7 +140,22 @@ async function fantacalcio(client,log){
 
 // Fantacalcio's match marks per round: each player's mark from three independent
 // graders (V columns), averaged over every round played this season.
-async function fantavoti(client,log){
+// Mark spread (how much a player's match marks vary, for consistency) and his marks
+// against the top of the table (for big matches), from the per-round marks.
+export function markShape(e,season){
+  const marks=e.marks||[];
+  if(marks.length>=5){const m=marks.reduce((a,x)=>a+x.mark,0)/marks.length;e.rates.fanSpread=Math.sqrt(marks.reduce((a,x)=>a+(x.mark-m)**2,0)/marks.length)}
+  if(!season||marks.length<5)return;
+  const pts={};
+  for(const f of season.fixtures||[])if(f.status==='final'&&Array.isArray(f.score)){
+    const [h,a]=f.score;pts[f.home]=(pts[f.home]||0)+(h>a?3:h===a?1:0);pts[f.away]=(pts[f.away]||0)+(a>h?3:h===a?1:0);
+  }
+  const top=new Set(Object.entries(pts).sort((x,y)=>y[1]-x[1]).slice(0,7).map(x=>x[0]));
+  const opponent=r=>{const f=(season.fixtures||[]).find(f=>f.round===r&&(f.home===e.club||f.away===e.club));return f?(f.home===e.club?f.away:f.home):null};
+  const big=marks.filter(x=>top.has(opponent(x.round))),rest=marks.filter(x=>!big.includes(x));
+  if(big.length>=2&&rest.length>=2){const m=a=>a.reduce((t,x)=>t+x.mark,0)/a.length;e.rates.fanBig=(m(big)-m(rest))*Math.sqrt(big.length/(big.length+3))}
+}
+async function fantavoti(client,log,league){
   const out=new Map(),season=(()=>{const d=new Date(),y=d.getUTCFullYear()-(d.getUTCMonth()<6?1:0);return `${y}-${String((y+1)%100).padStart(2,'0')}`})();
   for(let round=1;round<=38;round++){
     const r=await client.get(`https://www.fantacalcio.it/voti-fantacalcio-serie-a/${season}/${round}`);
@@ -147,12 +168,13 @@ async function fantavoti(client,log){
       if(!marks.length)continue;
       const name=entities(link[2].trim()).replace(/^(.+?)\s+((?:[A-Z][a-z]?\.\s*)+)$/,'$2 $1');
       const key=club+'|'+name,e=out.get(key)||{source:'fantavoti',club,name,sum:0,n:0,games:0,rates:{}};
-      e.sum+=marks.reduce((x,y)=>x+y,0)/marks.length;e.games++;out.set(key,e);n++;
+      const mark=marks.reduce((x,y)=>x+y,0)/marks.length;
+      e.sum+=mark;e.games++;(e.marks??=[]).push({round,mark});out.set(key,e);n++;
     }
     log('fantavoti round',round,n,'marks');
     if(!n)break;
   }
-  for(const e of out.values()){if(e.games>=3)e.rates.fanMark=e.sum/e.games;delete e.sum;delete e.n}
+  for(const e of out.values()){if(e.games>=3)e.rates.fanMark=e.sum/e.games;markShape(e,league);delete e.sum;delete e.n;delete e.marks}
   return [...out.values()];
 }
 
@@ -171,6 +193,12 @@ async function ea(client,log){
       const [m,d,y]=String(it.birthdate||'').split(' ')[0].split('/');
       out.push({source:'ea',club,name:it.commonName||[it.firstName,it.lastName].filter(Boolean).join(' '),
         birthDate:y?`${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`:null,
+        // EA codes the stronger foot 1 = right, 2 = left (checked against FotMob in the log).
+        foot:it.preferredFoot===2?'left':it.preferredFoot===1?'right':footOf(it.preferredFoot),
+        weakFoot:Number.isInteger(it.weakFootAbility)?it.weakFootAbility:null,
+        heightCm:Number(String(it.height||'').replace(/\D+/g,''))||null,
+        positions:[...new Set([it.position?.shortLabel,...(it.alternatePositions||[]).map(a=>a.shortLabel)].map(x=>slotOf[x]).filter(Boolean))],
+        country:it.nationality?.label?{name:it.nationality.label,code:null}:null,
         rates:{...st,overall:it.overallRating,pace:(st.acceleration+st.sprintSpeed)/2,tackle:(st.standingTackle+st.slidingTackle)/2}});
     }
   }
@@ -204,6 +232,17 @@ export function matchRow(row,byClub,births){
 }
 
 const mean=a=>a.reduce((x,y)=>x+y,0)/(a.length||1);
+// Plain facts about a player (stronger foot, weaker-foot use 1–5, height, date of birth, nationality, shirt number,
+// contract, positions), FotMob first and EA SPORTS FC where FotMob has none. Facts,
+// not anyone's published statistics, so they are kept as they are.
+export function profileOf(sources){
+  const f=sources.fotmob||{},ea=sources.ea||{},pick=(...v)=>v.find(x=>x!=null&&x!==''&&!(Array.isArray(x)&&!x.length))??null;
+  const o={positions:pick(f.positions,ea.positions),foot:pick(f.foot,ea.foot),weakFoot:ea.weakFoot??null,
+    heightCm:pick(f.heightCm,ea.heightCm),birthDate:pick(f.birthDate,ea.birthDate),country:pick(f.country,ea.country),number:f.number??null,
+    contractEnd:f.contractEnd??null};
+  for(const k of Object.keys(o))if(o[k]==null)delete o[k];
+  return o;
+}
 const sdOf=a=>{const m=mean(a);return Math.sqrt(mean(a.map(x=>(x-m)**2)))||1};
 // One source's value of a concept for a row (per 90, a rate, a mark or a log price).
 function sourceValue(row,spec){
@@ -231,7 +270,8 @@ export function reduceEvidence(rows,players,births){
   for(const e of Object.values(per)){
     const f=e.sources.fotmob;
     out[e.id]={sources:Object.keys(e.sources).sort(),minutes:avg(e,'minutes'),goals:avg(e,'goals'),assists:avg(e,'assists'),yellow:avg(e,'yellow'),red:avg(e,'red'),
-      positions:f?.positions||[],heightCm:f?.heightCm??null,z:{}};
+      positions:f?.positions?.length?f.positions:(e.sources.ea?.positions||[]),heightCm:f?.heightCm??e.sources.ea?.heightCm??null,
+      profile:profileOf(e.sources),z:{}};
   }
   const playing=(id,src)=>{const s=per[id].sources[src];if(src==='ea')return true;return src==='fantacalcio'?(s.games??0)>=3:(s.minutes??out[id].minutes??0)>=270};
   for(const [concept,spec] of Object.entries(concepts)){
@@ -258,12 +298,35 @@ export function reduceEvidence(rows,players,births){
   return out;
 }
 
+// --shape: print the profile fields of one FotMob player page and one EA item, to
+// check the readers below against what the sites publish today.
+if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--shape')){
+  const client=new PoliteClient({minDelay:3000});
+  const league=nextData((await client.get('https://www.fotmob.com/leagues/55/stats/serie')).text);
+  const team=league?.props?.pageProps?.table?.[0]?.data?.table?.all?.[0];
+  const squad=team&&await client.get('https://www.fotmob.com'+team.pageUrl.replace('/overview/','/squad/'));
+  for(const link of [...new Set(squad?.text?.match(/\/players\/\d+\/[a-z0-9-]+/g)||[])].slice(0,2)){
+    const d=nextData((await client.get('https://www.fotmob.com'+link)).text)?.props?.pageProps?.data;
+    console.log('fotmob',link,'keys',Object.keys(d||{}).join(' '));
+    console.log(' playerInformation',JSON.stringify(d?.playerInformation)?.slice(0,1500));
+    console.log(' positionDescription',JSON.stringify(d?.positionDescription)?.slice(0,600));
+    console.log(' birthDate',JSON.stringify(d?.birthDate),'primaryTeam',JSON.stringify(d?.primaryTeam)?.slice(0,200));
+  }
+  const first=await client.get('https://www.ea.com/games/ea-sports-fc/ratings');
+  const group=(nextData(first.text)?.props?.pageProps?.auxData?.defaultLocaleFilters?.teamGroups||[]).find(g=>/serie a/i.test(g.label));
+  const r=group?.teams?.[0]&&await client.get('https://www.ea.com/games/ea-sports-fc/ratings?team='+group.teams[0].id);
+  for(const it of (r&&nextData(r.text)?.props?.pageProps?.ratingDetails?.items||[]).slice(0,2)){
+    const {stats,...rest}=it;console.log('ea item',JSON.stringify(rest).slice(0,1500));
+  }
+  process.exit(0);
+}
+
 if(import.meta.url===`file://${process.argv[1]}`){
   const log=(...a)=>console.log(...a);
   const client=new PoliteClient({minDelay:3500,log});
   const season=res('season.json'),births=res('player-birthdates.json');
   const limit=Number(process.argv.find(a=>a.startsWith('--limit='))?.slice(8))||Infinity;
-  const rows=[...(await yahoo(client,log)),...(await fantacalcio(client,log)),...(await fantavoti(client,log)),...(await ea(client,log)),...(await fotmob(client,log)).slice(0,limit)];
+  const rows=[...(await yahoo(client,log)),...(await fantacalcio(client,log)),...(await fantavoti(client,log,season)),...(await ea(client,log)),...(await fotmob(client,log)).slice(0,limit)];
   const keys=new Set(rows.filter(r=>r.source==='fotmob').flatMap(r=>Object.keys(r.rates)));
   log('fotmob rows',rows.filter(r=>r.source==='fotmob').length,'stat keys:',[...keys].sort().join(' '));
   const unmatched=rows.filter(r=>!matchRow(r,new Map(Object.entries(Object.groupBy(season.players,p=>p.club))),births));
@@ -271,6 +334,10 @@ if(import.meta.url===`file://${process.argv[1]}`){
   const evidence=reduceEvidence(rows,season.players,births);
   const n=Object.keys(evidence).length;
   log('players with web evidence',n,'of',season.players.length,'; with detailed position',Object.values(evidence).filter(e=>e.positions.length).length);
+  for(const k of ['positions','foot','weakFoot','heightCm','birthDate','country','number','contractEnd'])
+    log('profile',k,Object.values(evidence).filter(e=>e.profile[k]!=null).length);
+  const both=rows.filter(r=>r.source==='ea'&&r.foot).map(r=>[r,rows.find(x=>x.source==='fotmob'&&x.foot&&x.birthDate===r.birthDate&&x.club===r.club)]).filter(x=>x[1]);
+  log('EA foot agrees with FotMob',both.filter(([a,b])=>a.foot===b.foot||b.foot==='both').length,'of',both.length);
   if(process.argv.includes('--write')&&n>=200){
     fs.writeFileSync(new URL('Tools/web-evidence.json',root),JSON.stringify({format:1,generatedAt:new Date().toISOString().slice(0,10),
       method:'Per-concept per-90 rates averaged across sources, as z-scores within each line (Tools/web-evidence.mjs)',players:evidence})+'\n');

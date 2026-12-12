@@ -39,7 +39,7 @@ struct PublicLeaderboard:Codable {
 
 @MainActor
 final class LeagueStore: ObservableObject {
-    @Published var book: Season? { didSet { tableCache.removeAll();leaderCache.removeAll();applyPlayerRatings() } }
+    @Published var book: Season? { didSet { tableCache.removeAll();leaderCache.removeAll();seasonSquadCache.removeAll();applyPlayerRatings() } }
     @Published var clubID = UserDefaults.standard.string(forKey:"club") ?? ""
     @Published var language = Language.preference(stored:UserDefaults.standard.string(forKey:"language"))
     /// Match speed for new simulations, and the last speed chosen in a match.
@@ -87,6 +87,7 @@ final class LeagueStore: ObservableObject {
     @Published private(set) var localPlayerID: String?
     @Published var opening=false
     @Published private(set) var draftRevision=0
+    private var boardCache:[String:[BoardSlot]]=[:]
     @Published var notice=""
     @Published var sourceState="seed"
     @Published var lastSync: Date?
@@ -237,7 +238,6 @@ final class LeagueStore: ObservableObject {
             if !systemWake || anchors==nil {
                 for match in matches where match.pausedAt==nil {try interrupt(match,at:match.savedAt)}
             }
-            try expirePaused()
         } catch {book=nil;notice=error.localizedDescription}
     }
     func becameActive() {
@@ -529,7 +529,6 @@ final class LeagueStore: ObservableObject {
                 let mapped:[Fixture]=try vm.call("Feeds","schedule",[try clubList.object(),try (book?.fixtures ?? []).object(),schedule,now])
                 guard mapped.contains(where:{$0.providerID != nil}) else {throw GameError.message("season")}
                 book?.fixtures=mapped
-                try expirePaused(confirmed:Set(mapped.filter{$0.providerID.map{revisions[$0] != nil} ?? false}.map(\.id)))
                 let standings=try await src.list("standings/seasons/\(season)",include:"participant;details.type;form")
                 let standingsRows:[Standing]=try vm.call("Feeds","officialTable",[try clubList.object(),standings])
                 if standingsRows.count==20 {official=standingsRows;try db.set("table",official)}
@@ -713,12 +712,32 @@ final class LeagueStore: ObservableObject {
     /// refreshed from public sources keep their ratings.
     private func applyPlayerRatings() {
         guard let file=playerRatings,let players=book?.players,
-              players.contains(where:{p in file.players[p.id] != nil && p.ratings?.version != file.version}) else{return}
+              players.contains(where:{p in
+                  guard let r=file.players[p.id] else{return false}
+                  return p.ratings?.version != file.version || Self.profileFills(p,r.profile) != nil
+              }) else{return}
         book?.players=players.map{player in
             var updated=player
-            if var rating=file.players[player.id] {rating.version=file.version;updated.ratings=rating}
+            if var rating=file.players[player.id] {
+                rating.version=file.version;updated.ratings=rating
+                if let filled=Self.profileFills(updated,rating.profile) {updated=filled}
+            }
             return updated
         }
+    }
+    /// The player with the gaps public squad data left (date of birth, detailed
+    /// positions, shirt number) filled from the ratings profile, or nil when there
+    /// is nothing to fill.
+    private static func profileFills(_ player:Player,_ profile:RatingProfile?)->Player? {
+        guard let profile else{return nil}
+        var updated=player,changed=false
+        if updated.birthDate==nil,let day=profile.birthDate {updated.birthDate=day;changed=true}
+        if updated.number==nil,let number=profile.number {updated.number=number;changed=true}
+        if !(updated.positionEvidence ?? []).contains(where:{!$0.isGeneral}) {
+            let detailed=(profile.positions ?? []).compactMap{PlayerPosition.slot($0)}
+            if !detailed.isEmpty {updated.positionEvidence=detailed+(updated.positionEvidence ?? []).filter{$0.isGeneral};changed=true}
+        }
+        return changed ? updated : nil
     }
     private static func mergeBiographies(_ roster:[Player],_ evidence:HTTP.Biographies)->[Player] {
         guard !evidence.countries.isEmpty else{return roster}
@@ -796,9 +815,49 @@ final class LeagueStore: ObservableObject {
         let used=abandonedIDs.contains(f.id) || saved.contains{$0.id==f.id} || returnableMatches.contains{$0.id==f.id}
         return (try? vm?.call("Device","eligible",[try f.object(),now,used],as:String.self)) ?? "closed"
     }
+    private var seasonSquadCache:[String:[Player]]=[:]
+    private struct SeasonEffect: Decodable {
+        let seasonAbsence: String?
+        let absentUntil: Double?
+        let bannedMatches, seasonYellows: Int?
+        let simulatedAppearances: [RecordedAppearance]?
+    }
+    /// A club's players as they stand before one fixture of the simulated season: injuries,
+    /// suspensions and minutes from earlier simulated fixtures carry over. Fixtures that were
+    /// not simulated keep their real bookings. Real data are left unchanged.
+    func seasonSquad(_ club: String,before fixtureID: String?,from source: [Player]?=nil)->[Player] {
+        let players=source ?? (book?.players ?? []).filter{$0.club==club}
+        guard let fixtureID,let vm,let book else{return players}
+        let finished=Set(saved.map(\.id))
+        let key=[club,fixtureID,String(reportVersion),String(finished.count),book.rosterHash,String(players.count)].joined(separator:"|")
+        if source==nil,let cached=seasonSquadCache[key]{return cached}
+        do {
+            var simulated:[String:[ReportPlayer]]=[:]
+            for (fixture,row) in try db?.reportRows("sim",club:club) ?? [] where finished.contains(fixture) {
+                simulated[fixture,default:[]].append(row)
+            }
+            let fixtures=book.fixtures.filter{$0.home==club || $0.away==club}
+            let input:Payload=["club":club,"fixture":fixtureID,"fixtures":try fixtures.object(),
+                               "simulated":try simulated.object(),"bookings":try (book.publicBookings ?? [:]).object(),
+                               "squad":players.map(\.id)]
+            let effects:[String:SeasonEffect]=try vm.call("Engine","seasonConsequences",[input])
+            let adjusted=players.map{p->Player in
+                var q=p
+                guard let e=effects[p.id] ?? p.qid.flatMap({effects[$0]}) else{return q}
+                q.seasonAbsence=e.seasonAbsence;q.absentUntil=e.absentUntil;q.bannedMatches=e.bannedMatches
+                q.seasonYellows=e.seasonYellows;q.simulatedAppearances=e.simulatedAppearances
+                return q
+            }
+            if source==nil {
+                if seasonSquadCache.count>40{seasonSquadCache.removeAll()}
+                seasonSquadCache[key]=adjusted
+            }
+            return adjusted
+        }catch{return players}
+    }
     func draft(_ id: String)->Draft {(try? db?.get("draft-"+id)) ?? Draft()}
-    func lineup(_ id: String,_ d: Draft)->[String?] {
-        (try? vm?.call("Device","draft",[try (book?.players.filter{$0.club==id} ?? []).object(),d.shape,try d.ids.object()],as:[String?].self)) ?? []
+    func lineup(_ id: String,_ d: Draft,before fixtureID: String?=nil)->[String?] {
+        (try? vm?.call("Device","draft",[try seasonSquad(id,before:fixtureID).object(),d.shape,try d.ids.object(),(d.layout as Any?) ?? NSNull()],as:[String?].self)) ?? []
     }
     func saveDraft(_ id: String,_ d: Draft) {
         do {
@@ -808,15 +867,22 @@ final class LeagueStore: ObservableObject {
         } catch { notice=error.localizedDescription }
     }
     /// Ability each player in a planned lineup loses for standing out of position, in percent.
-    func positionFits(_ fixture:String,side:Int,shape:String,ids:[String?])->[Double?] {
+    func positionFits(_ fixture:String,side:Int,shape:String,ids:[String?],layout:[[Double]]?=nil)->[Double?] {
         guard let vm,let value=try? ids.object() else{return []}
-        return (try? vm.call("Device","positionFits",[fixture,side,shape,value],as:[Double?].self)) ?? []
+        return (try? vm.call("Device","positionFits",[fixture,side,shape,value,(layout as Any?) ?? NSNull()],as:[Double?].self)) ?? []
     }
-    func reshape(_ old:String,_ new:String,ids:[String?],roles:[String:String])->[String?] {
+    /// The eleven slots of a formation, or of a board placed by hand, in metres.
+    func board(_ shape:String,layout:[[Double]]?=nil)->[BoardSlot] {
+        if layout==nil,let cached=boardCache[shape] {return cached}
+        guard let vm,let slots=try? vm.call("Device","board",[shape,(layout as Any?) ?? NSNull()],as:[BoardSlot].self) else{return []}
+        if layout==nil {boardCache[shape]=slots}
+        return slots
+    }
+    func reshape(_ old:String,_ new:String,ids:[String?],roles:[String:String],layout:[[Double]]?=nil)->[String?] {
         guard let vm else{notice="coverage";return ids}
         do {
             let players=roles.map{["id":$0.key,"role":$0.value]}
-            return try vm.call("Engine","reshape",[old,new,try ids.object(),players])
+            return try vm.call("Engine","reshape",[old,new,try ids.object(),players,(layout as Any?) ?? NSNull()])
         }catch{notice=error.localizedDescription;return ids}
     }
     private func startOtherGames() async {
@@ -1001,7 +1067,7 @@ final class LeagueStore: ObservableObject {
                 inputs=try? await licensedInputs(f,src:FootballSource(token:token))
                 updated=inputs != nil
             }
-            let material:MatchInputs
+            var material:MatchInputs
             if let inputs {material=inputs}
             else {
                 let currentRoster=try fresh ?? cachedRoster(before:now)
@@ -1014,8 +1080,24 @@ final class LeagueStore: ObservableObject {
             let controller=interactive ? (manager==f.home ? 0:manager==f.away ? 1:-1):-1
             if interactive && manager != clubID {throw GameError.message("control")}
             if !interactive && [f.home,f.away].contains(clubID){return}
+            // The simulated season carries injuries, suspensions and recent minutes forward.
+            let given=material.teams
+            material.teams=[f.home,f.away].enumerated().map{i,club in seasonSquad(club,before:f.id,from:given[i])}
             var drafts=material.selections
             if controller>=0,let chosen:Draft=try db.get("draft-"+manager){drafts[controller]=chosen}
+            // A player ruled out by an earlier simulated fixture is replaced by the best available one,
+            // in the manager's saved lineup and in a real lineup used for the other side.
+            for i in drafts.indices {
+                let squad=material.teams[i],out=Set(squad.filter{$0.seasonAbsence != nil}.map(\.id))
+                guard !out.isEmpty else{continue}
+                if drafts[i].ids.contains(where:{$0.map(out.contains) ?? false}) {
+                    let kept=drafts[i].ids.map{$0.flatMap{out.contains($0) ? nil:$0}}
+                    drafts[i].ids=(try? vm.call("Device","draft",[try squad.object(),drafts[i].shape,try kept.object(),(drafts[i].layout as Any?) ?? NSNull()],as:[String?].self)) ?? kept
+                }
+                // A substitute promoted into the XI leaves the explicit bench too.
+                let starting=Set(drafts[i].ids.compactMap{$0})
+                drafts[i].bench=drafts[i].bench?.filter{!out.contains($0) && !starting.contains($0)}
+            }
             let start=now
             let form:[[String:Double]]=try vm.call("Feeds","teamForm",[try checked.object(),try (book?.fixtures ?? []).object(),try (book?.clubs ?? []).object(),start,book?.season ?? ""])
             var input:Payload=["f":try checked.object(),"clubs":try [hc,ac].object(),"players":try material.teams.object(),"drafts":try drafts.object(),
@@ -1053,7 +1135,6 @@ final class LeagueStore: ObservableObject {
             }
             guard let checked=fixture(id) else{throw GameError.message("unconfirmed")}
             if updated{try recordUpdate(channel);try persist()}
-            try expirePaused(confirmed:[id])
             guard let paused=matches.first(where:{$0.id==id})?.pausedAt else{throw GameError.message("closed")}
             guard foreground else{throw GameError.message("offline")}
             try load(id)
@@ -1072,14 +1153,17 @@ final class LeagueStore: ObservableObject {
     }
     private func viewGame(_ id:String) {
         guard matches.contains(where:{$0.id==id && $0.pausedAt==nil}) else{return}
-        do {try load(id);visibleID=id;try tick(id,at:now,display:true)}catch{closeRoom(id);notice=error.localizedDescription}
+        do {
+            try load(id);visibleID=id;try tick(id,at:now,display:true)
+            // A hold left by a closed app (lineup screen open at the time) is released on return.
+            holdMatch(false)
+        }catch{closeRoom(id);notice=error.localizedDescription}
     }
     func leaveGame() {
         guard let id=visibleID else{return}
         do {
             if let game=live,canControl(game),let match=matches.first(where:{$0.id==id}),match.pausedAt==nil {
                 try interrupt(match,at:now)
-                try expirePaused()
             }
             closeRoom(id)
             release(id)
@@ -1112,11 +1196,7 @@ final class LeagueStore: ObservableObject {
     }
     // A started simulation stays available until it reaches full time.
     var returnableMatches:[MatchDraft] {matches}
-    // Paused simulations no longer expire at the real kickoff: they can be resumed
-    // whenever the manager returns. Kept as a hook for the existing call sites.
-    private func expirePaused(confirmed:Set<String>=[]) throws {}
     func catchUp(force: Bool=false) {
-        do {try expirePaused()}catch{notice=error.localizedDescription}
         guard let vm else{return}
         let t=now
         var quiet:[String]=[]
@@ -1210,6 +1290,24 @@ final class LeagueStore: ObservableObject {
         let id=state.fixture,t=max(now,draft.savedAt)
         do {
             let view:LiveGame=try vm.call("Device","speed",[id,t,value])
+            let raw:String=try vm.call("Device","save",[id])
+            guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
+            forecastEnds[id]=nil;live=view;displayRevision="";recordedCheckpoint(id,at:t)
+            return true
+        }catch {
+            release(id);displayRevision=""
+            do {try load(id);try tick(id,at:t,display:true)}catch{closeRoom(id)}
+            notice=error.localizedDescription;return false
+        }
+    }
+    /// The match clock stands still while the manager has the lineup or instructions screen open,
+    /// as in FM. The hold is checkpointed, so a relaunch finds the same moment.
+    @discardableResult func holdMatch(_ on:Bool)->Bool {
+        guard let vm,let db,let state=live,on ? canControl(state) : true,
+              let draft=matches.first(where:{$0.id==state.fixture && $0.pausedAt==nil}) else{return false}
+        let id=state.fixture,t=max(now,draft.savedAt)
+        do {
+            let view:LiveGame=try vm.call("Device","hold",[id,t,on])
             let raw:String=try vm.call("Device","save",[id])
             guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
             forecastEnds[id]=nil;live=view;displayRevision="";recordedCheckpoint(id,at:t)

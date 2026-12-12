@@ -9,8 +9,26 @@ const formations={
  '3-5-2':[['DF',3,.25],['MF',5,.50],['FW',2,.74]],
  '4-2-3-1':[['DF',4,.25],['MF',2,.42],['MF',3,.62],['FW',1,.77]],
  '3-4-3':[['DF',3,.25],['MF',4,.49],['FW',3,.74]],
- '5-3-2':[['DF',5,.26],['MF',3,.50],['FW',2,.72]]
+ '5-3-2':[['DF',5,.26],['MF',3,.50],['FW',2,.72]],
+ // More boards (each line: role, players, depth as a share of the pitch). Lines of one or two
+ // midfielders play centrally. The six above stay the reference for position homes below.
+ '4-1-4-1':[['DF',4,.25],['MF',1,.39],['MF',4,.55],['FW',1,.76]],
+ '4-1-2-1-2':[['DF',4,.25],['MF',1,.39],['MF',2,.50],['MF',1,.62],['FW',2,.75]],
+ '4-3-1-2':[['DF',4,.25],['MF',3,.46],['MF',1,.62],['FW',2,.75]],
+ '4-4-1-1':[['DF',4,.25],['MF',4,.49],['MF',1,.64],['FW',1,.77]],
+ '4-2-2-2':[['DF',4,.25],['MF',2,.43],['MF',2,.62],['FW',2,.75]],
+ '4-3-2-1':[['DF',4,.25],['MF',3,.46],['MF',2,.63],['FW',1,.77]],
+ '4-1-3-2':[['DF',4,.25],['MF',1,.39],['MF',3,.55],['FW',2,.75]],
+ '4-5-1':[['DF',4,.25],['MF',5,.50],['FW',1,.76]],
+ '4-2-4':[['DF',4,.26],['MF',2,.47],['FW',4,.73]],
+ '3-4-1-2':[['DF',3,.25],['MF',4,.48],['MF',1,.63],['FW',2,.75]],
+ '3-4-2-1':[['DF',3,.25],['MF',4,.48],['MF',2,.64],['FW',1,.77]],
+ '3-1-4-2':[['DF',3,.25],['MF',1,.38],['MF',4,.53],['FW',2,.75]],
+ '5-4-1':[['DF',5,.25],['MF',4,.48],['FW',1,.74]],
+ '5-2-3':[['DF',5,.26],['MF',2,.46],['FW',3,.73]],
+ '5-2-1-2':[['DF',5,.25],['MF',2,.44],['MF',1,.60],['FW',2,.73]]
 };
+const classicShapes=['4-3-3','4-4-2','3-5-2','4-2-3-1','3-4-3','5-3-2'];
 function makeSlots(shape){
   const a=[{role:'GK',x:5,y:34}];for(const [role,n,x] of formations[shape]||formations['4-3-3'])
     for(let i=0;i<n;i++)a.push({role,x:x*105,y:(i+1)*68/(n+1)});
@@ -18,11 +36,45 @@ function makeSlots(shape){
 }
 const formationSlots=Object.fromEntries(Object.keys(formations).map(shape=>[shape,makeSlots(shape)]));
 const slots=shape=>formationSlots[shape]||formationSlots['4-3-3'];
+// The manager's own board (as on FM's tactics screen): every outfield slot may be dragged to any
+// spot between the edges of the two boxes. A layout lists eleven [x,y] points in metres from the
+// side's own goal line (y from its left touchline); the goalkeeper's slot never moves. Each slot
+// plays the line its depth puts it in, so a full-back pushed into midfield behaves as a midfielder.
+const layoutBounds={x:[12,90],y:[2,66]};
+const layoutRole=x=>x<36?'DF':x<70?'MF':'FW';
+const boards=new WeakMap();
+function customSlots(layout){
+  let board=boards.get(layout);
+  if(board)return board;
+  if(!Array.isArray(layout)||layout.length!==11)throw Error('formation');
+  board=layout.map((point,i)=>{
+    if(!i)return {role:'GK',x:5,y:34};
+    const [x,y]=Array.isArray(point)&&point.length===2?point:[NaN,NaN];
+    if(!Number.isFinite(x)||!Number.isFinite(y))throw Error('formation');
+    const cx=clamp(x,...layoutBounds.x),cy=clamp(y,...layoutBounds.y);
+    return {role:layoutRole(cx),x:cx,y:cy};
+  });
+  boards.set(layout,board);
+  return board;
+}
+// A stored layout: clamped and rounded to 0.1 m, so a saved match reads back the same board.
+const normalizeLayout=layout=>customSlots(layout).map(slot=>[Math.round(slot.x*10)/10,Math.round(slot.y*10)/10]);
+const teamSlots=t=>t.layout?customSlots(t.layout):slots(t.shape);
+// Preferred position codes for a slot placed by hand, judged from its depth and width.
+function slotCodes(slot){
+  const width=Math.abs(slot.y-34),left=slot.y<34;
+  if(slot.role==='GK')return ['GK'];
+  if(slot.role==='DF')return width>17?[left?'LB':'RB','FB']:['CB'];
+  if(slot.role==='FW')return width>13?[left?'LW':'RW','W']:['CF','SS'];
+  if(slot.x<45)return width>20?[left?'LM':'RM','WM']:['DM','CM'];
+  if(slot.x>62)return width>17?[left?'LW':'RW',left?'LM':'RM','W','WM']:['AM','SS'];
+  return width>19?[left?'LM':'RM',left?'LW':'RW','WM','W']:['CM','DM','AM'];
+}
 // Minimum-cost assignment among the ten outfield slots. A dismissal remains a vacant slot.
-function reshape(oldShape,newShape,ids,players){
+function reshape(oldShape,newShape,ids,players,oldLayout){
   if(!Object.hasOwn(formations,oldShape)||!Object.hasOwn(formations,newShape)||ids.length!==11)throw Error('formation');
-  if(oldShape===newShape)return ids.slice();
-  const previous=slots(oldShape),desired=slots(newShape),roles=new Map(players.map(p=>[p.id,p.role]));
+  if(oldShape===newShape&&!oldLayout)return ids.slice();
+  const previous=oldLayout?customSlots(oldLayout):slots(oldShape),desired=slots(newShape),roles=new Map(players.map(p=>[p.id,p.role]));
   const assignmentCost=previous.slice(1).map((from,i)=>{
     const role=roles.get(ids[i+1])||from.role;
     return desired.slice(1).map(to=>Math.hypot(from.x-to.x,from.y-to.y)+(role===to.role?0:48));
@@ -246,6 +298,13 @@ function fitnessProfile(p,kickoff,observedAt=kickoff,date=dateInLeague(kickoff))
       ||!Number.isFinite(a.minutes)||a.minutes<0||a.minutes>150)continue;
     appearances.set(a.kickoff,Math.max(appearances.get(a.kickoff)??0,a.minutes));
   }
+  // Minutes from the manager's own earlier simulated fixtures replace the real ones for
+  // those fixtures. They are part of the simulated season, so the observation clock does not cut them.
+  for(const a of Array.isArray(p.simulatedAppearances)?p.simulatedAppearances:[]){
+    if(!Number.isFinite(kickoff)||!Number.isFinite(a?.kickoff)||a.kickoff<=0||a.kickoff>=kickoff
+      ||!Number.isFinite(a.minutes)||a.minutes<0||a.minutes>150)continue;
+    appearances.set(a.kickoff,a.minutes);
+  }
   let minutes7d=0,hoursSinceKickoff=null,load=0,observedGames=0;
   for(const [at,minutes] of appearances){
     const hours=(kickoff-at)/3600;
@@ -263,6 +322,97 @@ function fitnessProfile(p,kickoff,observedAt=kickoff,date=dateInLeague(kickoff))
   const startLoad=known?clamp(load*(p.role==='GK' ? .09 : .24),0,.28):0;
   return {ageYears,minutes7d:observed?minutes7d:null,hoursSinceKickoff,observedGames,
     estimatedReadiness:known?Math.round(100*(1-startLoad)):null,startLoad};
+}
+// Consequences that carry from one fixture to the next in the simulated season.
+// Suspensions follow the Serie A disciplinary code: one match for a dismissal, and one
+// match at the 5th, 10th, 14th, 17th and every yellow card from the 19th. Cautions in a
+// match that ended in a dismissal do not count towards the total.
+const yellowBan=n=>n===5||n===10||n===14||n===17||n>=19;
+// Lay-off after an injury that forced a player off: the severity mix of time-loss
+// injuries in the UEFA Elite Club Injury Study (2018/19, all teams): 19% 1-3 days,
+// 23% 4-7, 42% 8-28, 16% over 28 (29-143 days, so the mean is about 23 days, the
+// study's average match-injury absence). A knock the player played on through causes
+// an absence only half the time, and then for 1-7 days (a game-design choice).
+const layoffBands=[[.19,1,3],[.23,4,7],[.42,8,28],[.16,29,143]];
+function unitHash(text){
+  let h=2166136261;
+  for(let i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,16777619)}
+  h^=h>>>15;h=Math.imul(h,2246822507);h^=h>>>13;
+  return (h>>>0)/4294967296;
+}
+function layoffDays(fixture,id,kind){
+  const u=unitHash(fixture+'|'+id+'|layoff'),v=unitHash(fixture+'|'+id+'|days');
+  if(kind!=='withdrawn'){
+    if(u<.5)return 0;
+    const knock=(u-.5)/.5<.19/(.19+.23)?[1,3]:[4,7];
+    return knock[0]+Math.floor(v*(knock[1]-knock[0]+1));
+  }
+  let acc=0;
+  for(const [share,lo,hi] of layoffBands){acc+=share;if(u<acc||share===layoffBands.at(-1)[0])return lo+Math.floor(v*(hi-lo+1))}
+  return 0;
+}
+// input: {club, fixture (id being prepared), fixtures:[{id,home,away,kickoff,status}],
+//   simulated:{fixtureID:[report rows]}, bookings:{fixtureID:{events:[{club,playerID,type}]}}}
+// Simulated fixtures use their own report; other finished fixtures use the real
+// bookings where they are published. Returns absences and simulated minutes per player.
+function seasonConsequences(input){
+  const {club,fixture}=input||{},out={};
+  // A fixture without a confirmed kickoff is placed at noon UTC on its listed day.
+  const when=f=>Number.isFinite(f?.kickoff)?f.kickoff:/^\d{4}-\d{2}-\d{2}$/.test(f?.day||'')?Date.parse(f.day+'T12:00:00Z')/1000:NaN;
+  const all=(Array.isArray(input?.fixtures)?input.fixtures:[]).filter(f=>f&&(f.home===club||f.away===club)&&Number.isFinite(when(f)))
+    .map(f=>({...f,at:when(f)}));
+  const target=all.find(f=>f.id===fixture);
+  if(!target)return out;
+  const squad=Array.isArray(input.squad)?input.squad.filter(id=>typeof id==='string'):[];
+  const earlier=all.filter(f=>f.id!==fixture&&f.at<target.at).sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
+  const yellows=new Map(),bans=new Map(),entry=id=>out[id]??=( {});
+  for(const f of earlier){
+    const rows=input.simulated?.[f.id];
+    // A ban is served by every later league fixture of the club that is played, in the
+    // simulation or for real; a postponed fixture serves nothing.
+    if(!Array.isArray(rows)&&f.status==='postponed')continue;
+    for(const [id,left] of bans){if(left>0)bans.set(id,left-1)}
+    const cards=[];
+    if(Array.isArray(rows)){
+      // Squad members left out of the matchday squad rested too.
+      const listed=new Set(rows.filter(r=>r?.club===club).map(r=>r.id));
+      for(const id of squad)if(!listed.has(id))(entry(id).simulatedAppearances??=[]).push({kickoff:f.at,minutes:0,fixtureID:f.id,club});
+      for(const r of rows){
+        if(r?.club!==club||typeof r.id!=='string')continue;
+        const red=r.stats?.red||0,yellow=r.stats?.yellow||0;
+        cards.push({id:r.id,yellow:red?0:yellow,red});
+        // Every player in the report (starters, substitutes used or not) replaces that
+        // fixture's real minutes: an unused substitute rested in the simulated season.
+        const minutes=r.appeared?Math.max(0,Math.min(150,Number(r.stats?.minutes)||0)):0;
+        (entry(r.id).simulatedAppearances??=[]).push({kickoff:f.at,minutes,fixtureID:f.id,club});
+        const hurt=r.injury??((r.stats?.injuries||0)>0?(r.exited!=null?'withdrawn':'continues'):null);
+        if(hurt){
+          const days=layoffDays(f.id,r.id,hurt),until=f.at+days*86400;
+          if(days>0&&target.at<until)Object.assign(entry(r.id),{seasonAbsence:'injured',absentUntil:until,absenceFixture:f.id});
+        }
+      }
+    }else if(f.status==='final'){
+      // A booking report written for a different score belongs to an older record of the match.
+      const report=input.bookings?.[f.id],same=!report?.score||!f.score||
+        report.score.length===f.score.length&&report.score.every((v,i)=>v===f.score[i]);
+      const byPlayer=new Map();
+      for(const e of same?report?.events||[]:[]){
+        if(e?.club!==club||typeof e.playerID!=='string')continue;
+        const c=byPlayer.get(e.playerID)||{id:e.playerID,yellow:0,red:0};
+        if(e.type==='yellow')c.yellow++;else if(e.type==='red'||e.type==='secondYellow')c.red=1;
+        byPlayer.set(e.playerID,c);
+      }
+      for(const c of byPlayer.values()){if(c.red)c.yellow=0;cards.push(c)}
+    }
+    for(const c of cards){
+      let ban=c.red?1:0;
+      for(let i=0;i<c.yellow;i++){const n=(yellows.get(c.id)||0)+1;yellows.set(c.id,n);if(yellowBan(n))ban++}
+      if(ban)bans.set(c.id,(bans.get(c.id)||0)+ban);
+    }
+  }
+  for(const [id,left] of bans)if(left>0&&!out[id]?.seasonAbsence)Object.assign(entry(id),{seasonAbsence:'suspended',bannedMatches:left});
+  for(const [id,n] of yellows)entry(id).seasonYellows=n;
+  return out;
 }
 function concededOnPitch(s,team){
   if(s.defenceStatsVersion!==1)return;
@@ -289,14 +439,15 @@ function recordExertion(s,dt){
     f.burst+=smoothing*(.11*high-f.burst);
   }
 }
-const selectable=p=>p.en&&Number.isInteger(p.number)&&p.number>0&&p.number<=99&&!['out','suspended'].includes(p.availability);
+const selectable=p=>p.en&&Number.isInteger(p.number)&&p.number>0&&p.number<=99&&!['out','suspended'].includes(p.availability)&&!p.seasonAbsence;
 function preferredPositions(shape){
   const positions=[['GK']];
   for(const [role,n,x] of formations[shape]||formations['4-3-3']){
     for(let i=0;i<n;i++){
-      const wide=i===0||i===n-1,left=i===0;
+      // A line of one or two midfielders is central; four forwards keep two on the wings.
+      const wide=(role!=='MF'||n>2)&&(i===0||i===n-1),left=i===0;
       if(role==='DF')positions.push(n>=4&&wide?[left?'LB':'RB','FB']:['CB']);
-      else if(role==='FW')positions.push(n===3&&wide?[left?'LW':'RW','W']:['CF','SS']);
+      else if(role==='FW')positions.push(n>=3&&wide?[left?'LW':'RW','W']:['CF','SS']);
       else if(x<.45)positions.push(['DM','CM']);
       else if((n>=4||x>.60)&&wide)positions.push([left?'LM':'RM',left?'LW':'RW','WM','W']);
       else positions.push(x>.60?['AM','SS']:['CM','DM','AM']);
@@ -312,7 +463,7 @@ const formationPositions=Object.fromEntries(Object.keys(formations).map(s=>[s,pr
 // and duel win rate drop at that distance.
 const positionHomes=(()=>{
   const sum={};
-  for(const shape of Object.keys(formations))slots(shape).forEach((slot,i)=>{
+  for(const shape of classicShapes)slots(shape).forEach((slot,i)=>{
     if(!i)return;
     formationPositions[shape][i].forEach((code,rank)=>{
       const w=1/(rank+1),h=(sum[code]??={x:0,width:0,w:0});
@@ -321,14 +472,14 @@ const positionHomes=(()=>{
   });
   const homes=Object.fromEntries(Object.entries(sum).map(([code,h])=>[code,{x:h.x/h.w,width:h.width/h.w}]));
   for(const role of ['DF','MF','FW']){
-    const line=Object.keys(formations).flatMap(shape=>slots(shape).filter((slot,i)=>i&&slot.role===role));
+    const line=classicShapes.flatMap(shape=>slots(shape).filter((slot,i)=>i&&slot.role===role));
     homes[role]={x:line.reduce((a,slot)=>a+slot.x,0)/line.length,width:null};
   }
   homes.ST=homes.CF;
   return homes;
 })();
 const boardScale=(()=>{
-  const outfield=Object.keys(formations).flatMap(shape=>slots(shape).slice(1)),widths=outfield.map(slot=>Math.abs(slot.y-34));
+  const outfield=classicShapes.flatMap(shape=>slots(shape).slice(1)),widths=outfield.map(slot=>Math.abs(slot.y-34));
   const mean=widths.reduce((a,b)=>a+b,0)/widths.length;
   return {depth:positionHomes.FW.x-positionHomes.DF.x,width:Math.sqrt(widths.reduce((a,b)=>a+(b-mean)**2,0)/widths.length)};
 })();
@@ -336,8 +487,8 @@ function positionCodes(p){
   const codes=[p.providerPosition?.slot,...(p.positionEvidence||[]).map(x=>x?.slot),p.ratings?.group].filter(code=>positionHomes[code]);
   return codes.length?[...new Set(codes)]:positionHomes[p.role]?[p.role]:[];
 }
-function positionFit(P,p,shape,index){
-  const slot=slots(shape)[index],codes=positionCodes(p);
+function positionFit(P,p,shape,index,layout){
+  const slot=(layout?customSlots(layout):slots(shape))[index],codes=positionCodes(p);
   if(!P||!slot||!index||p.role==='GK'||!codes.length)return {distance:0,pass:0,duel:0};
   const A=P.actionCentres,kd=(A.FW-A.DF)/boardScale.depth,kw=A.widthSpread/boardScale.width;
   const distance=Math.min(...codes.map(code=>{
@@ -355,23 +506,24 @@ function fitPositions(s,side){
     for(const [index,id] of t.ids.entries()){
       if(!id)continue;
       const p=t.squad[id];p.baseSkill??={...p.skill};
-      const fit=positionFit(s.positionModel,p,t.shape,index),b=p.baseSkill;
+      const fit=positionFit(s.positionModel,p,t.shape,index,t.layout),b=p.baseSkill;
       p.skill={...b,pass:b.pass+fit.pass,work:b.work+fit.duel,finish:b.finish*(1+fit.pass/.8)};
       if(fit.pass||fit.duel)p.positionFit={pass:fit.pass,duel:fit.duel};else delete p.positionFit;
     }
   }
 }
-function lineup(players,shape,draft){
+function lineup(players,shape,draft,layout){
   const available=players.filter(selectable),ratings=new Map(available.map(p=>[p.id,ability(p).rating]));
   available.sort((a,b)=>ratings.get(b.id)-ratings.get(a.id)||(statsOf(b).minutes||0)-(statsOf(a).minutes||0)||a.number-b.number);
   const picks=[],seen=new Set(),usedNumbers=new Set();
-  const preferences=formationPositions[shape]||formationPositions['4-3-3'];
+  const board=layout?customSlots(layout):slots(shape);
+  const preferences=layout?board.map(slotCodes):formationPositions[shape]||formationPositions['4-3-3'];
   const positions=new Map();
   if(model?.traitPriors)for(const p of available){
     const codes=p.providerPosition?.slot?[p.providerPosition.slot]:(p.positionEvidence||[]).map(x=>x.slot).filter(Boolean);
     if(codes.length)positions.set(p.id,codes);
   }
-  for(const [i,slot] of slots(shape).entries()){
+  for(const [i,slot] of board.entries()){
     const ok=p=>p&&!seen.has(p.id)&&!usedNumbers.has(p.number)&&(slot.role==='GK'?p.role==='GK':p.role!=='GK');
     const wants=available.find(p=>p.id===draft?.[i]&&ok(p));
     let pick=wants;
@@ -552,9 +704,10 @@ function interceptPass(from,to,defenders,zoneOf){
   return {player,point:to,travel:flight,fraction:null};
 }
 const blank=()=>({minutes:0,goals:0,assists:0,shots:0,onTarget:0,passes:0,completed:0,tackles:0,interceptions:0,fouls:0,yellow:0,red:0,saves:0,conceded:0,ownGoals:0});
-function makeSide(club,players,shape,draft,kit,benchDraft){
+function makeSide(club,players,shape,draft,kit,benchDraft,layout){
   if(!formations[shape])throw Error('formation');
-  const ids=lineup(players,shape,draft);
+  layout=layout?normalizeLayout(layout):null;
+  const ids=lineup(players,shape,draft,layout);
   if(ids.includes(null)||new Set(ids).size!==11)throw Error('coverage');
   if(draft?.length&&ids.some((id,i)=>id!==draft[i]))throw Error('lineup');
   const numbers=new Set(ids.map(id=>players.find(p=>p.id===id).number));
@@ -564,7 +717,7 @@ function makeSide(club,players,shape,draft,kit,benchDraft){
   for(const p of ordered){if(p&&!numbers.has(p.number)&&bench.length<15){bench.push(p.id);numbers.add(p.number)}}
   if(benchDraft&&bench.length!==benchDraft.length)throw Error('lineup');
   const squad=Object.fromEntries(players.map(p=>[p.id,{...p,pregameStats:statsOf(p),skill:ability(p),played:0,stats:blank(),started:ids.includes(p.id),appeared:ids.includes(p.id),entered:ids.includes(p.id)?0:null,exited:null}]));
-  return {club:club.id,official:club.official,shape,kit,ids,bench,squad,used:[],subs:0,windows:0,autoStep:0};
+  return {club:club.id,official:club.official,shape,...(layout?{layout}:{}),kit,ids,bench,squad,used:[],subs:0,windows:0,autoStep:0};
 }
 function kitPair(h,a,match){
   const rgb=c=>[0,2,4].map(i=>parseInt(c.slice(i,i+2),16));
@@ -581,7 +734,7 @@ function anchors(s,side,ball,elapsed){
     const opponent=s.teams[1-side];
     line=offsideLine(ball,s.motion.to.filter(p=>p.side!==side&&opponent.ids.includes(p.id)),mirror);
   }
-  const rel=flip(ball,mirror);return slots(team.shape).map((slot,i)=>{
+  const rel=flip(ball,mirror);return teamSlots(team).map((slot,i)=>{
     const id=team.ids[i];if(!id)return null;
     const wave=Math.sin(elapsed/12.5+i*1.9+side);
     let x=slot.x+(rel.x-52.5)*(i===0?.07:.29)+(i===0?0:attack?8:-6);
@@ -881,7 +1034,7 @@ function make(input){
        new Set(players.flat().map(p=>p.id)).size!==players.flat().length)throw Error('roster');
   }else if(!players.every(list=>list.every(p=>p.availability!=='unknown'&&p.statsCovered===true)))throw Error('coverage');
   const colors=kitPair(...clubs,kits);
-  const teams=clubs.map((c,i)=>makeSide(c,players[i],drafts?.[i]?.shape||'4-3-3',drafts?.[i]?.ids,colors[i],drafts?.[i]?.bench));
+  const teams=clubs.map((c,i)=>makeSide(c,players[i],drafts?.[i]?.shape||'4-3-3',drafts?.[i]?.ids,colors[i],drafts?.[i]?.bench,drafts?.[i]?.layout));
   for(const team of teams)for(const p of Object.values(team.squad))p.stats.offsides=0;
   const s={version:1,rulesVersion:2,referee:{lost:0,delay:0,waiting:false},model:model.version,coefficients:{xg:model.xg,xt:model.xt,teamModel:model.teamModel},fixture:f.id,realKickoff:f.kickoff,start:now,verifiedAt:input.verifiedAt??now,seed:(seed>>>0)||1,rng:(seed>>>0)||1,
     decisionVersion:model.processModel?(model.processModel.net&&model.playTypes?.version===1?5:4):3,reportNameVersion:2,controlled:input.controlled??-1,kitConfirmed:!!(kits?.[0]&&kits?.[1]),teams,score:[0,0],side:0,owner:teams[0].ids[9],assist:null,half:1,phase:'playing',play:0,inHalf:0,elapsed:0,next:0,stoppages:0,added:null,events:[],pending:[null,null],lastAction:'kickoff'};
@@ -1044,25 +1197,29 @@ function tactics(s,side,kind,value,now=s.start+s.elapsed){
     if(s.rulesVersion===2){
       const ids=t.ids.slice();
       for(const [id,index] of Object.entries(t.injuryVacancies||{}))ids[index]=id;
-      t.ids=reshape(t.shape,value,ids,Object.values(t.squad));
+      t.ids=reshape(t.shape,value,ids,Object.values(t.squad),t.layout);
       for(const id of Object.keys(t.injuryVacancies||{})){
         const index=t.ids.indexOf(id);t.injuryVacancies[id]=index;t.ids[index]=null;
       }
     }
-    t.shape=value;fitPositions(s,side);return;
+    t.shape=value;delete t.layout;fitPositions(s,side);return;
   }
   if(kind==='lineup'){
     // The manager moves players between slots (and may change the shape) without a substitution.
     // The value lists all eleven slots; an injury vacancy is written as the injured player's id,
     // as the formation editor sees it, and stays vacant at its new slot.
+    // value.layout places the slots by hand (null returns to the plain shape); without it a
+    // hand-placed board is kept unless the shape changes.
     const shape=value?.shape??t.shape,next=value?.ids;
     if(!Object.hasOwn(formations,shape)||!Array.isArray(next)||next.length!==11)throw Error('formation');
+    const layout=value&&Object.hasOwn(value,'layout')?value.layout&&normalizeLayout(value.layout):shape===t.shape?t.layout:null;
     const ids=t.ids.slice(),vacancies=t.injuryVacancies||{},vacant=[];
     for(const [id,index] of Object.entries(vacancies))if(ids[index]===null){ids[index]=id;vacant.push(id)}
     const key=list=>list.map(id=>id??'').sort().join('|');
     if(next.some(id=>id!==null&&typeof id!=='string')||new Set(next.filter(Boolean)).size!==next.filter(Boolean).length||
        key(next)!==key(ids)||next[0]!==ids[0])throw Error('formation');
     t.shape=shape;t.ids=next.slice();
+    if(layout)t.layout=layout;else delete t.layout;
     for(const id of vacant){const index=t.ids.indexOf(id);vacancies[id]=index;t.ids[index]=null}
     fitPositions(s,side);return;
   }
@@ -1764,6 +1921,7 @@ function table(clubs,rows){
 }
 function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.appeared||t.bench.includes(p.id)).map(p=>{
   const row={id:p.id,en:p.en,zh:p.zh,ja:p.ja,number:p.number,role:p.role,club:t.club,stats:p.stats,started:p.started,appeared:p.appeared,entered:p.entered,exited:p.exited};
+  if(p.injury)row.injury=p.injury;
   if(s.reportNameVersion===2&&p.zhHant)row.zhHant=p.zhHant;
   if(p.fitness&&p.appeared){
     row.fitnessAtEntry=Math.round(100*(1-p.fitness.startLoad));row.fitnessAtExit=matchFitness(p);
@@ -1871,6 +2029,6 @@ function withPolicy(base,policy){
     ...(ie?{instructionEffects:{...base.instructionEffects,...ie}}:{}),
     strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }
-g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,positionFit,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
+g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:(shape,layout)=>(layout?customSlots(layout):slots(shape)).map(slot=>({...slot})),normalizeLayout,reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,seasonConsequences,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,positionFit,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
 })(globalThis);
 

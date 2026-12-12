@@ -159,7 +159,7 @@ struct Club: Codable, Identifiable, Named {
     let zh, ja: String?
     let aliases: [String]
 }
-struct PlayerCountry: Codable {
+struct PlayerCountry: Codable, Equatable {
     let iso2: String?
     let name: String
     var qid, zh, ja: String?
@@ -198,6 +198,25 @@ struct PlayerPosition: Codable, Named, Identifiable {
     let id, en: String
     var zh, ja, slot: String?
     var isGeneral: Bool {["Q201330","Q336286","Q193592","Q280658"].contains(id)}
+}
+extension PlayerPosition {
+    /// A lineup slot code (CB, LB, DM, LW, ST, ...) as a named position.
+    static func slot(_ code:String)->PlayerPosition? {
+        let names:[String:(String,String,String)]=[
+            "GK":("Goalkeeper","门将","ゴールキーパー"),"CB":("Centre-back","中后卫","センターバック"),
+            "LB":("Left-back","左后卫","左サイドバック"),"RB":("Right-back","右后卫","右サイドバック"),
+            "LWB":("Left wing-back","左翼卫","左ウイングバック"),"RWB":("Right wing-back","右翼卫","右ウイングバック"),
+            "FB":("Full-back","边后卫","サイドバック"),"DM":("Defensive midfielder","防守型中场","守備的ミッドフィールダー"),
+            "CM":("Central midfielder","中前卫","セントラルミッドフィールダー"),"LM":("Left midfielder","左前卫","左サイドハーフ"),
+            "RM":("Right midfielder","右前卫","右サイドハーフ"),"WM":("Wide midfielder","边前卫","サイドハーフ"),
+            "AM":("Attacking midfielder","前腰","攻撃的ミッドフィールダー"),"LW":("Left winger","左边锋","左ウイング"),
+            "RW":("Right winger","右边锋","右ウイング"),"W":("Winger","边锋","ウイング"),
+            "ST":("Striker","中锋","ストライカー"),"CF":("Centre-forward","中锋","センターフォワード")]
+        guard let n=names[code] else {return nil}
+        // The engine's formation board names a striker CF and has no wing-back slot.
+        let board=["ST":"CF","LWB":"LB","RWB":"RB"][code] ?? code
+        return PlayerPosition(id:"slot:"+code,en:n.0,zh:n.1,ja:n.2,slot:board)
+    }
 }
 struct PositionCatalog: Decodable {
     let catalog: [String:PlayerPosition]
@@ -298,11 +317,13 @@ struct LineupFitnessInput: Encodable, Equatable {
     let birthDate: String?
     let recentAppearances: [RecordedAppearance]?
     let recentAppearanceFixtures: Int?
+    let simulatedAppearances: [RecordedAppearance]?
 
     init(_ player: Player) {
         id=player.id; role=player.role; birthDate=player.birthDate
         recentAppearances=player.recentAppearances
         recentAppearanceFixtures=player.recentAppearanceFixtures
+        simulatedAppearances=player.simulatedAppearances
     }
 }
 enum DataUpdateChannel: String, CaseIterable {
@@ -331,6 +352,13 @@ struct Player: Codable, Identifiable, Named {
     var recentAppearanceScope: String?
     var publicStats: PublicPlayerStats?
     var ratings: PlayerRating?
+    /// Carried over from earlier fixtures of the simulated season (Engine.seasonConsequences):
+    /// "injured" or "suspended", with the return time or the matches still to serve.
+    var seasonAbsence: String?
+    var absentUntil: Double?
+    var bannedMatches: Int?
+    var seasonYellows: Int?
+    var simulatedAppearances: [RecordedAppearance]?
 }
 /// Touchline's own rating of a player (Tools/player-ratings.mjs): an overall score out
 /// of 100 and detailed attributes, rebuilt from public sources and downloaded with the
@@ -340,6 +368,10 @@ struct PlayerRating: Codable, Equatable {
     var group: String
     var attrs: [String: Int]
     var personality: [String: Int]?
+    /// Hidden attributes (consistency, big matches, versatility, ...); `hiddenMeasured`
+    /// lists those that rest on evidence rather than estimate.
+    var hidden: [String: Int]?
+    var hiddenMeasured: [String]?
     var specialties: [String]?
     var captain: Bool?
     var captainEstimated: Bool?
@@ -347,6 +379,22 @@ struct PlayerRating: Codable, Equatable {
     var confidence: Double?
     var engine: [String: Double]
     var version: Int?
+    /// Plain facts gathered with the ratings for every registered player, so the
+    /// player page is complete where Wikidata has gaps (Tools/build-player-ratings.mjs).
+    var profile: RatingProfile?
+}
+struct RatingProfile: Codable, Equatable {
+    var positions: [String]?
+    var foot: String?
+    /// Use of the weaker foot, 1–5.
+    var weakFoot: Int?
+    var heightCm: Int?
+    var birthDate: String?
+    var country: PlayerCountry?
+    var number: Int?
+    var contractEnd: String?
+    /// This season's statistics as percentiles among players of the same line, 0–100, higher is better.
+    var percentiles: [String: Int]?
 }
 struct PlayerRatingsFile: Codable {
     let format: Int
@@ -441,6 +489,9 @@ struct Standing: Codable, Identifiable {
 struct Draft: Codable {
     var shape = "4-3-3"
     var ids: [String?] = []
+    /// Slots dragged by hand on the tactics board: eleven [x, y] points in metres
+    /// (x from the side's own goal line, y from its left touchline). nil is the plain shape.
+    var layout: [[Double]]?
     var bench: [String]?
     /// Team instructions chosen before kickoff; the engine starts the match with them.
     var instructions: TeamInstructions?
@@ -455,6 +506,7 @@ struct ReportPlayer: Codable, Identifiable, Named {
     var entered,exited: Int?
     var fitnessAtEntry,fitnessAtExit: Int?
     var fitnessHistory: Bool?
+    var injury: String?
 }
 struct PastTeamReport: Codable {
     let fixtureID, status: String
@@ -510,6 +562,7 @@ extension ActivePlayer {
 struct ActiveTeam: Codable {
     let club,kit: String
     var shape: String
+    var layout: [[Double]]?
     var ids: [String?]
     let bench: [String]
     var subs,windows: Int
@@ -583,6 +636,7 @@ struct LiveGame: Codable {
 struct DisplayFrame: Decodable {
     struct TeamUpdate: Decodable {
         let shape: String
+        let layout: [[Double]]?
         let ids: [String?]
         let subs, windows: Int
         let pending: Bool
@@ -599,7 +653,7 @@ struct DisplayFrame: Decodable {
             guard played.count==count, yellow.count==count, appeared.count==count,
                   fitness == nil || fitness?.count == count,red == nil || red?.count == count,
                   injury == nil || injury?.count == count else {throw GameError.message("lineup")}
-            team.shape=shape; team.ids=ids; team.subs=subs; team.windows=windows; team.pending=pending
+            team.shape=shape; team.layout=layout; team.ids=ids; team.subs=subs; team.windows=windows; team.pending=pending
             team.injuryVacancies=injuryVacancies
             team.instructions=instructions
             for i in team.players.indices {
@@ -653,5 +707,22 @@ extension Color {
         self.init(red: Double(n >> 16 & 255)/255, green: Double(n >> 8 & 255)/255, blue: Double(n & 255)/255)
     }
 }
-let shapes = ["4-3-3", "4-4-2", "3-5-2", "4-2-3-1", "3-4-3", "5-3-2"]
+/// Every formation the engine knows, grouped by the number of defenders.
+struct ShapeGroup: Identifiable {
+    let backs: Int
+    let shapes: [String]
+    var id: Int { backs }
+}
+let shapeGroups: [ShapeGroup] = [
+    ShapeGroup(backs: 4, shapes: ["4-3-3", "4-4-2", "4-2-3-1", "4-1-4-1", "4-4-1-1", "4-3-2-1", "4-3-1-2", "4-1-2-1-2", "4-2-2-2", "4-1-3-2", "4-5-1", "4-2-4"]),
+    ShapeGroup(backs: 3, shapes: ["3-5-2", "3-4-3", "3-4-2-1", "3-4-1-2", "3-1-4-2"]),
+    ShapeGroup(backs: 5, shapes: ["5-3-2", "5-4-1", "5-2-3", "5-2-1-2"])
+]
+let shapes = shapeGroups.flatMap(\.shapes)
+/// A slot of the tactics board: its line (GK, DF, MF, FW) and spot in metres.
+struct BoardSlot: Decodable, Equatable {
+    let role: String
+    let x, y: Double
+    var point: [Double] { [x, y] }
+}
 

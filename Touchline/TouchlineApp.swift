@@ -1132,9 +1132,9 @@ struct LineupView:View{
         let kickoff:Double?
         let clockBucket:Int
     }
-    var people:[Player]{(l.book?.players ?? []).filter{$0.club==club.id}}
+    var people:[Player]{l.seasonSquad(club.id,before:fixtureID)}
     private func eligible(_ p:Player)->Bool{
-        p.number.map{(1...99).contains($0)}==true && !["out","suspended"].contains(p.availability)
+        p.number.map{(1...99).contains($0)}==true && !["out","suspended"].contains(p.availability) && p.seasonAbsence==nil
     }
     var reserves:[Player]{
         let starting=Set(people.filter{draft.ids.contains($0.id)}.compactMap(\.number))
@@ -1166,6 +1166,10 @@ struct LineupView:View{
     private func condition(_ p:Player)->String{
         readiness[p.id]?.label(l.language) ?? l.tr("体能 —","Fitness —","体力 —")
     }
+    /// Who is missing this fixture because of an earlier simulated match.
+    var seasonAbsent:[Player]{
+        people.filter{$0.seasonAbsence != nil}.sorted{($0.number ?? 100,$0.id)<($1.number ?? 100,$1.id)}
+    }
     private func selectionDetail(_ p:Player)->String{
         [positionName(p.role,l:l),condition(p),selectionTrait(p,l.language)].compactMap{$0}.joined(separator:" · ")
     }
@@ -1196,7 +1200,7 @@ struct LineupView:View{
             } label: { HStack(spacing:3){Text(draft.shape).monospacedDigit();Image(systemName:"chevron.down").font(.caption2)} }
             .accessibilityLabel(l.tr("阵型","Formation","フォーメーション")).accessibilityValue(draft.shape)
         }}
-        .onAppear{draft=l.draft(club.id);draft.ids=l.lineup(club.id,draft)}
+        .onAppear{draft=l.draft(club.id);draft.ids=l.lineup(club.id,draft,before:fixtureID)}
     }
     private func applyShape(_ shape:String) {
         let roles=Dictionary(people.map{($0.id,$0.role)},uniquingKeysWith:{a,_ in a})
@@ -1286,6 +1290,19 @@ struct LineupView:View{
                 }
                 }
             }
+            if !seasonAbsent.isEmpty {
+                Section(l.tr("缺阵（模拟赛季）","Unavailable (simulated season)","欠場（シミュレーションシーズン）")){
+                    ForEach(seasonAbsent){p in
+                        HStack(spacing:12){
+                            SquadNumber(number:p.number,keeper:p.role=="GK")
+                            VStack(alignment:.leading,spacing:2){
+                                Text(p.name(l.language)).font(.body.weight(.semibold))
+                                Text(seasonAbsenceText(p,l:l)).font(.caption).foregroundStyle(Ink.quiet)
+                            }
+                        }.accessibilityElement(children:.combine)
+                    }
+                }
+            }
             Section(l.tr("替补席","Substitutes","ベンチ")){
                 Toggle(l.tr("自动选择替补","Automatic bench","控えを自動選択"),isOn:Binding(get:{draft.bench==nil},set:{on in draft.bench=on ? nil:initialManualBench();save()}))
                 if let ids=draft.bench{
@@ -1314,6 +1331,18 @@ struct LineupView:View{
             }.font(.footnote).foregroundStyle(.secondary)
         }.listStyle(.plain)
     }
+}
+/// Why a player misses a fixture of the simulated season.
+@MainActor func seasonAbsenceText(_ p:Player,l:LeagueStore)->String{
+    if p.seasonAbsence=="suspended" {
+        let n=p.bannedMatches ?? 1
+        return l.tr("停赛 · 还需停 \(n) 场","Suspended · \(n) more match\(n==1 ? "":"es")","出場停止・残り\(n)試合")
+    }
+    if let until=p.absentUntil {
+        let date=Date(timeIntervalSince1970:until).formatted(.dateTime.month().day().locale(l.language.locale))
+        return l.tr("模拟比赛中受伤 · 预计 \(date) 复出","Injured in a simulated match · back around \(date)","シミュレーション試合で負傷・\(date)頃に復帰見込み")
+    }
+    return l.tr("缺阵","Unavailable","欠場")
 }
 func formationLines(_ shape:String)->[Range<Int>]{
     var slot=0

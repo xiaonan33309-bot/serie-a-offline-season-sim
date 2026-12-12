@@ -6,6 +6,12 @@ struct MatchRoom:View{
     @State private var panel: MatchPanel?
     @State private var confirmExit=false
     var body:some View{
+        room.onChange(of:panel){_,entry in
+            // Editing the lineup or instructions stops the clock; closing the sheet restarts it.
+            l.holdMatch(entry == .lineup || entry == .instructions)
+        }
+    }
+    private var room:some View{
         ScrollView{if let g=matchDisplay.game{VStack(alignment:.leading,spacing:10){
             MatchScoreboard(home:l.club(g.teams[0].club)?.name(l.language) ?? g.teams[0].club,
                             away:l.club(g.teams[1].club)?.name(l.language) ?? g.teams[1].club,

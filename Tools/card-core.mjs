@@ -19,6 +19,14 @@ const club=new Map(league.clubs.map(c=>[c.id,c]));
 const playerRatings=process.env.CARD_RATINGS==='0'?{}:read('player-ratings.json').players;
 const roster=new Map(league.clubs.map(c=>[c.id,league.players.filter(p=>p.club===c.id).map(p=>({...p,statsCovered:true,availability:'available',...(playerRatings[p.id]?{ratings:playerRatings[p.id]}:{})}))]));
 export const fixtureCount=league.fixtures.length;
+// Held out: the fixtures of this season already played for real, compared on the same fixtures.
+const played=league.fixtures.filter(f=>f.status==='final'&&Array.isArray(f.score));
+const heldout={n:played.length,goals:played.reduce((t,f)=>t+f.score[0]+f.score[1],0)/played.length,
+  home:played.filter(f=>f.score[0]>f.score[1]).length/played.length,draw:played.filter(f=>f.score[0]===f.score[1]).length/played.length};
+// Season and player level (real): spread of final points in Serie A 2017/18-2025/26 (football-data,
+// sd 18.5, 17.6-20.2 by season); the top scorer's share of his team's goals (.271) and scorers per
+// team (13.4) in Wyscout Serie A 2017/18.
+const seasonReal={pointsSD:18.46,topScorerShare:.271,scorersPerTeam:13.4};
 
 // Plays match slots (numbers; slot n is fixture n mod season length) and returns raw sums,
 // so runs split across workers can be added up with merge() before summarise().
@@ -28,6 +36,8 @@ export function play(model,slots,SEED){
   const c={teams:0,matches:0,carries:0,corners:0,red:0,penShots:0,penGoals:0,fkGoals:0,openShots:0,boxShots:0,goals:0,late:0,expected:0,nil:0,twoTwo:0,home:0,draw:0,away:0,pHome:0,pDraw:0,pAway:0};
   const sl={n:0,x:0,y:0,xx:0,xy:0};
   const wins={deep:{DF:0,MF:0,FW:0,GK:0},high:{DF:0,MF:0,FW:0,GK:0}},clear={DF:0,all:0},cs={corners:0,shots:0,headers:0,goals:0};
+  // Per season (slot / season length): points by club and goals by player, summed over workers.
+  const season={points:{},scorers:{}},ho={n:0,goals:0,home:0,draw:0};
   for(const n of slots){
     const f=league.fixtures[n%league.fixtures.length],fc=forecasts[f.id];
     const g=Engine.make({f:{...f,kickoff:100000,status:'scheduled'},clubs:[club.get(f.home),club.get(f.away)],players:[roster.get(f.home),roster.get(f.away)],
@@ -52,19 +62,27 @@ export function play(model,slots,SEED){
     for(const t of g.teams){c.teams++;for(const p of Object.values(t.squad)){
       for(const k of counts)sum[k]+=p.stats[k]||0;clear.all+=p.stats.clearances||0;if(p.role==='DF')clear.DF+=p.stats.clearances||0;goalsBy[roles.includes(p.role)?p.role:'MF']+=p.stats.goals||0}}
     const [h,a]=g.score;c.goals+=h+a;c.expected+=fc.goals[0]+fc.goals[1];
+    const sn='s'+Math.floor(n/league.fixtures.length),P=season.points[sn]??={};
+    P[f.home]=(P[f.home]||0)+(h>a?3:h===a?1:0);P[f.away]=(P[f.away]||0)+(a>h?3:h===a?1:0);
+    for(const t of g.teams){const S=season.scorers[sn+':'+t.club]??={};for(const [id,p] of Object.entries(t.squad))if(p.stats.goals)S[id]=(S[id]||0)+p.stats.goals}
+    if(f.status==='final'&&Array.isArray(f.score)){ho.n++;ho.goals+=h+a;if(h>a)ho.home++;else if(h===a)ho.draw++}
     if(h+a===0)c.nil++;if(h===2&&a===2)c.twoTwo++;
     if(h>a)c.home++;else if(h===a)c.draw++;else c.away++;
     c.pHome+=fc.probs[0];c.pDraw+=fc.probs[1];c.pAway+=fc.probs[2];
     const x=fc.goals[0]-fc.goals[1],y=h-a;sl.n++;sl.x+=x;sl.y+=y;sl.xx+=x*x;sl.xy+=x*y;
   }
-  return {sum,goalsBy,c,sl,wins,clear,cs};
+  return {sum,goalsBy,c,sl,wins,clear,cs,season,ho};
 }
 export function merge(parts){
   const add=(a,b)=>{for(const k in b)a[k]=typeof b[k]==='number'?(a[k]||0)+b[k]:add(a[k]||{},b[k]);return a};
   return parts.reduce((a,p)=>add(a,structuredClone(p)),{});
 }
 const roles=['GK','DF','MF','FW'],counts=['passes','completed','crosses','longPasses','shots','onTarget','goals','fouls','offsides','headedShots','yellow','tackles','interceptions','recoveries'];
-export function summarise({sum,goalsBy,c,sl,wins,clear,cs}){
+export function summarise({sum,goalsBy,c,sl,wins,clear,cs,season={points:{},scorers:{}},ho={n:0}}){
+  // Only complete seasons count for the points spread.
+  const tables=Object.values(season.points).map(P=>Object.values(P)).filter(v=>v.length===league.clubs.length);
+  const sd=v=>{const m=v.reduce((a,b)=>a+b,0)/v.length;return Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/v.length)};
+  const teams=Object.values(season.scorers).map(S=>Object.values(S)).filter(v=>v.length);
   const share=(b,r)=>wins[b][r]/Math.max(1,Object.values(wins[b]).reduce((x,y)=>x+y,0));
   const per=k=>sum[k]/c.teams,goalsN=Object.values(goalsBy).reduce((s,v)=>s+v,0)||1;
   const slope=(sl.xy-sl.x*sl.y/sl.n)/(sl.xx-sl.x*sl.x/sl.n);
@@ -78,6 +96,10 @@ export function summarise({sum,goalsBy,c,sl,wins,clear,cs}){
     goalsVsForecast:c.goals/c.expected,forecastSlope:slope,homeVsForecast:(c.home-c.pHome)/c.matches,drawVsForecast:(c.draw-c.pDraw)/c.matches,awayVsForecast:(c.away-c.pAway)/c.matches,
     nilNil:c.nil/c.matches,twoTwo:c.twoTwo/c.matches,
     winDFdeep:share('deep','DF'),winMFdeep:share('deep','MF'),winFWhigh:share('high','FW'),winMFhigh:share('high','MF'),clearDF:clear.DF/Math.max(1,clear.all),
+    pointsSD:tables.length?tables.reduce((t,v)=>t+sd(v),0)/tables.length:NaN,
+    topScorerShare:teams.reduce((t,v)=>t+Math.max(...v)/v.reduce((a,b)=>a+b,0),0)/Math.max(1,teams.length),
+    scorersPerTeam:teams.reduce((t,v)=>t+v.length,0)/Math.max(1,teams.length),
+    heldoutGoals:ho.n?ho.goals/ho.n:NaN,heldoutHome:ho.n?ho.home/ho.n:NaN,heldoutDraw:ho.n?ho.draw/ho.n:NaN,
     cornerShot:cs.shots/Math.max(1,cs.corners),cornerHeader:cs.headers/Math.max(1,cs.shots),cornerGoal:cs.goals/Math.max(1,cs.corners),
   };
   // [key, label, real, how to compare, tolerance, source]. rel: |sim/real-1| <= tol; abs: |sim-real| <= tol; range: tol=[lo,hi].
@@ -115,6 +137,14 @@ export function summarise({sum,goalsBy,c,sl,wins,clear,cs}){
     ['winFWhigh','Ball wins beyond 60 m by forwards',realWin('FW',[3,4]),'abs',.06,'wyscout'],
     // Wyscout Serie A 2017/18: 68.5% of clearances (event 7, sub-event 71) are by defenders.
     ['clearDF','Clearances by defenders',.685,'abs',.08,'wyscout'],
+    // Season and player level: needs whole seasons (760 slots = two).
+    ['pointsSD','Spread of final points (sd)',seasonReal.pointsSD,'rel',.10,'football-data'],
+    ['topScorerShare','Top scorer share of team goals',seasonReal.topScorerShare,'abs',.04,'wyscout'],
+    ['scorersPerTeam','Different scorers per team and season',seasonReal.scorersPerTeam,'rel',.12,'wyscout'],
+    // Held out: this season's fixtures already played, against their real results (report only).
+    ['heldoutGoals',`Goals per match, ${heldout.n} played fixtures`,heldout.goals,'rel',.10,'heldout'],
+    ['heldoutHome',`Home wins, ${heldout.n} played fixtures`,heldout.home,'abs',.08,'heldout'],
+    ['heldoutDraw',`Draws, ${heldout.n} played fixtures`,heldout.draw,'abs',.08,'heldout'],
     ['goalsVsForecast','Goals / forecast goals',1,'abs',.03,'forecast'],
     ['forecastSlope','Goal difference vs forecast (slope)',1,'range',[.93,1.05],'forecast'],
     // 1X2 rates: about two standard errors at 760 matches (sd of a 43% rate is 1.8 points).

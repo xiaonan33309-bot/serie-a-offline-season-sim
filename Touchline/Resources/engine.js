@@ -530,22 +530,25 @@ function nearest(players,to){
 // ownBox (optional): whether a point is in the defending side's penalty area. There each
 // defender's arrival shifts by p.boxShift seconds (model.defenceModel.block.box): centre-backs
 // attack the ball in their own box and midfielders leave it to them.
-function interceptPass(from,to,defenders,ownBox){
+function interceptPass(from,to,defenders,zoneOf){
+  const shift=(p,pt)=>{const z=zoneOf?.(pt);return z==='box'?p.boxShift||0:z==='screen'?p.screenShift||0:0};
   const dx=to.x-from.x,dy=to.y-from.y,flight=Math.hypot(dx,dy)/15;
   for(const fraction of [.25,.5,.75,1]){
-    const seconds=flight*fraction,point={x:from.x+dx*fraction,y:from.y+dy*fraction},box=ownBox?.(point);
+    const seconds=flight*fraction,point={x:from.x+dx*fraction,y:from.y+dy*fraction};
     let first,earliest=Infinity;
     for(const p of defenders){
       const reaction=p.laneDelay??.7,speed=p.speed||6.2;
       const distance=Math.hypot(point.x-p.x-(p.vx||0)*reaction,point.y-p.y-(p.vy||0)*reaction);
-      const arrivalTime=reaction+distance/speed,claim=arrivalTime+(box?p.boxShift||0:0);
-      if(arrivalTime<=seconds && claim<earliest){first=p;earliest=claim}
+      // In front of the box the shift is anticipation: a screening midfielder reads the pass
+      // earlier (negative) and a holding defender later, so it also decides who gets there in time.
+      const arrivalTime=reaction+distance/speed,claim=arrivalTime+shift(p,point),screen=zoneOf?.(point)==='screen';
+      if((screen?claim:arrivalTime)<=seconds && claim<earliest){first=p;earliest=claim}
     }
     if(first)return {player:first,point,travel:seconds,fraction};
   }
   // Nobody cuts the pass out: the ball is picked up where it lands, in the own box by the
   // first to get there after the same shift.
-  const player=ownBox?.(to)?defenders.reduce((b,p)=>{const v=Math.hypot(p.x-to.x,p.y-to.y)/(p.speed||6.2)+(p.boxShift||0);return v<b.v?{p,v}:b},{p:null,v:Infinity}).p:nearest(defenders,to);
+  const player=zoneOf?.(to)?defenders.reduce((b,p)=>{const v=Math.hypot(p.x-to.x,p.y-to.y)/(p.speed||6.2)+shift(p,to);return v<b.v?{p,v}:b},{p:null,v:Infinity}).p:nearest(defenders,to);
   return {player,point:to,travel:flight,fraction:null};
 }
 const blank=()=>({minutes:0,goals:0,assists:0,shots:0,onTarget:0,passes:0,completed:0,tackles:0,interceptions:0,fouls:0,yellow:0,red:0,saves:0,conceded:0,ownGoals:0});
@@ -616,8 +619,13 @@ function anchors(s,side,ball,elapsed){
           x+=Math.max(0,rel.x-52.5)*(B.push?.[r]??0);
           // Inside their own box the block holds its shape: defenders clear, midfielders screen.
           x+=(rel.x-x)*pull*(r==='MF'&&Math.abs(slot.y-rel.y)>=12?.6:1)*(r==='DF'?1:clamp((rel.x-16.5)/15,0,1));
+          // Wide players track back (block.track): with the ball in their own half on their
+          // flank, wingers and wide forwards drop towards it, as real wide forwards win
+          // about one ball in fourteen in their own 40 m.
+          const track=B.track?.[r]??0;
+          if(track&&Math.abs(width)>.4&&nearFlank&&rel.x<52.5)x+=(Math.max(rel.x,r==='FW'?B.track.floor??12:8)-x)*track*clamp((52.5-rel.x)/25,0,1);
           // Lines never collapse: defenders stay off their goal line, midfielders screen at the edge of the box.
-          x=Math.max(x,r==='DF'?B.floor?.DF??5:r==='MF'?B.floor?.MF??15:B.floor?.FW??24);
+          x=Math.max(x,r==='DF'?B.floor?.DF??5:r==='MF'?B.floor?.MF??15:track&&Math.abs(width)>.4?B.track.floor??12:B.floor?.FW??24);
         }else{
           if(slot.role==='FW'&&Math.abs(width)>.4)x-=6;
           if(slot.role==='MF'&&Math.abs(slot.y-rel.y)<12)x+=(rel.x-x)*.14;
@@ -1302,7 +1310,7 @@ function action(s){
     // Reading passes cuts reaction time; recovery pace adds speed.
     const read=typed?.05*skillZ(defender,'interceptions'):0,recover=typed?1+.03*skillZ(defender,'recovery'):1;
     return {...old.get(id)||loc(id),speed:(4.6+2.4*defender.skill.work)*movementFactor(defender,32000,.8,.32)*recover,
-      laneDelay:.7-.20*(lane??0)-read,boxShift:s.defence?.block?.box?.[defender.role]??0};
+      laneDelay:.7-.20*(lane??0)-read,boxShift:s.defence?.block?.box?.[defender.role]??0,screenShift:s.defence?.block?.screen?.[defender.role]??0};
   });
   const near=nearest(opponents,ball);
   const tackler=op.squad[near.id];
@@ -1518,7 +1526,10 @@ function action(s){
     const duel=typed?Math.exp(.15*((skillZ(tackler,'tackling')+skillZ(tackler,'sliding')+skillZ(tackler,'strength'))/3-(skillZ(holder,'dribbling')+skillZ(holder,'strength'))/2)):1;
     const risk=clamp((carryRisk+(.20-Math.min(.2,dist(near,target)/60)))*duel,carryRisk*.6,carryRisk+.25);
     if(random(s)<risk){
-      op.squad[near.id].stats.tackles++;s.side=other;s.owner=near.id;s.assist=null;addEvent(s,'tackle',other,near.id,last);if(s.defence)s.events.at(-1).ownX=Math.round(105-o.x)}
+      // In front of the box (15-40 m from goal) the screen decides who steps in: midfielders
+      // press the carrier while the back line holds (block.screen, seconds per line).
+      const SC=s.defence?.block?.screen,winner=SC&&o.x>=65&&o.x<88.5?opponents.reduce((b,p)=>{const v=dist(p,ball)/(p.speed||6.2)+(p.screenShift||0);return v<b.v?{p,v}:b},{p:near,v:Infinity}).p:near;
+      op.squad[winner.id].stats.tackles++;s.side=other;s.owner=winner.id;s.assist=null;addEvent(s,'tackle',other,winner.id,last);if(s.defence)s.events.at(-1).ownX=Math.round(105-o.x)}
     else {addEvent(s,'carry',side,last);if(contested)s.events.at(-1).move='takeOn'}
     travel=dt;
   }else{netRecord(s,side,'pass',o);
@@ -1596,7 +1607,7 @@ function action(s){
       }
     }
     else{
-      const cut=modern?interceptPass(ball,target,opponents,s.defence?.block?.box?pt=>{const q=flip(pt,dir);return q.x>=88.5&&Math.abs(q.y-34)<=20.16}:null):null;
+      const cut=modern?interceptPass(ball,target,opponents,s.defence?.block?.box||s.defence?.block?.screen?pt=>{const q=flip(pt,dir);return q.x>=88.5&&Math.abs(q.y-34)<=20.16?(s.defence.block.box?'box':null):q.x>=65&&s.defence.block.screen?'screen':null}:null):null;
       const interceptor=cut?.player||nearest(opponents,target);
       if(cut){target=cut.point;travel=cut.travel}
       s.owner=interceptor.id;s.side=other;s.assist=null;
@@ -1767,7 +1778,10 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
 // Level 2: set pieces (corners, direct and crossed free kicks).
 // Level 3: shot choice by chance quality, rebounds, late runs, receiver tackles.
 // Level 5: team-centred player abilities (model.abilityModel); the scales are tuned with them.
-const policyLevel=6;
+// Level 6: the decision network reads the last four actions; own-box priority (block.box).
+// Level 7: keepers claim balls into the box (block.box.GK), the midfield screen in front of
+// the box (block.screen) and wide players tracking back (block.track).
+const policyLevel=7;
 const policyBounds={tempoOffset:[0,6],shotScale:[.1,2],boxShotScale:[.2,3],carryScale:[.3,4],riskWeight:[.2,8],
   successSkill:[0,10],successRisk:[0,5],lengthBias:[-2,3],crossBias:[-2,4],offsideWeight:[.01,1.5],successShift:[-2,2],
   boxBias:[-4,2],valueWeight:[-2,4],valueSkill:[0,10],foulRate:[.005,.1],foulBoxRate:[.0002,.08],cardRate:[.03,.4],
@@ -1794,7 +1808,7 @@ function validNet(N){
   if(!mat(N.action?.w,width,3)||!vec(N.action.b,3)||!(k>0&&k<=128)||!mat(d.A,width,k)||!vec(d.b,k)||!mat(d.B,12,k)||!vec(d.v,k)||!vec(d.lin,12))return false;
   return params+width*(3+k)<=60000;
 }
-const blockBounds={follow:[0,1.2],pull:[0,1],floor:[0,40],push:[-1,1.5],box:[-1,1]};
+const blockBounds={follow:[0,1.2],pull:[0,1],floor:[0,40],push:[-1,1.5],box:[-1,1],track:[0,1],screen:[-1,1]};
 const structuredCloneSkill=S=>Object.fromEntries(['GK','DF','MF','FW'].map(r=>[r,{...S[r]}]));
 function withPolicy(base,policy){
   const pm=base?.processModel,engine=policy?.engine,bundled=pm?.selfPlay?.version??0;
@@ -1822,7 +1836,9 @@ function withPolicy(base,policy){
   const block=policy.defence?.block;
   if(policy.defence!==undefined){
     if(!block||!base.defenceModel)return null;
-    for(const part of ['follow','pull','floor','push','box']){if((part==='floor'||part==='push'||part==='box')&&block[part]===undefined)continue;
+    for(const part of ['follow','pull','floor','push','box','track','screen']){if(part!=='follow'&&part!=='pull'&&block[part]===undefined)continue;
+      if(part==='track'&&block.track.floor!==undefined&&!(block.track.floor>=0&&block.track.floor<=40))return null;
+      if(part==='box'&&block.box.GK!==undefined&&!(block.box.GK>=-1&&block.box.GK<=0))return null;
       for(const r of ['DF','MF','FW']){const v=block[part]?.[r],[lo,hi]=blockBounds[part];if(typeof v!=='number'||!Number.isFinite(v)||v<lo||v>hi)return null}}
   }
   // Learned set pieces: corner roles and first-contact rates, free-kick shot shares and goal model.
@@ -1842,7 +1858,7 @@ function withPolicy(base,policy){
   }
   const playTypes=Object.keys(tactics).length?{...base.playTypes,tactics:{...base.playTypes.tactics,...tactics}}:base.playTypes;
   const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
-  return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{}),...(block.push?{push:{...block.push}}:{}),...(block.box?{box:{...block.box}}:{})}}}:{}),
+  return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{}),...(block.push?{push:{...block.push}}:{}),...(block.box?{box:{...block.box}}:{}),...(block.track?{track:{...block.track}}:{}),...(block.screen?{screen:{...block.screen}}:{})}}}:{}),
     ...(ab?{abilityModel:{...base.abilityModel,...(ab.centre!==undefined?{centre:ab.centre}:{}),...(ab.centreSkill!==undefined?{centreSkill:ab.centreSkill}:{}),...(ab.skill?{skill:structuredCloneSkill(ab.skill)}:{})}}:{}),
     strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }

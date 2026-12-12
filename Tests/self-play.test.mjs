@@ -78,6 +78,13 @@ test('corners and direct free kicks exist only for a policy that knows set piece
   assert.equal(Engine.withPolicy(model,{format:1,version:(model.processModel.selfPlay?.version??0)+1,requires:2,engine:{cornerWin:2}}),null,'out-of-range set-piece values are refused');
 });
 
+test('a level-7 block can carry the keeper claim, the midfield screen and wide track-back, each checked',()=>{
+  const block={follow:{DF:.4,MF:.7,FW:.3},pull:{DF:0,MF:.5,FW:.1},box:{DF:-.3,MF:.4,FW:.3,GK:-.45},screen:{DF:.3,MF:-.3,FW:-.2},track:{DF:0,MF:0,FW:.8,floor:12}};
+  const ok={format:1,version:(model.processModel.selfPlay?.version??0)+1,requires:7,engine:{shotScale:.6},defence:{block}};
+  assert.deepEqual(Engine.withPolicy(model,ok).defenceModel.block,block);
+  for(const bad of [{...block,box:{...block.box,GK:.5}},{...block,screen:{...block.screen,MF:-2}},{...block,track:{...block.track,FW:1.5}},{...block,track:{...block.track,floor:60}},{...block,screen:{DF:.3,MF:-.3}}])
+    assert.equal(Engine.withPolicy(model,{...ok,defence:{block:bad}}),null);
+});
 test('a level-4 policy can carry the network, the defensive block and play-type tactics, each checked',()=>{
   const v=(model.processModel.selfPlay?.version??0)+1,net=model.processModel.net;
   const block={follow:{DF:.4,MF:.7,FW:.3},pull:{DF:0,MF:.5,FW:.1}};

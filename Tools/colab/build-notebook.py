@@ -34,10 +34,10 @@ md(f"""
 
 Self-contained: the engine, data and tools (built from commit `{commit}`) are inside this notebook.
 
-**Method.** CMA-ES (an evolution strategy) searches 43 engine settings (shots, carries, risk, set pieces, the
-defensive block, late-game and long-shot knobs) with the *calibration card* as the loss: every generation plays
-the same 760 Serie A fixtures for each candidate and measures how far each of 37 statistics is from the real
-reference, in units of its tolerance. Every 5 generations the search mean is played on a fixed validation seed
+**Method.** CMA-ES (an evolution strategy) searches 51 engine settings (shots, carries, risk, set pieces, the
+defensive block with keeper claims, the midfield screen and wide track-back, late-game and long-shot knobs) with the *calibration card* as the loss: every generation plays
+the same 760 Serie A fixtures for each candidate and measures how far each of 43 statistics (match, player and season
+level; 8 are report-only, among them this season's played fixtures) is from the real reference, in units of its tolerance. Every 5 generations the search mean is played on a fixed validation seed
 and the best validated point is kept; after 10 generations without progress the search restarts from it with a
 1.5x population (IPOP). The result is accepted only if it beats the starting settings on three test seeds
 (11, 12, 13; 760 matches each) never used in training or validation.

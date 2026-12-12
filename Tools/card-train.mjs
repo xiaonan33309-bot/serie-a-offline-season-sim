@@ -40,25 +40,33 @@ export const knobs=[
   ['def_floor_DF',0,12,false],
   // In the own box defenders attack the ball first (block.box: arrival shift in seconds per line).
   ['def_box_DF',-1,0,false],['def_box_MF',0,1,false],['def_box_FW',0,1,false],
+  // Keepers come off their line for balls into the box; in front of the box midfielders screen
+  // while the back line holds (block.screen); wide players track back on their flank.
+  ['def_box_GK',-1,0,false],['def_screen_DF',-.5,1,false],['def_screen_MF',-1,.5,false],['def_screen_FW',-1,.5,false],['def_track_MF',0,1,false],['def_track_FW',0,1,false],['def_track_floor',5,30,false],
+  // Share of corners whose first contact is a shot.
+  ['sp_firstShot',.2,.6,false],
   // Late game and long shots: tiring defences after the hour, appetite for shots from range.
   ['tt_lateOpen',0,.8,false],['tt_lateShots',0,.8,false],['tt_longShotAppetite',0,.45,false],
   ['shotResponse',.5,3.5,true],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];
 const strength=['shotResponse','finishResponse','finishScale'];
-const skip=new Set(['homeVsForecast','drawVsForecast','awayVsForecast']);
+// Report only: 1X2 against the forecast, the held-out fixtures, and goal spread over a squad,
+// which depends on rotation across a season (card matches are independent, the best XI always starts).
+const skip=new Set(['homeVsForecast','drawVsForecast','awayVsForecast','heldoutGoals','heldoutHome','heldoutDraw','topScorerShare','scorersPerTeam']);
 
 export function apply(model,values){
   const m=structuredClone(model);
   for(const [k,v] of Object.entries(values)){
     if(strength.includes(k))m.strengthResponse[k]=v;
     else if(k.startsWith('tt_'))m.playTypes.tactics[k.slice(3)]=v;
-    else if(k.startsWith('def_')){const [,part,role]=k.split('_');m.defenceModel.block[part][role]=v}
+    else if(k.startsWith('def_')){const [,part,role]=k.split('_');(m.defenceModel.block[part]??={})[role]=v}
+    else if(k.startsWith('sp_'))m.setPieces.corner[k.slice(3)]=v;
     else m.processModel.engine[k]=v;
   }
   return m;
 }
 export function current(model){
   return Object.fromEntries(knobs.map(([k])=>[k,strength.includes(k)?model.strengthResponse[k]:k.startsWith('tt_')?model.playTypes.tactics[k.slice(3)]
-    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]][k.split('_')[2]]:model.processModel.engine[k]]));
+    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]]?.[k.split('_')[2]]??0:k.startsWith('sp_')?model.setPieces.corner[k.slice(3)]:model.processModel.engine[k]]));
 }
 export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(r.source==='estimate'?.5:1)*r.dev**2,0);
 

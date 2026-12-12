@@ -159,7 +159,7 @@ struct Club: Codable, Identifiable, Named {
     let zh, ja: String?
     let aliases: [String]
 }
-struct PlayerCountry: Codable {
+struct PlayerCountry: Codable, Equatable {
     let iso2: String?
     let name: String
     var qid, zh, ja: String?
@@ -198,6 +198,25 @@ struct PlayerPosition: Codable, Named, Identifiable {
     let id, en: String
     var zh, ja, slot: String?
     var isGeneral: Bool {["Q201330","Q336286","Q193592","Q280658"].contains(id)}
+}
+extension PlayerPosition {
+    /// A lineup slot code (CB, LB, DM, LW, ST, ...) as a named position.
+    static func slot(_ code:String)->PlayerPosition? {
+        let names:[String:(String,String,String)]=[
+            "GK":("Goalkeeper","门将","ゴールキーパー"),"CB":("Centre-back","中后卫","センターバック"),
+            "LB":("Left-back","左后卫","左サイドバック"),"RB":("Right-back","右后卫","右サイドバック"),
+            "LWB":("Left wing-back","左翼卫","左ウイングバック"),"RWB":("Right wing-back","右翼卫","右ウイングバック"),
+            "FB":("Full-back","边后卫","サイドバック"),"DM":("Defensive midfielder","防守型中场","守備的ミッドフィールダー"),
+            "CM":("Central midfielder","中前卫","セントラルミッドフィールダー"),"LM":("Left midfielder","左前卫","左サイドハーフ"),
+            "RM":("Right midfielder","右前卫","右サイドハーフ"),"WM":("Wide midfielder","边前卫","サイドハーフ"),
+            "AM":("Attacking midfielder","前腰","攻撃的ミッドフィールダー"),"LW":("Left winger","左边锋","左ウイング"),
+            "RW":("Right winger","右边锋","右ウイング"),"W":("Winger","边锋","ウイング"),
+            "ST":("Striker","中锋","ストライカー"),"CF":("Centre-forward","中锋","センターフォワード")]
+        guard let n=names[code] else {return nil}
+        // The engine's formation board names a striker CF and has no wing-back slot.
+        let board=["ST":"CF","LWB":"LB","RWB":"RB"][code] ?? code
+        return PlayerPosition(id:"slot:"+code,en:n.0,zh:n.1,ja:n.2,slot:board)
+    }
 }
 struct PositionCatalog: Decodable {
     let catalog: [String:PlayerPosition]
@@ -347,6 +366,20 @@ struct PlayerRating: Codable, Equatable {
     var confidence: Double?
     var engine: [String: Double]
     var version: Int?
+    /// Plain facts gathered with the ratings for every registered player, so the
+    /// player page is complete where Wikidata has gaps (Tools/build-player-ratings.mjs).
+    var profile: RatingProfile?
+}
+struct RatingProfile: Codable, Equatable {
+    var positions: [String]?
+    var foot: String?
+    /// Use of the weaker foot, 1–5.
+    var weakFoot: Int?
+    var heightCm: Int?
+    var birthDate: String?
+    var country: PlayerCountry?
+    var number: Int?
+    var contractEnd: String?
 }
 struct PlayerRatingsFile: Codable {
     let format: Int

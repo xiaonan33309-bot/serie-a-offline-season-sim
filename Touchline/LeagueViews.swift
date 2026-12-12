@@ -1254,8 +1254,9 @@ struct PlayerView:View{
     private func biography(_ player:Player,age:Int?)->some View {
         let catalog=PlayerBiographies.bundled
         let entry=player.qid.flatMap{catalog?.byPlayer[$0]}
+        let profile=player.ratings?.profile
         let listed=player.countries?.citizenships ?? (entry?.citizenships ?? []).compactMap{catalog?.labels[$0]}
-        let citizenships=listed.isEmpty ? (player.providerNationality.map{[$0]} ?? []) : listed
+        let citizenships=listed.isEmpty ? ((player.providerNationality ?? profile?.country).map{[$0]} ?? []) : listed
         let sporting=player.countries?.sportCountries ?? (entry?.sportCountries ?? []).compactMap{catalog?.labels[$0]}
         let sameCountries=sporting.map{$0.display(l.language)} == citizenships.map{$0.display(l.language)}
         return Section(l.tr("球员资料","Player details","選手プロフィール")) {
@@ -1273,14 +1274,24 @@ struct PlayerView:View{
             if let id=entry?.birthplace,let place=catalog?.labels[id] {
                 LabeledContent(l.tr("出生地","Birthplace","出生地"),value:place.display(l.language))
             }
-            if let cm=entry?.heightCm {
+            if let cm=entry?.heightCm ?? profile?.heightCm {
                 LabeledContent(l.tr("身高","Height","身長"),value:"\(cm) cm")
             }
-            if let foot=entry?.foot {
+            if let foot=entry?.foot ?? profile?.foot {
                 let labels=["left":l.tr("左脚","Left","左足"),"right":l.tr("右脚","Right","右足"),"both":l.tr("双脚","Both","両足")]
                 if let value=labels[foot] {
                     LabeledContent(l.tr("惯用脚","Preferred foot","利き足"),value:value)
                 }
+            }
+            if let weak=profile?.weakFoot,(1...5).contains(weak) {
+                LabeledContent(l.tr("非惯用脚","Weaker foot","逆足")){
+                    Text(String(repeating:"★",count:weak)+String(repeating:"☆",count:5-weak))
+                        .foregroundStyle(Ink.forest)
+                        .accessibilityLabel(l.tr("\(weak) / 5","\(weak) of 5","\(weak) / 5"))
+                }
+            }
+            if let end=profile?.contractEnd,end.count>=4 {
+                LabeledContent(l.tr("合同到期","Contract until","契約満了"),value:String(end.prefix(7)))
             }
             countryRow(l.tr("国籍","Nationality","国籍"),citizenships)
             if !sameCountries {

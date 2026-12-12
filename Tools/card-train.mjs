@@ -45,6 +45,11 @@ export const knobs=[
   ['def_box_GK',-1,0,false],['def_screen_DF',-.5,1,false],['def_screen_MF',-1,.5,false],['def_screen_FW',-1,.5,false],['def_track_MF',0,1,false],['def_track_FW',0,1,false],['def_track_floor',5,30,false],
   // Share of corners whose first contact is a shot.
   ['sp_firstShot',.2,.6,false],
+  // What team instructions do (model.instructionEffects), fitted so real matches replayed with
+  // each side's own style reproduce each club's real statistics.
+  ['ie_pressFouls',-.4,.6,false],['ie_pressPass',-.03,.08,false],['ie_pressSpace',-.15,.25,false],['ie_pressShots',-.2,.3,false],
+  ['ie_tempoPass',-.03,.08,false],['ie_tempoTime',-.1,.4,false],['ie_tempoShots',-.15,.25,false],['ie_cross',-.5,1.8,false],
+  ['ie_wide',-.3,.8,false],['ie_direct',-.3,.8,false],['ie_pressLoad',0,.8,false],
   // Late game and long shots: tiring defences after the hour, appetite for shots from range.
   ['tt_lateOpen',0,.8,false],['tt_lateShots',0,.8,false],['tt_longShotAppetite',0,.45,false],
   ['shotResponse',.5,3.5,true],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];
@@ -60,13 +65,14 @@ export function apply(model,values){
     else if(k.startsWith('tt_'))m.playTypes.tactics[k.slice(3)]=v;
     else if(k.startsWith('def_')){const [,part,role]=k.split('_');(m.defenceModel.block[part]??={})[role]=v}
     else if(k.startsWith('sp_'))m.setPieces.corner[k.slice(3)]=v;
+    else if(k.startsWith('ie_'))m.instructionEffects[k.slice(3)]=v;
     else m.processModel.engine[k]=v;
   }
   return m;
 }
 export function current(model){
   return Object.fromEntries(knobs.map(([k])=>[k,strength.includes(k)?model.strengthResponse[k]:k.startsWith('tt_')?model.playTypes.tactics[k.slice(3)]
-    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]]?.[k.split('_')[2]]??0:k.startsWith('sp_')?model.setPieces.corner[k.slice(3)]:model.processModel.engine[k]]));
+    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]]?.[k.split('_')[2]]??0:k.startsWith('sp_')?model.setPieces.corner[k.slice(3)]:k.startsWith('ie_')?model.instructionEffects[k.slice(3)]:model.processModel.engine[k]]));
 }
 export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(r.source==='estimate'?.5:1)*r.dev**2,0);
 

@@ -1808,6 +1808,8 @@ function validNet(N){
   if(!mat(N.action?.w,width,3)||!vec(N.action.b,3)||!(k>0&&k<=128)||!mat(d.A,width,k)||!vec(d.b,k)||!mat(d.B,12,k)||!vec(d.v,k)||!vec(d.lin,12))return false;
   return params+width*(3+k)<=60000;
 }
+const instructionBounds={shotOwn:[-.3,.4],shotAllowed:[-.3,.4],tempoShots:[-.2,.3],finishOwn:[-.2,.2],finishAllowed:[-.2,.3],pressSpace:[-.2,.3],pressFouls:[-.5,.8],
+  pressPass:[-.05,.1],tempoPass:[-.05,.1],tempoTime:[-.2,.5],cross:[-1,2],wide:[-.5,1],direct:[-.5,1],caution:[-.3,.5],pressLoad:[0,1],tempoLoad:[0,.5],pressShots:[-.3,.4]};
 const blockBounds={follow:[0,1.2],pull:[0,1],floor:[0,40],push:[-1,1.5],box:[-1,1],track:[0,1],screen:[-1,1]};
 const structuredCloneSkill=S=>Object.fromEntries(['GK','DF','MF','FW'].map(r=>[r,{...S[r]}]));
 function withPolicy(base,policy){
@@ -1856,10 +1858,17 @@ function withPolicy(base,policy){
     if(!base.abilityModel||!ab||typeof ab!=='object'||ab.centre!==undefined&&!unit(ab.centre)||ab.centreSkill!==undefined&&!unit(ab.centreSkill))return null;
     if(ab.skill!==undefined&&!(ab.skill&&['GK','DF','MF','FW'].every(r=>['pass','finish','keeper','rating','work'].every(k=>unit(ab.skill[r]?.[k])))))return null;
   }
+  // Level 7: what team instructions do, fitted on real matches replayed with each side's own style.
+  const ie=policy.instructions;
+  if(ie!==undefined){
+    if(!base.instructionEffects||!ie||typeof ie!=='object')return null;
+    for(const [k,v] of Object.entries(ie)){const b=instructionBounds[k];if(!b||typeof v!=='number'||!Number.isFinite(v)||v<b[0]||v>b[1])return null}
+  }
   const playTypes=Object.keys(tactics).length?{...base.playTypes,tactics:{...base.playTypes.tactics,...tactics}}:base.playTypes;
   const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
   return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{}),...(block.push?{push:{...block.push}}:{}),...(block.box?{box:{...block.box}}:{}),...(block.track?{track:{...block.track}}:{}),...(block.screen?{screen:{...block.screen}}:{})}}}:{}),
     ...(ab?{abilityModel:{...base.abilityModel,...(ab.centre!==undefined?{centre:ab.centre}:{}),...(ab.centreSkill!==undefined?{centreSkill:ab.centreSkill}:{}),...(ab.skill?{skill:structuredCloneSkill(ab.skill)}:{})}}:{}),
+    ...(ie?{instructionEffects:{...base.instructionEffects,...ie}}:{}),
     strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }
 g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,positionFit,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};

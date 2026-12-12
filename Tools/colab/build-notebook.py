@@ -14,7 +14,7 @@ import base64, io, json, os, subprocess, tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FILES = ['Touchline/Resources/' + f for f in ['engine.js', 'ratings.js', 'model.json', 'season.json', 'ratings-history.json', 'player-ratings.json']] + \
-        ['Tools/' + f for f in ['card-core.mjs', 'card-train.mjs', 'calibration-card.mjs', 'selfplay-targets.json', 'set-piece-targets.json', 'defence-targets.json']]
+        ['Tools/' + f for f in ['card-core.mjs', 'card-train.mjs', 'replay-core.mjs', 'replay-card.mjs', 'replay-set.json', 'calibration-card.mjs', 'selfplay-targets.json', 'set-piece-targets.json', 'defence-targets.json']]
 
 buf = io.BytesIO()
 with tarfile.open(fileobj=buf, mode='w:xz') as tar:
@@ -34,10 +34,10 @@ md(f"""
 
 Self-contained: the engine, data and tools (built from commit `{commit}`) are inside this notebook.
 
-**Method.** CMA-ES (an evolution strategy) searches 51 engine settings (shots, carries, risk, set pieces, the
-defensive block with keeper claims, the midfield screen and wide track-back, late-game and long-shot knobs) with the *calibration card* as the loss: every generation plays
-the same 760 Serie A fixtures for each candidate and measures how far each of 43 statistics (match, player and season
-level; 8 are report-only, among them this season's played fixtures) is from the real reference, in units of its tolerance. Every 5 generations the search mean is played on a fixed validation seed
+**Method.** CMA-ES (an evolution strategy) searches 62 engine settings (shots, carries, risk, set pieces, the
+defensive block with keeper claims, the midfield screen and wide track-back, what team instructions do, late-game and long-shot knobs) with the *calibration card* as the loss: every generation plays
+the same 760 Serie A fixtures for each candidate and measures how far each of 50 statistics (match, player and season
+level, and the 380 real Serie A 2017/18 matches replayed with their real lineups and team styles; 8 are report-only) is from the real reference, in units of its tolerance. Every 5 generations the search mean is played on a fixed validation seed
 and the best validated point is kept; after 10 generations without progress the search restarts from it with a
 1.5x population (IPOP). The result is accepted only if it beats the starting settings on three test seeds
 (11, 12, 13; 760 matches each) never used in training or validation.
@@ -48,7 +48,7 @@ and the best validated point is kept; after 10 generations without progress the 
 """)
 code("""
 #@title Settings
-GENERATIONS = 30  #@param {type:"integer"}
+GENERATIONS = 24  #@param {type:"integer"}
 MATCHES_PER_GENERATION = 760  #@param {type:"integer"}
 SIGMA = 0.04  #@param {type:"number"}
 POPULATION = 20  #@param {type:"integer"}

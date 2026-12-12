@@ -24,6 +24,8 @@ const policy={format:1,version:meta.version,requires:Engine.policyLevel,trainedA
   ...(Engine.policyLevel>=4&&model.setPieces?{setPieces:{corner:model.setPieces.corner,freeKick:model.setPieces.freeKick}}:{}),
   // Level 5: team-centred player abilities.
   ...(Engine.policyLevel>=5&&model.abilityModel?{ability:{centre:model.abilityModel.centre,...(model.abilityModel.centreSkill!==undefined?{centreSkill:model.abilityModel.centreSkill}:{}),skill:model.abilityModel.skill}}:{}),
+  // Level 7: what team instructions do (fitted on replayed real matches).
+  ...(Engine.policyLevel>=7&&model.instructionEffects?{instructions:Object.fromEntries(Object.entries(model.instructionEffects).filter(([,v])=>typeof v==='number'))}:{}),
   training:{method:meta.method,sources:meta.sources,lossBefore:meta.lossBefore,lossAfter:meta.lossAfter}};
 // The app runs the same check; refuse to publish what it would refuse to install.
 if(!Engine.withPolicy({...model,processModel:{...pm,selfPlay:{version:meta.version-1}}},policy))throw Error('policy fails the engine checks');

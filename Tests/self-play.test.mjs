@@ -78,6 +78,13 @@ test('corners and direct free kicks exist only for a policy that knows set piece
   assert.equal(Engine.withPolicy(model,{format:1,version:(model.processModel.selfPlay?.version??0)+1,requires:2,engine:{cornerWin:2}}),null,'out-of-range set-piece values are refused');
 });
 
+test('a level-7 policy can carry instruction effects, each inside its range',()=>{
+  const ok={format:1,version:(model.processModel.selfPlay?.version??0)+1,requires:7,engine:{shotScale:.6},instructions:{pressFouls:0,pressPass:.03,cross:.8}};
+  const merged=Engine.withPolicy(model,ok);
+  assert.equal(merged.instructionEffects.pressFouls,0);assert.equal(merged.instructionEffects.cross,.8);
+  assert.equal(merged.instructionEffects.tempoLoad,model.instructionEffects.tempoLoad);
+  for(const bad of [{pressFouls:2},{unknown:.1},{cross:'x'}])assert.equal(Engine.withPolicy(model,{...ok,instructions:bad}),null);
+});
 test('a level-7 block can carry the keeper claim, the midfield screen and wide track-back, each checked',()=>{
   const block={follow:{DF:.4,MF:.7,FW:.3},pull:{DF:0,MF:.5,FW:.1},box:{DF:-.3,MF:.4,FW:.3,GK:-.45},screen:{DF:.3,MF:-.3,FW:-.2},track:{DF:0,MF:0,FW:.8,floor:12}};
   const ok={format:1,version:(model.processModel.selfPlay?.version??0)+1,requires:7,engine:{shotScale:.6},defence:{block}};

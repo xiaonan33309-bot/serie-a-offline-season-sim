@@ -258,6 +258,29 @@ export function reduceEvidence(rows,players,births){
   return out;
 }
 
+// --shape: print the profile fields of one FotMob player page and one EA item, to
+// check the readers below against what the sites publish today.
+if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--shape')){
+  const client=new PoliteClient({minDelay:3000});
+  const league=nextData((await client.get('https://www.fotmob.com/leagues/55/stats/serie')).text);
+  const team=league?.props?.pageProps?.table?.[0]?.data?.table?.all?.[0];
+  const squad=team&&await client.get('https://www.fotmob.com'+team.pageUrl.replace('/overview/','/squad/'));
+  for(const link of [...new Set(squad?.text?.match(/\/players\/\d+\/[a-z0-9-]+/g)||[])].slice(0,2)){
+    const d=nextData((await client.get('https://www.fotmob.com'+link)).text)?.props?.pageProps?.data;
+    console.log('fotmob',link,'keys',Object.keys(d||{}).join(' '));
+    console.log(' playerInformation',JSON.stringify(d?.playerInformation)?.slice(0,1500));
+    console.log(' positionDescription',JSON.stringify(d?.positionDescription)?.slice(0,600));
+    console.log(' birthDate',JSON.stringify(d?.birthDate),'primaryTeam',JSON.stringify(d?.primaryTeam)?.slice(0,200));
+  }
+  const first=await client.get('https://www.ea.com/games/ea-sports-fc/ratings');
+  const group=(nextData(first.text)?.props?.pageProps?.auxData?.defaultLocaleFilters?.teamGroups||[]).find(g=>/serie a/i.test(g.label));
+  const r=group?.teams?.[0]&&await client.get('https://www.ea.com/games/ea-sports-fc/ratings?team='+group.teams[0].id);
+  for(const it of (r&&nextData(r.text)?.props?.pageProps?.ratingDetails?.items||[]).slice(0,2)){
+    const {stats,...rest}=it;console.log('ea item',JSON.stringify(rest).slice(0,1500));
+  }
+  process.exit(0);
+}
+
 if(import.meta.url===`file://${process.argv[1]}`){
   const log=(...a)=>console.log(...a);
   const client=new PoliteClient({minDelay:3500,log});

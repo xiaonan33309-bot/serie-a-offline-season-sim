@@ -745,6 +745,12 @@ function anchors(s,side,ball,elapsed){
       if(attack){
         // The ball-side fullback overlaps; the far fullback and central defenders cover behind.
         if(slot.role==='DF'&&Math.abs(width)>.5)x+=nearFlank?7:-3;
+        // Overlaps and inside runs (playTypes.tactics.overlap / wideInside): in the final 55 m the
+        // ball-side fullback pushes up the flank and the wide forward comes inside, as in real play,
+        // where fullbacks and midfielders deliver three crosses in four.
+        const TO=s.playTypeVersion===1?s.playTypes.tactics:null,ov=TO?.overlap??0,inside=TO?.wideInside??0,up=clamp((rel.x-50)/30,0,1);
+        if(ov&&slot.role==='DF'&&Math.abs(width)>.5&&nearFlank)x+=ov*25*up;
+        if(inside&&slot.role==='FW'&&Math.abs(width)>.3&&nearFlank)y=34+(y-34)*(1-inside*up);
         if(slot.role==='MF'&&slot.x<50)x-=3;
         // Late runs: with the ball in the final third, the advanced midfielders break
         // into the box from deep (model.playTypes.tactics.lateRuns).
@@ -1950,7 +1956,7 @@ const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.3,
 // long shots, headers, how won balls are counted), tuned with the learned network.
 const tacticsBounds={parry:[0,1],blockSpill:[0,1],boxForward:[-2,2],boxMidfield:[-2,2],lateRuns:[0,2],outsideShot:[.3,3],
   receiverDuel:[0,15],straightRed:[0,.01],highHeader:[.3,4],lowHeader:[0,3],landingRecovery:[0,1],
-  longShotAppetite:[0,.5],boxFree:[0,1.5],penaltyBase:[.6,.85],freeKickOdds:[.3,2],lateOpen:[0,1],lateShots:[0,1]};
+  longShotAppetite:[0,.5],boxFree:[0,1.5],penaltyBase:[.6,.85],freeKickOdds:[.3,2],lateOpen:[0,1],lateShots:[0,1],overlap:[0,1],wideInside:[0,.8]};
 // A downloaded network must have exactly the shapes netInput/netTrunk/netDest read
 // (37 inputs, or 37 plus event history; 12 pass features), finite weights, and stay small enough for the phone.
 function validNet(N){

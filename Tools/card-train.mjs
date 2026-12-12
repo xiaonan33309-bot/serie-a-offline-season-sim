@@ -50,6 +50,8 @@ export const knobs=[
   ['ie_pressFouls',-.4,.6,false],['ie_pressPass',-.03,.08,false],['ie_pressSpace',-.15,.25,false],['ie_pressShots',-.2,.3,false],
   ['ie_tempoPass',-.03,.08,false],['ie_tempoTime',-.1,.4,false],['ie_tempoShots',-.15,.25,false],['ie_cross',-.5,1.8,false],
   ['ie_wide',-.3,.8,false],['ie_direct',-.3,.8,false],['ie_pressLoad',0,.8,false],
+  // Fullback overlaps and wide forwards coming inside: who delivers the crosses.
+  ['tt_overlap',0,1,false],['tt_wideInside',0,.8,false],
   // Late game and long shots: tiring defences after the hour, appetite for shots from range.
   ['tt_lateOpen',0,.8,false],['tt_lateShots',0,.8,false],['tt_longShotAppetite',0,.45,false],
   ['shotResponse',.5,3.5,true],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];

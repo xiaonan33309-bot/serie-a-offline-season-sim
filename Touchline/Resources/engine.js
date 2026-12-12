@@ -320,10 +320,10 @@ function seasonConsequences(input){
         if(r?.club!==club||typeof r.id!=='string')continue;
         const red=r.stats?.red||0,yellow=r.stats?.yellow||0;
         cards.push({id:r.id,yellow:red?0:yellow,red});
-        if(r.appeared){
-          const minutes=Math.max(0,Math.min(150,(r.exited??90)-(r.entered??0)));
-          (entry(r.id).simulatedAppearances??=[]).push({kickoff:f.kickoff,minutes,fixtureID:f.id,club});
-        }
+        // Every player in the report (starters, substitutes used or not) replaces that
+        // fixture's real minutes: an unused substitute rested in the simulated season.
+        const minutes=r.appeared?Math.max(0,Math.min(150,Number(r.stats?.minutes)||0)):0;
+        (entry(r.id).simulatedAppearances??=[]).push({kickoff:f.kickoff,minutes,fixtureID:f.id,club});
         const hurt=r.injury??((r.stats?.injuries||0)>0?(r.exited!=null?'withdrawn':'continues'):null);
         if(hurt){
           const days=layoffDays(f.id,r.id,hurt),until=f.kickoff+days*86400;

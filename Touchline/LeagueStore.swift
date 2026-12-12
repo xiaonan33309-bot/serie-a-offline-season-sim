@@ -237,7 +237,6 @@ final class LeagueStore: ObservableObject {
             if !systemWake || anchors==nil {
                 for match in matches where match.pausedAt==nil {try interrupt(match,at:match.savedAt)}
             }
-            try expirePaused()
         } catch {book=nil;notice=error.localizedDescription}
     }
     func becameActive() {
@@ -529,7 +528,6 @@ final class LeagueStore: ObservableObject {
                 let mapped:[Fixture]=try vm.call("Feeds","schedule",[try clubList.object(),try (book?.fixtures ?? []).object(),schedule,now])
                 guard mapped.contains(where:{$0.providerID != nil}) else {throw GameError.message("season")}
                 book?.fixtures=mapped
-                try expirePaused(confirmed:Set(mapped.filter{$0.providerID.map{revisions[$0] != nil} ?? false}.map(\.id)))
                 let standings=try await src.list("standings/seasons/\(season)",include:"participant;details.type;form")
                 let standingsRows:[Standing]=try vm.call("Feeds","officialTable",[try clubList.object(),standings])
                 if standingsRows.count==20 {official=standingsRows;try db.set("table",official)}
@@ -814,7 +812,7 @@ final class LeagueStore: ObservableObject {
         if source==nil,let cached=seasonSquadCache[key]{return cached}
         do {
             var simulated:[String:[ReportPlayer]]=[:]
-            for (fixture,row) in try db?.reportRows("sim") ?? [] where finished.contains(fixture) && row.club==club {
+            for (fixture,row) in try db?.reportRows("sim",club:club) ?? [] where finished.contains(fixture) {
                 simulated[fixture,default:[]].append(row)
             }
             let fixtures=book.fixtures.filter{$0.home==club || $0.away==club}
@@ -1109,7 +1107,6 @@ final class LeagueStore: ObservableObject {
             }
             guard let checked=fixture(id) else{throw GameError.message("unconfirmed")}
             if updated{try recordUpdate(channel);try persist()}
-            try expirePaused(confirmed:[id])
             guard let paused=matches.first(where:{$0.id==id})?.pausedAt else{throw GameError.message("closed")}
             guard foreground else{throw GameError.message("offline")}
             try load(id)
@@ -1139,7 +1136,6 @@ final class LeagueStore: ObservableObject {
         do {
             if let game=live,canControl(game),let match=matches.first(where:{$0.id==id}),match.pausedAt==nil {
                 try interrupt(match,at:now)
-                try expirePaused()
             }
             closeRoom(id)
             release(id)
@@ -1172,11 +1168,7 @@ final class LeagueStore: ObservableObject {
     }
     // A started simulation stays available until it reaches full time.
     var returnableMatches:[MatchDraft] {matches}
-    // Paused simulations no longer expire at the real kickoff: they can be resumed
-    // whenever the manager returns. Kept as a hook for the existing call sites.
-    private func expirePaused(confirmed:Set<String>=[]) throws {}
     func catchUp(force: Bool=false) {
-        do {try expirePaused()}catch{notice=error.localizedDescription}
         guard let vm else{return}
         let t=now
         var quiet:[String]=[]

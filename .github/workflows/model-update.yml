@@ -1,9 +1,9 @@
 name: Model and player ratings update
 
 # Weekly: rebuild every player's rating from public sources and publish it in
-# Models/ so installed apps download it on their next open. On request, also
-# retrain the match decision policy by self-play and publish it the same way.
-# Nothing is published unless the engine and data tests pass.
+# Models/ so installed apps download it on their next open. The match decision
+# policy is trained offline (Tools/card-train.mjs, Tools/colab) and published with
+# Tools/publish-policy.mjs. Nothing is published unless the engine and data tests pass.
 on:
   schedule:
     - cron: '0 18 * * 1'
@@ -12,11 +12,6 @@ on:
     branches: ['claude/**']
     paths: ['Tools/player-ratings.mjs', 'Tools/build-player-ratings.mjs', 'Tools/web-sources.mjs', 'Tools/web-evidence.mjs', '.github/workflows/model-update.yml']
   workflow_dispatch:
-    inputs:
-      retrain:
-        description: Retrain the match decision policy by self-play (about 40 minutes)
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -50,21 +45,6 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Retrain the match decision policy
-        if: ${{ inputs.retrain }}
-        run: |
-          python3 -m pip install --quiet numpy pandas scipy scikit-learn
-          mkdir -p "$RUNNER_TEMP/wyscout" "$RUNNER_TEMP/football-data"
-          git fetch --depth 1 origin training-data
-          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/wyscout"
-          for y in 1718 1819 1920 2021 2122 2223 2324 2425 2526; do
-            curl -fsSL -o "$RUNNER_TEMP/football-data/season-$y.csv" \
-              "https://raw.githubusercontent.com/datasets/football-datasets/main/datasets/serie-a/season-$y.csv"
-          done
-          python3 Tools/build-selfplay-targets.py "$RUNNER_TEMP/football-data" "$RUNNER_TEMP/wyscout"
-          node Tools/self-train.mjs --generations=60 --matches=190 --write
-          node Tools/publish-policy.mjs
-
       - name: Check which public football sites allow our reader
         continue-on-error: true
         timeout-minutes: 10
@@ -87,12 +67,12 @@ jobs:
       - name: Publish
         run: |
           for f in Tools/web-evidence.json Tools/rating-input.json; do if [ -f $f ]; then git add $f; fi; done
-          git add Models Touchline/Resources/player-ratings.json Touchline/Resources/model.json Tools/selfplay-targets.json Tools/self-train-report.json
+          git add Models Touchline/Resources/player-ratings.json
           if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
           # The identity is also needed when the push loop rebases onto newer commits.
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Update player ratings$([ '${{ inputs.retrain }}' = 'true' ] && echo ' and match policy')"
+          git commit -m "Update player ratings"
           # Generated files only: replay the commit on top of anything pushed meanwhile.
           for i in 1 2 3 4; do
             git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0

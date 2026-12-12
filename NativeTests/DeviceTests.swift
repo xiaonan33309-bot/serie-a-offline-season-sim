@@ -38,6 +38,42 @@ import WebKit
 }
 
 final class DeviceTests:XCTestCase {
+    func testSeasonTargetFollowsThePowerRankingAndProjectionSetsItsStatus() {
+        XCTAssertEqual([1,2,4,5,7,8,10,11,14,15,20].map(SeasonObjective.target(forExpectedPlace:)),[1,4,4,7,7,10,10,14,14,17,17])
+        XCTAssertEqual(SeasonObjective(target:4,expected:3,projected:4,projectedPoints:70).status,.onTrack)
+        XCTAssertEqual(SeasonObjective(target:4,expected:3,projected:6,projectedPoints:62).status,.close)
+        XCTAssertEqual(SeasonObjective(target:17,expected:16,projected:20,projectedPoints:25).status,.behind)
+    }
+
+    func testSeasonStatLeadersCountCleanSheetsAndLetSimulationsReplaceRealReports() throws {
+        func row(_ id:String,_ role:String,_ stats:[String:Double],started:Bool=true) throws -> ReportPlayer {
+            let json:[String:Any]=["id":id,"en":id,"club":"MIL","role":role,"stats":stats,"started":started,"appeared":true]
+            return try JSONDecoder().decode(ReportPlayer.self,from:JSONSerialization.data(withJSONObject:json))
+        }
+        let real=[(fixture:"A",row:try row("gk","GK",["minutes":90,"conceded":0])),
+                  (fixture:"B",row:try row("gk","GK",["minutes":90,"conceded":0])),
+                  (fixture:"B",row:try row("df","DF",["minutes":90,"yellow":1]))]
+        let sim=[(fixture:"B",row:try row("gk","GK",["minutes":90,"conceded":2,"saves":4]))]
+        XCTAssertEqual(SeasonStat.leaders(.cleanSheets,simulated:false,sim:[],real:real).first?.value,2)
+        // The simulated fixture B replaces its real report.
+        XCTAssertEqual(SeasonStat.leaders(.cleanSheets,simulated:true,sim:sim,real:real).first?.value,1)
+        XCTAssertEqual(SeasonStat.leaders(.saves,simulated:true,sim:sim,real:real).first?.value,4)
+        XCTAssertTrue(SeasonStat.leaders(.yellow,simulated:true,sim:sim,real:real).isEmpty)
+        let totals=TeamTotals([try row("a","MF",["passes":40,"completed":30]),try row("b","MF",["passes":10,"completed":10])])
+        XCTAssertEqual(totals["passes"],50)
+        XCTAssertEqual(totals.passAccuracy ?? 0,80,accuracy:0.001)
+        XCTAssertEqual(formationLineRoles("4-2-3-1").map(\.role),["GK","DF","MF","MF","FW"])
+        XCTAssertEqual(formationLineRoles("4-2-3-1").map(\.slots),[1,4,2,3,1])
+    }
+
+    func testDraftKeepsItsPreMatchInstructionsAndOlderDraftsStillDecode() throws {
+        let old=try JSONDecoder().decode(Draft.self,from:Data(#"{"shape":"4-4-2","ids":[]}"#.utf8))
+        XCTAssertNil(old.instructions)
+        var draft=Draft();draft.instructions=TeamInstructions();draft.instructions?.mentality=1
+        let copy=try JSONDecoder().decode(Draft.self,from:JSONEncoder().encode(draft))
+        XCTAssertEqual(copy.instructions?.mentality,1)
+    }
+
     @MainActor func testRealReportEventRowsKeepSourceNamesAndAddedTime() throws {
         let raw=Data(try Runtime.resource("season","json").utf8)
         let season=try JSONDecoder().decode(Season.self,from:raw)

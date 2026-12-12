@@ -298,11 +298,13 @@ struct LineupFitnessInput: Encodable, Equatable {
     let birthDate: String?
     let recentAppearances: [RecordedAppearance]?
     let recentAppearanceFixtures: Int?
+    let simulatedAppearances: [RecordedAppearance]?
 
     init(_ player: Player) {
         id=player.id; role=player.role; birthDate=player.birthDate
         recentAppearances=player.recentAppearances
         recentAppearanceFixtures=player.recentAppearanceFixtures
+        simulatedAppearances=player.simulatedAppearances
     }
 }
 enum DataUpdateChannel: String, CaseIterable {
@@ -331,6 +333,13 @@ struct Player: Codable, Identifiable, Named {
     var recentAppearanceScope: String?
     var publicStats: PublicPlayerStats?
     var ratings: PlayerRating?
+    /// Carried over from earlier fixtures of the simulated season (Engine.seasonConsequences):
+    /// "injured" or "suspended", with the return time or the matches still to serve.
+    var seasonAbsence: String?
+    var absentUntil: Double?
+    var bannedMatches: Int?
+    var seasonYellows: Int?
+    var simulatedAppearances: [RecordedAppearance]?
 }
 /// Touchline's own rating of a player (Tools/player-ratings.mjs): an overall score out
 /// of 100 and detailed attributes, rebuilt from public sources and downloaded with the
@@ -455,6 +464,7 @@ struct ReportPlayer: Codable, Identifiable, Named {
     var entered,exited: Int?
     var fitnessAtEntry,fitnessAtExit: Int?
     var fitnessHistory: Bool?
+    var injury: String?
 }
 struct PastTeamReport: Codable {
     let fixtureID, status: String

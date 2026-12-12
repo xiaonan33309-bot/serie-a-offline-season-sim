@@ -73,7 +73,8 @@ struct MatchRoom:View{
                 .tint(.white)
             }
             ToolbarItem(placement:.topBarTrailing) {
-                HelpButton(topic:.match).tint(.white)
+                // Reading the help stops the clock, like the lineup and tactics sheets.
+                HelpButton(topic:.match,onShow:{open in l.holdMatch(open)}).tint(.white)
             }
             ToolbarItem(placement:.topBarTrailing) {
                 Button { panel = .details } label:{

@@ -135,12 +135,15 @@ enum GuideTopic: String, Identifiable {
 struct HelpButton: View {
     @EnvironmentObject private var l: LeagueStore
     let topic: GuideTopic
+    /// Told when the help opens and closes, so a live match can hold its clock meanwhile.
+    var onShow: ((Bool) -> Void)? = nil
     @State private var showing = false
     var body: some View {
         Button { showing = true } label: {
             Label(l.tr("操作说明", "How it works", "操作説明"), systemImage: "questionmark.circle")
         }
         .accessibilityIdentifier("help." + topic.rawValue)
+        .onChange(of: showing) { _, open in onShow?(open) }
         .sheet(isPresented: $showing) {
             NavigationStack { GuideSheet(topic: topic) }
                 .environmentObject(l)

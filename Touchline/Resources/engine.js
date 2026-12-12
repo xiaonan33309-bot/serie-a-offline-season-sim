@@ -305,17 +305,26 @@ function layoffDays(fixture,id,kind){
 // bookings where they are published. Returns absences and simulated minutes per player.
 function seasonConsequences(input){
   const {club,fixture}=input||{},out={};
-  const all=(Array.isArray(input?.fixtures)?input.fixtures:[]).filter(f=>f&&(f.home===club||f.away===club)&&Number.isFinite(f.kickoff));
+  // A fixture without a confirmed kickoff is placed at noon UTC on its listed day.
+  const when=f=>Number.isFinite(f?.kickoff)?f.kickoff:/^\d{4}-\d{2}-\d{2}$/.test(f?.day||'')?Date.parse(f.day+'T12:00:00Z')/1000:NaN;
+  const all=(Array.isArray(input?.fixtures)?input.fixtures:[]).filter(f=>f&&(f.home===club||f.away===club)&&Number.isFinite(when(f)))
+    .map(f=>({...f,at:when(f)}));
   const target=all.find(f=>f.id===fixture);
   if(!target)return out;
-  const earlier=all.filter(f=>f.id!==fixture&&f.kickoff<target.kickoff).sort((a,b)=>a.kickoff-b.kickoff||a.id.localeCompare(b.id));
+  const squad=Array.isArray(input.squad)?input.squad.filter(id=>typeof id==='string'):[];
+  const earlier=all.filter(f=>f.id!==fixture&&f.at<target.at).sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
   const yellows=new Map(),bans=new Map(),entry=id=>out[id]??=( {});
   for(const f of earlier){
-    // A ban is served by every later league fixture of the club, simulated or not.
-    for(const [id,left] of bans){if(left>0)bans.set(id,left-1)}
     const rows=input.simulated?.[f.id];
+    // A ban is served by every later league fixture of the club that is played, in the
+    // simulation or for real; a postponed fixture serves nothing.
+    if(!Array.isArray(rows)&&f.status==='postponed')continue;
+    for(const [id,left] of bans){if(left>0)bans.set(id,left-1)}
     const cards=[];
     if(Array.isArray(rows)){
+      // Squad members left out of the matchday squad rested too.
+      const listed=new Set(rows.filter(r=>r?.club===club).map(r=>r.id));
+      for(const id of squad)if(!listed.has(id))(entry(id).simulatedAppearances??=[]).push({kickoff:f.at,minutes:0,fixtureID:f.id,club});
       for(const r of rows){
         if(r?.club!==club||typeof r.id!=='string')continue;
         const red=r.stats?.red||0,yellow=r.stats?.yellow||0;
@@ -323,16 +332,19 @@ function seasonConsequences(input){
         // Every player in the report (starters, substitutes used or not) replaces that
         // fixture's real minutes: an unused substitute rested in the simulated season.
         const minutes=r.appeared?Math.max(0,Math.min(150,Number(r.stats?.minutes)||0)):0;
-        (entry(r.id).simulatedAppearances??=[]).push({kickoff:f.kickoff,minutes,fixtureID:f.id,club});
+        (entry(r.id).simulatedAppearances??=[]).push({kickoff:f.at,minutes,fixtureID:f.id,club});
         const hurt=r.injury??((r.stats?.injuries||0)>0?(r.exited!=null?'withdrawn':'continues'):null);
         if(hurt){
-          const days=layoffDays(f.id,r.id,hurt),until=f.kickoff+days*86400;
-          if(days>0&&target.kickoff<until)Object.assign(entry(r.id),{seasonAbsence:'injured',absentUntil:until,absenceFixture:f.id});
+          const days=layoffDays(f.id,r.id,hurt),until=f.at+days*86400;
+          if(days>0&&target.at<until)Object.assign(entry(r.id),{seasonAbsence:'injured',absentUntil:until,absenceFixture:f.id});
         }
       }
     }else if(f.status==='final'){
+      // A booking report written for a different score belongs to an older record of the match.
+      const report=input.bookings?.[f.id],same=!report?.score||!f.score||
+        report.score.length===f.score.length&&report.score.every((v,i)=>v===f.score[i]);
       const byPlayer=new Map();
-      for(const e of input.bookings?.[f.id]?.events||[]){
+      for(const e of same?report?.events||[]:[]){
         if(e?.club!==club||typeof e.playerID!=='string')continue;
         const c=byPlayer.get(e.playerID)||{id:e.playerID,yellow:0,red:0};
         if(e.type==='yellow')c.yellow++;else if(e.type==='red'||e.type==='secondYellow')c.red=1;

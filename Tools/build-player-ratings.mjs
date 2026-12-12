@@ -82,11 +82,25 @@ export async function gather(){
   const career={};
   for(const p of season.players){
     const e=people[p.qid];if(!e)continue;const c={apps:0,goals:0,caps:0,nationalGoals:0};
+    const countries=new Set(),clubs=new Set(),starts=[];let current=null;
+    const year=q=>{const t=q?.[0]?.datavalue?.value?.time;const y=t?Date.parse(t.replace(/^\+/,'').replace(/-00/g,'-01')):NaN;return Number.isFinite(y)?y:null};
     for(const s of e.claims?.P54||[]){
       const team=s.mainsnak?.datavalue?.value?.id,apps=amount(s.qualifiers?.P1350),goals=amount(s.qualifiers?.P1351);
-      if(!team||apps==null)continue;
+      if(!team)continue;
+      if(!national(team)){
+        // Career shape for the hidden attributes: countries played in, clubs, and the
+        // spell at the current club (a club claim with a start and no end).
+        clubs.add(team);const land=teamInfo[team]?.claims?.P17?.[0]?.mainsnak?.datavalue?.value?.id;if(land)countries.add(land);
+        const from=year(s.qualifiers?.P580),to=year(s.qualifiers?.P582);if(from!=null)starts.push(from);
+        if(from!=null&&to==null&&(!current||from>current))current=from;
+      }
+      if(apps==null)continue;
       if(national(team)){c.caps+=apps;c.nationalGoals+=goals||0}else{c.apps+=apps;c.goals+=goals||0}
     }
+    const now=Date.parse(asOf),yr=365.25*864e5;
+    if(countries.size)c.countries=countries.size;
+    if(current!=null)c.tenureYears=+((now-current)/yr).toFixed(1);
+    if(starts.length&&clubs.size)c.clubsPerYear=+(clubs.size/Math.max(2,(now-Math.min(...starts))/yr)).toFixed(3);
     career[p.id]=c;
   }
   // Web evidence gathered just before (Tools/web-evidence.mjs): detailed positions
@@ -110,6 +124,8 @@ export async function gather(){
 export function applyWeb(players,web){
   for(const p of players){
     const w=web[p.id];if(!w)continue;
+    // Every position any source names, for versatility.
+    p.otherPositions=[...new Set([...(p.positions||[]),...(w.positions||[]),...(w.profile?.positions||[])])];
     if(w.positions?.length)p.positions=w.positions;
     p.heightCm??=w.profile?.heightCm??w.heightCm??null;
     p.birthDate??=w.profile?.birthDate??null;

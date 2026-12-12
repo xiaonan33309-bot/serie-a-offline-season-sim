@@ -1179,12 +1179,14 @@ struct PlayerView:View{
         let groups:[(String,[String])] = r.group=="GK" ? [
             (l.tr("门将","Goalkeeping","GK"),["reflexes","diving","handling","oneOnOne","positioning"]),
             (l.tr("出击与出球","Sweeping and distribution","飛び出しと配球"),["aerial","commanding","sweeping","distribution","kicking"]),
-            (l.tr("心理","Mental","メンタル"),["discipline","experience"])] : [
-            (l.tr("进攻","Attacking","攻撃"),["finishing","longShots","power","heading","dribbling","technique"]),
+            (l.tr("心理","Mental","メンタル"),["anticipation","decisions","concentration","discipline","experience"]),
+            (l.tr("身体","Physical","フィジカル"),["agility","jumping"])] : [
+            (l.tr("进攻","Attacking","攻撃"),["finishing","longShots","power","heading","offTheBall","dribbling","firstTouch","technique"]),
             (l.tr("组织","Playmaking","組み立て"),["passing","vision","crossing","longPassing"]),
             (l.tr("定位球","Set pieces","セットプレー"),["freeKicks","penalties"]),
             (l.tr("防守","Defending","守備"),["tackling","sliding","marking","interceptions","blocking","positioning","aerial"]),
-            (l.tr("身体与心理","Physical and mental","フィジカル・メンタル"),["pace","recovery","strength","stamina","discipline","experience"])]
+            (l.tr("心理","Mental","メンタル"),["anticipation","decisions","concentration","workRate","bravery","discipline","experience"]),
+            (l.tr("身体","Physical","フィジカル"),["pace","acceleration","agility","balance","jumping","strength","stamina","naturalFitness","recovery"])]
         let measured=Set(r.measured ?? [])
         Section{
             HStack(alignment:.firstTextBaseline,spacing:10) {
@@ -1221,6 +1223,19 @@ struct PlayerView:View{
                         HStack(spacing:8) {
                             ProgressView(value:Double(value),total:100).tint(value>=80 ? Ink.green : Ink.quiet).frame(width:72)
                             Text("≈"+String(value)).monospacedDigit().frame(minWidth:34,alignment:.trailing)
+                        }
+                    }
+                }
+            }
+            if let hidden=r.hidden, !hidden.isEmpty {
+                let known=Set(r.hiddenMeasured ?? [])
+                Text(l.tr("隐藏属性","Hidden attributes","隠し能力")).font(.caption.weight(.semibold)).foregroundStyle(Ink.green)
+                ForEach(["consistency","importantMatches","versatility","adaptability","loyalty","temperament"].filter{hidden[$0] != nil},id:\.self){key in
+                    let value=hidden[key] ?? 0
+                    LabeledContent(name[key] ?? key){
+                        HStack(spacing:8) {
+                            ProgressView(value:Double(value),total:100).tint(value>=80 ? Ink.green : Ink.quiet).frame(width:72)
+                            Text((known.contains(key) ? "" : "≈")+String(value)).monospacedDigit().frame(minWidth:34,alignment:.trailing)
                         }
                     }
                 }
@@ -1484,5 +1499,12 @@ struct PlayerView:View{
             "commanding":l.tr("控制禁区","Command of area","エリア支配"),"kicking":l.tr("大脚开球","Kicking","キック"),
             "freeKicks":l.tr("任意球","Free kicks","フリーキック"),"penalties":l.tr("点球","Penalties","PK"),"longPassing":l.tr("长传","Long passing","ロングパス"),
             "aggression":l.tr("侵略性","Aggression","闘争心"),"composure":l.tr("冷静","Composure","冷静さ"),"flair":l.tr("创造力","Flair","閃き"),
-            "ambition":l.tr("射门欲望","Shooting appetite","シュート意欲"),"leadership":l.tr("领导力","Leadership","リーダーシップ"),"determination":l.tr("斗志","Determination","不屈")]
+            "ambition":l.tr("射门欲望","Shooting appetite","シュート意欲"),
+            "firstTouch":l.tr("停球","First touch","ファーストタッチ"),"anticipation":l.tr("预判","Anticipation","予測"),"decisions":l.tr("决断","Decisions","判断力"),
+            "offTheBall":l.tr("无球跑动","Off the ball","オフ・ザ・ボール"),"workRate":l.tr("工作投入","Work rate","運動量"),"bravery":l.tr("勇敢","Bravery","勇敢さ"),
+            "concentration":l.tr("集中","Concentration","集中力"),"acceleration":l.tr("爆发力","Acceleration","加速力"),"agility":l.tr("灵活","Agility","敏捷性"),
+            "balance":l.tr("平衡","Balance","バランス"),"jumping":l.tr("弹跳","Jumping reach","ジャンプ力"),"naturalFitness":l.tr("体质","Natural fitness","持久体質"),
+            "consistency":l.tr("稳定性","Consistency","安定感"),"importantMatches":l.tr("大赛发挥","Important matches","大舞台での強さ"),
+            "versatility":l.tr("多面性","Versatility","万能性"),"adaptability":l.tr("适应性","Adaptability","適応力"),
+            "loyalty":l.tr("忠诚度","Loyalty","忠誠心"),"temperament":l.tr("情绪控制","Temperament","気性の安定"),"leadership":l.tr("领导力","Leadership","リーダーシップ"),"determination":l.tr("斗志","Determination","不屈")]
 }

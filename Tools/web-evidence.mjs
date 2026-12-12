@@ -39,6 +39,8 @@ const concepts={
   fouls:{fotmob:/^fouls(_committed)?$/,yahoo:'FC'},fouled:{fotmob:/was_fouled|fouls_won/,yahoo:'FS'},
   saves:{fotmob:/^saves$/},saveRate:{fotmob:/save_percentage|saves_percent/,rate:true},goalsPrevented:{fotmob:/goals_prevented/},conceded:{fotmob:/goals_conceded/},
   claims:{fotmob:/high_claim/},sweeper:{fotmob:/sweeper/},
+  markSpread:{fantavoti:'fanSpread'},bigMatchMark:{fantavoti:'fanBig'},
+  eaAcceleration:{ea:'acceleration'},eaAgility:{ea:'agility'},eaBalance:{ea:'balance'},eaReactions:{ea:'reactions'},eaAttPositioning:{ea:'positioning'},
   matchRating:{fotmob:'rating',fantacalcio:'mark',fantavoti:'fanMark'},marketValue:{fotmob:'value',fantacalcio:'price'},
   // EA SPORTS FC's published ratings: one more opinion, put on our scale like the rest.
   publishedRating:{ea:'overall'},eaPace:{ea:'pace'},eaFinishing:{ea:'finishing'},eaHeading:{ea:'headingAccuracy'},eaDribbling:{ea:'dribbling'},eaControl:{ea:'ballControl'},
@@ -138,7 +140,22 @@ async function fantacalcio(client,log){
 
 // Fantacalcio's match marks per round: each player's mark from three independent
 // graders (V columns), averaged over every round played this season.
-async function fantavoti(client,log){
+// Mark spread (how much a player's match marks vary, for consistency) and his marks
+// against the top of the table (for big matches), from the per-round marks.
+export function markShape(e,season){
+  const marks=e.marks||[];
+  if(marks.length>=5){const m=marks.reduce((a,x)=>a+x.mark,0)/marks.length;e.rates.fanSpread=Math.sqrt(marks.reduce((a,x)=>a+(x.mark-m)**2,0)/marks.length)}
+  if(!season||marks.length<5)return;
+  const pts={};
+  for(const f of season.fixtures||[])if(f.status==='final'&&Array.isArray(f.score)){
+    const [h,a]=f.score;pts[f.home]=(pts[f.home]||0)+(h>a?3:h===a?1:0);pts[f.away]=(pts[f.away]||0)+(a>h?3:h===a?1:0);
+  }
+  const top=new Set(Object.entries(pts).sort((x,y)=>y[1]-x[1]).slice(0,7).map(x=>x[0]));
+  const opponent=r=>{const f=(season.fixtures||[]).find(f=>f.round===r&&(f.home===e.club||f.away===e.club));return f?(f.home===e.club?f.away:f.home):null};
+  const big=marks.filter(x=>top.has(opponent(x.round))),rest=marks.filter(x=>!big.includes(x));
+  if(big.length>=2&&rest.length>=2){const m=a=>a.reduce((t,x)=>t+x.mark,0)/a.length;e.rates.fanBig=(m(big)-m(rest))*Math.sqrt(big.length/(big.length+3))}
+}
+async function fantavoti(client,log,league){
   const out=new Map(),season=(()=>{const d=new Date(),y=d.getUTCFullYear()-(d.getUTCMonth()<6?1:0);return `${y}-${String((y+1)%100).padStart(2,'0')}`})();
   for(let round=1;round<=38;round++){
     const r=await client.get(`https://www.fantacalcio.it/voti-fantacalcio-serie-a/${season}/${round}`);
@@ -151,12 +168,13 @@ async function fantavoti(client,log){
       if(!marks.length)continue;
       const name=entities(link[2].trim()).replace(/^(.+?)\s+((?:[A-Z][a-z]?\.\s*)+)$/,'$2 $1');
       const key=club+'|'+name,e=out.get(key)||{source:'fantavoti',club,name,sum:0,n:0,games:0,rates:{}};
-      e.sum+=marks.reduce((x,y)=>x+y,0)/marks.length;e.games++;out.set(key,e);n++;
+      const mark=marks.reduce((x,y)=>x+y,0)/marks.length;
+      e.sum+=mark;e.games++;(e.marks??=[]).push({round,mark});out.set(key,e);n++;
     }
     log('fantavoti round',round,n,'marks');
     if(!n)break;
   }
-  for(const e of out.values()){if(e.games>=3)e.rates.fanMark=e.sum/e.games;delete e.sum;delete e.n}
+  for(const e of out.values()){if(e.games>=3)e.rates.fanMark=e.sum/e.games;markShape(e,league);delete e.sum;delete e.n;delete e.marks}
   return [...out.values()];
 }
 
@@ -308,7 +326,7 @@ if(import.meta.url===`file://${process.argv[1]}`){
   const client=new PoliteClient({minDelay:3500,log});
   const season=res('season.json'),births=res('player-birthdates.json');
   const limit=Number(process.argv.find(a=>a.startsWith('--limit='))?.slice(8))||Infinity;
-  const rows=[...(await yahoo(client,log)),...(await fantacalcio(client,log)),...(await fantavoti(client,log)),...(await ea(client,log)),...(await fotmob(client,log)).slice(0,limit)];
+  const rows=[...(await yahoo(client,log)),...(await fantacalcio(client,log)),...(await fantavoti(client,log,season)),...(await ea(client,log)),...(await fotmob(client,log)).slice(0,limit)];
   const keys=new Set(rows.filter(r=>r.source==='fotmob').flatMap(r=>Object.keys(r.rates)));
   log('fotmob rows',rows.filter(r=>r.source==='fotmob').length,'stat keys:',[...keys].sort().join(' '));
   const unmatched=rows.filter(r=>!matchRow(r,new Map(Object.entries(Object.groupBy(season.players,p=>p.club))),births));

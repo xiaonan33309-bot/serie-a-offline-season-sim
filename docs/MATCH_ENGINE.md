@@ -288,7 +288,8 @@ so goals still follow the forecast (2.86 against 2.86).
   (Wyscout Serie A: 54%, 33%, 13%).
 - Penalties start from 77% (`penaltyBase`, recent Serie A) instead of 2017/18's
   71%; straight reds `straightRed` 0.1% of fouls; box fouls `foulBoxRate` 0.022.
-- Self-play (Tools/self-train.mjs) now also targets red cards and weighs the
+- Self-play (the former Tools/self-train.mjs, since replaced by
+  Tools/card-train.mjs) now also targets red cards and weighs the
   position shares of shots, goals, passes and ball wins more. Run 8 (policy 3,
   policy level 3): held-out loss 1.47 to 0.68. The trainer again pushed carries up
   (56 against 36 real), so carryScale was set by hand to 1.2 and strengthResponse

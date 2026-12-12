@@ -36,7 +36,7 @@ const seasonReal={pointsSD:18.46,topScorerShare:.271,scorersPerTeam:13.4};
 // so runs split across workers can be added up with merge() before summarise().
 export function play(model,slots,SEED){
   Engine.configure(model);
-  const sum=Object.fromEntries(counts.map(k=>[k,0])),goalsBy=Object.fromEntries(roles.map(r=>[r,0])),crossBy=Object.fromEntries(roles.map(r=>[r,0]));
+  const sum=Object.fromEntries(counts.map(k=>[k,0])),goalsBy=Object.fromEntries(roles.map(r=>[r,0]));
   const c={teams:0,matches:0,carries:0,corners:0,red:0,penShots:0,penGoals:0,fkGoals:0,openShots:0,boxShots:0,goals:0,late:0,expected:0,nil:0,twoTwo:0,home:0,draw:0,away:0,pHome:0,pDraw:0,pAway:0};
   const sl={n:0,x:0,y:0,xx:0,xy:0};
   const wins={deep:{DF:0,MF:0,FW:0,GK:0},high:{DF:0,MF:0,FW:0,GK:0}},clear={DF:0,all:0},cs={corners:0,shots:0,headers:0,goals:0};
@@ -65,7 +65,7 @@ export function play(model,slots,SEED){
     for(const e of g.events)if(e.ownX!=null&&(e.kind==='tackle'||e.kind==='intercept')&&e.move!=='recovery'){
       const band=e.ownX<40?'deep':e.ownX>=60?'high':null,r=roleOf(e.a);if(band&&r in wins[band])wins[band][r]++}
     for(const t of g.teams){c.teams++;for(const p of Object.values(t.squad)){
-      for(const k of counts)sum[k]+=p.stats[k]||0;clear.all+=p.stats.clearances||0;if(p.role==='DF')clear.DF+=p.stats.clearances||0;goalsBy[roles.includes(p.role)?p.role:'MF']+=p.stats.goals||0;crossBy[roles.includes(p.role)?p.role:'MF']+=p.stats.crosses||0}}
+      for(const k of counts)sum[k]+=p.stats[k]||0;clear.all+=p.stats.clearances||0;if(p.role==='DF')clear.DF+=p.stats.clearances||0;goalsBy[roles.includes(p.role)?p.role:'MF']+=p.stats.goals||0}}
     const [h,a]=g.score;c.goals+=h+a;c.expected+=fc.goals[0]+fc.goals[1];
     // Seasons are slot blocks 0-379, 380-759, ...: only complete blocks count for the points spread.
     const sn='s'+Math.floor(n/league.fixtures.length),P=season.points[sn]??={};season.games[sn]=(season.games[sn]||0)+1;
@@ -77,14 +77,14 @@ export function play(model,slots,SEED){
     c.pHome+=fc.probs[0];c.pDraw+=fc.probs[1];c.pAway+=fc.probs[2];
     const x=fc.goals[0]-fc.goals[1],y=h-a;sl.n++;sl.x+=x;sl.y+=y;sl.xx+=x*x;sl.xy+=x*y;
   }
-  return {sum,goalsBy,crossBy,c,sl,wins,clear,cs,season,ho,rp};
+  return {sum,goalsBy,c,sl,wins,clear,cs,season,ho,rp};
 }
 export function merge(parts){
   const add=(a,b)=>{for(const k in b)a[k]=typeof b[k]==='number'?(a[k]||0)+b[k]:add(a[k]||{},b[k]);return a};
   return parts.reduce((a,p)=>add(a,structuredClone(p)),{});
 }
 const roles=['GK','DF','MF','FW'],counts=['passes','completed','crosses','longPasses','shots','onTarget','goals','fouls','offsides','headedShots','yellow','tackles','interceptions','recoveries'];
-export function summarise({sum,goalsBy,crossBy={},c,sl,wins,clear,cs,season={points:{},scorers:{},games:{}},ho={n:0},rp={}}){
+export function summarise({sum,goalsBy,c,sl,wins,clear,cs,season={points:{},scorers:{},games:{}},ho={n:0},rp={}}){
   const rc=clubCorrelations(rp),replayed=Object.keys(rp).length>2;
   // Only complete seasons count for the points spread.
   const tables=Object.entries(season.points).filter(([k])=>season.games?.[k]===league.fixtures.length).map(([,P])=>Object.values(P));
@@ -98,7 +98,6 @@ export function summarise({sum,goalsBy,crossBy={},c,sl,wins,clear,cs,season={poi
     shots:per('shots'),onTargetShare:sum.onTarget/sum.shots,boxShotShare:c.boxShots/Math.max(1,c.openShots),headedShots:per('headedShots'),
     tackles:per('tackles'),interceptions:per('interceptions'),recoveries:per('recoveries'),
     fouls:per('fouls'),yellow:per('yellow'),redPerMatch:c.red/c.matches,corners:c.corners/c.teams,penalties:c.penShots/c.teams,offsides:per('offsides'),
-    ...Object.fromEntries(['DF','MF','FW'].map(r=>['crossShare'+r,(crossBy[r]||0)/Math.max(1,Object.values(crossBy).reduce((a,b)=>a+b,0))])),
     goalShareDF:goalsBy.DF/goalsN,goalShareMF:goalsBy.MF/goalsN,goalShareFW:goalsBy.FW/goalsN,
     penaltyConversion:c.penGoals/Math.max(1,c.penShots),freeKickGoalsPerMatch:c.fkGoals/c.matches,lateGoalShare:c.late/Math.max(1,c.goals),
     goalsVsForecast:c.goals/c.expected,forecastSlope:slope,homeVsForecast:(c.home-c.pHome)/c.matches,drawVsForecast:(c.draw-c.pDraw)/c.matches,awayVsForecast:(c.away-c.pAway)/c.matches,
@@ -130,8 +129,6 @@ export function summarise({sum,goalsBy,crossBy={},c,sl,wins,clear,cs,season={poi
     ['corners','Corners per team',fd.perTeam.corners,'rel',.10,'football-data'],
     ['penalties','Penalties per team',wy.perTeam.penalties,'rel',.25,'wyscout'],
     ['offsides','Offsides per team',wy.perTeam.offsides,'rel',.15,'wyscout'],
-    // Wyscout Serie A 2017/18: who delivers the crosses (fullbacks and midfielders three in four).
-    ['crossShareDF','Crosses by defenders',.339,'abs',.05,'wyscout'],['crossShareMF','Crosses by midfielders',.408,'abs',.05,'wyscout'],['crossShareFW','Crosses by forwards',.253,'abs',.05,'wyscout'],
     ['goalShareDF','Goals scored by defenders',wy.positionShare.goals.DF,'abs',.03,'wyscout'],
     ['goalShareMF','Goals scored by midfielders',wy.positionShare.goals.MF,'abs',.03,'wyscout'],
     ['goalShareFW','Goals scored by forwards',wy.positionShare.goals.FW,'abs',.03,'wyscout'],

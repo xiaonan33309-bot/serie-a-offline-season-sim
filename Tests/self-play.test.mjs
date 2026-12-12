@@ -78,11 +78,6 @@ test('corners and direct free kicks exist only for a policy that knows set piece
   assert.equal(Engine.withPolicy(model,{format:1,version:(model.processModel.selfPlay?.version??0)+1,requires:2,engine:{cornerWin:2}}),null,'out-of-range set-piece values are refused');
 });
 
-test('a level-7 policy can carry fullback overlaps and inside runs, each inside its range',()=>{
-  const ok={format:1,version:(model.processModel.selfPlay?.version??0)+1,requires:7,engine:{shotScale:.6},tactics:{overlap:.2,wideInside:.3}};
-  assert.equal(Engine.withPolicy(model,ok).playTypes.tactics.overlap,.2);
-  for(const bad of [{overlap:1.5},{wideInside:-.1}])assert.equal(Engine.withPolicy(model,{...ok,tactics:bad}),null);
-});
 test('a level-7 policy can carry instruction effects, each inside its range',()=>{
   const ok={format:1,version:(model.processModel.selfPlay?.version??0)+1,requires:7,engine:{shotScale:.6},instructions:{pressFouls:0,pressPass:.03,cross:.8}};
   const merged=Engine.withPolicy(model,ok);

@@ -34,9 +34,9 @@ md(f"""
 
 Self-contained: the engine, data and tools (built from commit `{commit}`) are inside this notebook.
 
-**Method.** CMA-ES (an evolution strategy) searches 64 engine settings (shots, carries, risk, set pieces, the
-defensive block with keeper claims, the midfield screen and wide track-back, what team instructions do, fullback overlaps and inside runs, late-game and long-shot knobs) with the *calibration card* as the loss: every generation plays
-the same 760 Serie A fixtures for each candidate and measures how far each of 53 statistics (match, player and season
+**Method.** CMA-ES (an evolution strategy) searches 62 engine settings (shots, carries, risk, set pieces, the
+defensive block with keeper claims, the midfield screen and wide track-back, what team instructions do, late-game and long-shot knobs) with the *calibration card* as the loss: every generation plays
+the same 760 Serie A fixtures for each candidate and measures how far each of 50 statistics (match, player and season
 level, and the 380 real Serie A 2017/18 matches replayed with their real lineups and team styles; 8 are report-only) is from the real reference, in units of its tolerance. Every 5 generations the search mean is played on a fixed validation seed
 and the best validated point is kept; after 10 generations without progress the search restarts from it with a
 1.5x population (IPOP). The result is accepted only if it beats the starting settings on three test seeds
@@ -48,7 +48,7 @@ and the best validated point is kept; after 10 generations without progress the 
 """)
 code("""
 #@title Settings
-GENERATIONS = 20  #@param {type:"integer"}
+GENERATIONS = 24  #@param {type:"integer"}
 MATCHES_PER_GENERATION = 760  #@param {type:"integer"}
 SIGMA = 0.02  #@param {type:"number"}
 POPULATION = 20  #@param {type:"integer"}

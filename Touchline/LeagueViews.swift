@@ -854,6 +854,7 @@ struct PlayerView:View{
             case .stats:
                 realSeason(p,group:group)
                 simulatedSeason(simulated,group:group)
+                percentileSection(p.ratings?.profile?.percentiles,group:group)
                 if simulated.apps==0 {
                     Section {
                         Text(l.tr("这名球员还没在你的存档里出场。踢几场模拟比赛后，这里会出现抢断、传球、射门等详细数据。","He has not played in your save yet. After a few simulated matches, detailed tackles, passing and shooting stats appear here.","このセーブではまだ出場していません。シミュレーションで出場すると、タックル、パス、シュートなどの詳細が表示されます。"))
@@ -1178,12 +1179,14 @@ struct PlayerView:View{
         let groups:[(String,[String])] = r.group=="GK" ? [
             (l.tr("门将","Goalkeeping","GK"),["reflexes","diving","handling","oneOnOne","positioning"]),
             (l.tr("出击与出球","Sweeping and distribution","飛び出しと配球"),["aerial","commanding","sweeping","distribution","kicking"]),
-            (l.tr("心理","Mental","メンタル"),["discipline","experience"])] : [
-            (l.tr("进攻","Attacking","攻撃"),["finishing","longShots","power","heading","dribbling","technique"]),
+            (l.tr("心理","Mental","メンタル"),["anticipation","decisions","concentration","discipline","experience"]),
+            (l.tr("身体","Physical","フィジカル"),["agility","jumping"])] : [
+            (l.tr("进攻","Attacking","攻撃"),["finishing","longShots","power","heading","offTheBall","dribbling","firstTouch","technique"]),
             (l.tr("组织","Playmaking","組み立て"),["passing","vision","crossing","longPassing"]),
             (l.tr("定位球","Set pieces","セットプレー"),["freeKicks","penalties"]),
             (l.tr("防守","Defending","守備"),["tackling","sliding","marking","interceptions","blocking","positioning","aerial"]),
-            (l.tr("身体与心理","Physical and mental","フィジカル・メンタル"),["pace","recovery","strength","stamina","discipline","experience"])]
+            (l.tr("心理","Mental","メンタル"),["anticipation","decisions","concentration","workRate","bravery","discipline","experience"]),
+            (l.tr("身体","Physical","フィジカル"),["pace","acceleration","agility","balance","jumping","strength","stamina","naturalFitness","recovery"])]
         let measured=Set(r.measured ?? [])
         Section{
             HStack(alignment:.firstTextBaseline,spacing:10) {
@@ -1220,6 +1223,19 @@ struct PlayerView:View{
                         HStack(spacing:8) {
                             ProgressView(value:Double(value),total:100).tint(value>=80 ? Ink.green : Ink.quiet).frame(width:72)
                             Text("≈"+String(value)).monospacedDigit().frame(minWidth:34,alignment:.trailing)
+                        }
+                    }
+                }
+            }
+            if let hidden=r.hidden, !hidden.isEmpty {
+                let known=Set(r.hiddenMeasured ?? [])
+                Text(l.tr("隐藏属性","Hidden attributes","隠し能力")).font(.caption.weight(.semibold)).foregroundStyle(Ink.green)
+                ForEach(["consistency","importantMatches","versatility","adaptability","loyalty","temperament"].filter{hidden[$0] != nil},id:\.self){key in
+                    let value=hidden[key] ?? 0
+                    LabeledContent(name[key] ?? key){
+                        HStack(spacing:8) {
+                            ProgressView(value:Double(value),total:100).tint(value>=80 ? Ink.green : Ink.quiet).frame(width:72)
+                            Text((known.contains(key) ? "" : "≈")+String(value)).monospacedDigit().frame(minWidth:34,alignment:.trailing)
                         }
                     }
                 }
@@ -1315,8 +1331,9 @@ struct PlayerView:View{
     private func biography(_ player:Player,age:Int?)->some View {
         let catalog=PlayerBiographies.bundled
         let entry=player.qid.flatMap{catalog?.byPlayer[$0]}
+        let profile=player.ratings?.profile
         let listed=player.countries?.citizenships ?? (entry?.citizenships ?? []).compactMap{catalog?.labels[$0]}
-        let citizenships=listed.isEmpty ? (player.providerNationality.map{[$0]} ?? []) : listed
+        let citizenships=listed.isEmpty ? ((player.providerNationality ?? profile?.country).map{[$0]} ?? []) : listed
         let sporting=player.countries?.sportCountries ?? (entry?.sportCountries ?? []).compactMap{catalog?.labels[$0]}
         let sameCountries=sporting.map{$0.display(l.language)} == citizenships.map{$0.display(l.language)}
         return Section(l.tr("球员资料","Player details","選手プロフィール")) {
@@ -1334,14 +1351,24 @@ struct PlayerView:View{
             if let id=entry?.birthplace,let place=catalog?.labels[id] {
                 LabeledContent(l.tr("出生地","Birthplace","出生地"),value:place.display(l.language))
             }
-            if let cm=entry?.heightCm {
+            if let cm=entry?.heightCm ?? profile?.heightCm {
                 LabeledContent(l.tr("身高","Height","身長"),value:"\(cm) cm")
             }
-            if let foot=entry?.foot {
+            if let foot=entry?.foot ?? profile?.foot {
                 let labels=["left":l.tr("左脚","Left","左足"),"right":l.tr("右脚","Right","右足"),"both":l.tr("双脚","Both","両足")]
                 if let value=labels[foot] {
                     LabeledContent(l.tr("惯用脚","Preferred foot","利き足"),value:value)
                 }
+            }
+            if let weak=profile?.weakFoot,(1...5).contains(weak) {
+                LabeledContent(l.tr("非惯用脚","Weaker foot","逆足")){
+                    Text(String(repeating:"★",count:weak)+String(repeating:"☆",count:5-weak))
+                        .foregroundStyle(Ink.forest)
+                        .accessibilityLabel(l.tr("\(weak) / 5","\(weak) of 5","\(weak) / 5"))
+                }
+            }
+            if let end=profile?.contractEnd,end.count>=4 {
+                LabeledContent(l.tr("合同到期","Contract until","契約満了"),value:String(end.prefix(7)))
             }
             countryRow(l.tr("国籍","Nationality","国籍"),citizenships)
             if !sameCountries {
@@ -1371,6 +1398,69 @@ struct PlayerView:View{
             }
         }
     }
+    /// This season's statistics against players of the same line, as a scouting report:
+    /// a percentile bar per item, grouped by phase of play.
+    @ViewBuilder private func percentileSection(_ values:[String:Int]?,group:PositionGroup)->some View {
+        if let values, !values.isEmpty {
+            let keeper:[(String,[String])]=[
+                (l.tr("扑救","Shot stopping","セービング"),["saves","saveRate","goalsPrevented","conceded"]),
+                (l.tr("出击","Claiming and sweeping","飛び出し"),["claims","sweeper","errors"]),
+                (l.tr("出球","Distribution","配球"),["passes","passAccuracy","longBalls","longAccuracy"])]
+            let shooting=(l.tr("射门","Shooting","シュート"),["goals","xg","shots","shotsOnTarget","headedShots"])
+            let creating=(l.tr("创造机会","Chance creation","チャンス創出"),["assists","xa","chances","bigChances","crosses","crossAccuracy"])
+            let passing=(l.tr("传球","Passing","パス"),["passes","passAccuracy","longBalls","longAccuracy","lineBreaking"])
+            let carrying=(l.tr("持球","On the ball","ボール保持"),["dribbles","dribbleRate","touches","touchesInBox","fouled","dispossessed"])
+            let defending=(l.tr("防守","Defending","守備"),["tackles","interceptions","recoveries","clearances","blocks","defensiveActions","possessionWonFinalThird","dribbledPast","errors"])
+            let duels=(l.tr("对抗","Duels","デュエル"),["duels","duelRate","aerials","aerialRate"])
+            let groups:[(String,[String])] = switch group {
+            case .keeper: keeper
+            case .defender: [defending,duels,passing,carrying,creating,shooting]
+            case .midfielder: [passing,creating,carrying,defending,duels,shooting]
+            case .forward: [shooting,creating,carrying,duels,passing,defending]
+            }
+            let names=percentileNames
+            Section{
+                ForEach(groups.filter{$0.1.contains{values[$0] != nil}},id:\.0){item in
+                    Text(item.0).font(.caption.weight(.semibold)).foregroundStyle(Ink.green)
+                    ForEach(item.1.filter{values[$0] != nil},id:\.self){key in
+                        let value=min(max(values[key] ?? 0,0),100)
+                        LabeledContent(names[key] ?? key){
+                            HStack(spacing:8){
+                                ProgressView(value:Double(value),total:100)
+                                    .tint(value>=70 ? Ink.green : value<30 ? Color.orange : Ink.quiet).frame(width:72)
+                                Text(String(value)).monospacedDigit().frame(minWidth:28,alignment:.trailing)
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text(l.tr("同位置对比","Compared with same position","同ポジション比較"))
+            } footer: {
+                Text(l.tr("本赛季与同位置球员相比的百分位，100 为最好。","This season's percentile among players in the same position; 100 is best.","今季の同ポジション内パーセンタイル。100が最高。"))
+            }
+        }
+    }
+    private var percentileNames:[String:String] {[
+        "goals":l.tr("进球","Goals","ゴール"),"xg":l.tr("预期进球 xG","Expected goals (xG)","期待値 xG"),"shots":l.tr("射门","Shots","シュート"),
+        "shotsOnTarget":l.tr("射正","Shots on target","枠内シュート"),"headedShots":l.tr("头球射门","Headed shots","ヘディングシュート"),
+        "assists":l.tr("助攻","Assists","アシスト"),"xa":l.tr("预期助攻 xA","Expected assists (xA)","期待アシスト xA"),
+        "chances":l.tr("创造机会","Chances created","チャンス創出"),"bigChances":l.tr("创造绝佳机会","Big chances created","決定機創出"),
+        "passes":l.tr("成功传球","Passes completed","パス成功"),"passAccuracy":l.tr("传球成功率","Pass accuracy","パス成功率"),
+        "longBalls":l.tr("成功长传","Accurate long balls","ロングパス成功"),"longAccuracy":l.tr("长传成功率","Long-ball accuracy","ロングパス成功率"),
+        "lineBreaking":l.tr("穿透防线传球","Line-breaking passes","ライン突破パス"),"crosses":l.tr("成功传中","Accurate crosses","クロス成功"),
+        "crossAccuracy":l.tr("传中成功率","Cross accuracy","クロス成功率"),"dribbles":l.tr("成功过人","Successful dribbles","ドリブル成功"),
+        "dribbleRate":l.tr("过人成功率","Dribble success","ドリブル成功率"),"touches":l.tr("触球","Touches","タッチ数"),
+        "touchesInBox":l.tr("禁区内触球","Touches in the box","PA内タッチ"),"fouled":l.tr("被犯规","Fouls won","被ファウル"),
+        "dispossessed":l.tr("护球（少被断）","Ball retention","ボールキープ"),"duels":l.tr("对抗成功","Duels won","デュエル勝利"),
+        "duelRate":l.tr("对抗成功率","Duel success","デュエル勝率"),"aerials":l.tr("争顶成功","Aerials won","空中戦勝利"),
+        "aerialRate":l.tr("争顶成功率","Aerial success","空中戦勝率"),"tackles":l.tr("抢断","Tackles","タックル"),
+        "interceptions":l.tr("拦截","Interceptions","インターセプト"),"recoveries":l.tr("夺回球权","Recoveries","ボール回収"),
+        "clearances":l.tr("解围","Clearances","クリア"),"blocks":l.tr("封堵","Blocks","ブロック"),
+        "defensiveActions":l.tr("防守动作","Defensive actions","守備アクション"),"possessionWonFinalThird":l.tr("前场夺回球权","Possession won in final third","敵陣でのボール奪取"),
+        "dribbledPast":l.tr("不易被过","Hard to dribble past","抜かれにくさ"),"errors":l.tr("少犯致命失误","Few costly errors","致命的ミスの少なさ"),
+        "saves":l.tr("扑救","Saves","セーブ"),"saveRate":l.tr("扑救成功率","Save percentage","セーブ率"),
+        "goalsPrevented":l.tr("扑救贡献（少丢球）","Goals prevented","失点阻止"),"conceded":l.tr("少丢球","Goals conceded (fewer)","失点の少なさ"),
+        "claims":l.tr("高空出击","High claims","ハイボール処理"),"sweeper":l.tr("出击清道","Sweeper actions","スイーパー")]}
     private func tendency(_ value:String?)->String {
         switch value {
         case "proactive":return l.tr("积极起脚","Looks for the shot","積極的に狙う")
@@ -1409,5 +1499,12 @@ struct PlayerView:View{
             "commanding":l.tr("控制禁区","Command of area","エリア支配"),"kicking":l.tr("大脚开球","Kicking","キック"),
             "freeKicks":l.tr("任意球","Free kicks","フリーキック"),"penalties":l.tr("点球","Penalties","PK"),"longPassing":l.tr("长传","Long passing","ロングパス"),
             "aggression":l.tr("侵略性","Aggression","闘争心"),"composure":l.tr("冷静","Composure","冷静さ"),"flair":l.tr("创造力","Flair","閃き"),
-            "ambition":l.tr("射门欲望","Shooting appetite","シュート意欲"),"leadership":l.tr("领导力","Leadership","リーダーシップ"),"determination":l.tr("斗志","Determination","不屈")]
+            "ambition":l.tr("射门欲望","Shooting appetite","シュート意欲"),
+            "firstTouch":l.tr("停球","First touch","ファーストタッチ"),"anticipation":l.tr("预判","Anticipation","予測"),"decisions":l.tr("决断","Decisions","判断力"),
+            "offTheBall":l.tr("无球跑动","Off the ball","オフ・ザ・ボール"),"workRate":l.tr("工作投入","Work rate","運動量"),"bravery":l.tr("勇敢","Bravery","勇敢さ"),
+            "concentration":l.tr("集中","Concentration","集中力"),"acceleration":l.tr("爆发力","Acceleration","加速力"),"agility":l.tr("灵活","Agility","敏捷性"),
+            "balance":l.tr("平衡","Balance","バランス"),"jumping":l.tr("弹跳","Jumping reach","ジャンプ力"),"naturalFitness":l.tr("体质","Natural fitness","持久体質"),
+            "consistency":l.tr("稳定性","Consistency","安定感"),"importantMatches":l.tr("大赛发挥","Important matches","大舞台での強さ"),
+            "versatility":l.tr("多面性","Versatility","万能性"),"adaptability":l.tr("适应性","Adaptability","適応力"),
+            "loyalty":l.tr("忠诚度","Loyalty","忠誠心"),"temperament":l.tr("情绪控制","Temperament","気性の安定"),"leadership":l.tr("领导力","Leadership","リーダーシップ"),"determination":l.tr("斗志","Determination","不屈")]
 }

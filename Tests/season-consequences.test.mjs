@@ -78,3 +78,20 @@ test('simulated minutes feed the next fixture\'s fitness, and absent players can
   const without=Engine.lineup(players.map(p=>p.id===best[5]?{...p,seasonAbsence:'suspended'}:p),'4-3-3');
   assert.ok(!without.includes(best[5]));
 });
+
+test('postponed fixtures serve no ban, date-only fixtures count, stale booking reports are ignored, omitted players rest',()=>{
+  const list=[
+    {id:'G0',home:'A',away:'B',kickoff:null,day:'2026-11-01',status:'final',score:[1,0]},
+    {id:'G1',home:'B',away:'A',kickoff:null,day:'2026-11-08',status:'postponed'},
+    {id:'G2',home:'A',away:'B',kickoff:null,day:'2026-11-15',status:'unconfirmed'},
+    {id:'G3',home:'B',away:'A',kickoff:null,day:'2026-11-22',status:'unconfirmed'}];
+  const go=(fixture,simulated={},bookings={},squad)=>Engine.seasonConsequences({club:'A',fixture,fixtures:list,simulated,bookings,squad});
+  const red={G0:{score:[1,0],events:[{club:'A',playerID:'p',type:'red'}]}};
+  assert.equal(go('G2',{},red).p.seasonAbsence,'suspended');
+  assert.equal(go('G3',{},red).p?.seasonAbsence,undefined);
+  const stale={G0:{score:[2,0],events:[{club:'A',playerID:'p',type:'red'}]}};
+  assert.equal(go('G2',{},stale).p,undefined);
+  const effect=go('G3',{G2:[row('x',{minutes:90})]},{},['x','rested']);
+  assert.deepEqual(effect.rested.simulatedAppearances.map(a=>a.minutes),[0]);
+  assert.deepEqual(effect.x.simulatedAppearances.map(a=>a.minutes),[90]);
+});

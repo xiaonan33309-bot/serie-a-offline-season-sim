@@ -819,7 +819,8 @@ final class LeagueStore: ObservableObject {
             }
             let fixtures=book.fixtures.filter{$0.home==club || $0.away==club}
             let input:Payload=["club":club,"fixture":fixtureID,"fixtures":try fixtures.object(),
-                               "simulated":try simulated.object(),"bookings":try (book.publicBookings ?? [:]).object()]
+                               "simulated":try simulated.object(),"bookings":try (book.publicBookings ?? [:]).object(),
+                               "squad":players.map(\.id)]
             let effects:[String:SeasonEffect]=try vm.call("Engine","seasonConsequences",[input])
             let adjusted=players.map{p->Player in
                 var q=p

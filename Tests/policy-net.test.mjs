@@ -49,3 +49,27 @@ test('without a network the engine stays on decision version 4',()=>{
   try{const s=start({...model,processModel:pm},0);assert.equal(s.decisionVersion,4);assert.equal(s.process.net,undefined)}
   finally{Engine.configure(model)}
 });
+
+test('a network with event history reads the last four actions of the half and resumes exactly',()=>{
+  const features=Array.from({length:65},(_,i)=>`f${i}`);
+  const hnet={...net,features,trunk:[{w:mat(65,16),b:vec(16)},net.trunk[1]]};
+  const m={...model,processModel:{...model.processModel,net:hnet}};
+  try{
+    const a=start(m,5);
+    assert.ok(a.netHistory,'history kept for a 65-input network');
+    Engine.advance(a,a.start+1500);
+    assert.equal(a.netHistory.items.length,4);
+    for(const h of a.netHistory.items)assert.ok(['pass','carry','shot'].includes(h.kind)&&h.t<=a.play);
+    const b=JSON.parse(JSON.stringify(a));
+    Engine.advance(a,a.start+10800);Engine.advance(b,b.start+10800);
+    assert.deepEqual(b.score,a.score);assert.equal(b.events.length,a.events.length);
+    assert.equal(a.netHistory.half,2);
+    // A 37-input network keeps no history.
+    assert.equal(start({...model,processModel:{...model.processModel,net}},5).netHistory,undefined);
+    // Downloaded nets: 37 + 7k inputs (k = 1..4) only.
+    const base={...model,processModel:{...model.processModel,selfPlay:{version:1}}};
+    const pol=n=>({format:1,version:2,requires:6,engine:{shotScale:.7},net:n});
+    assert.ok(Engine.withPolicy(base,pol(hnet)));
+    assert.equal(Engine.withPolicy(base,pol({...hnet,features:features.slice(0,60),trunk:[{w:mat(60,16),b:vec(16)},net.trunk[1]]})),null);
+  }finally{Engine.configure(model)}
+});

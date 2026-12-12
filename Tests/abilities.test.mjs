@@ -52,5 +52,5 @@ test('a level-5 policy may set the centring, inside its bounds',()=>{
   assert.equal(Engine.withPolicy(base,policy).abilityModel.centre,.8);
   assert.equal(Engine.withPolicy(base,{...policy,ability:{centre:1.5}}),null);
   assert.equal(Engine.withPolicy(base,{...policy,ability:{skill:{DF:{pass:2}}}}),null);
-  assert.equal(Engine.withPolicy(base,{...policy,requires:6}),null);
+  assert.equal(Engine.withPolicy(base,{...policy,requires:Engine.policyLevel+1}),null);
 });

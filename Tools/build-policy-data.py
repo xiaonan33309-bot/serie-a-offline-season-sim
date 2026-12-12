@@ -38,6 +38,8 @@ ROLES = ['GK', 'DF', 'MD', 'FW']
 HOLDOUT_GW = 31
 # --absolute keeps league-wide abilities (decision network before 2026-12-11).
 CENTRE = '--absolute' not in sys.argv
+# Event-sequence context (as in LEM / EventGPT): the previous HISTORY on-ball actions of the match.
+HISTORY = int(next((a.split('=')[1] for a in sys.argv if a.startswith('--history=')), 0))
 VAEP_HORIZON = 10
 ABILITIES = ['passing', 'finishing', 'dribbling', 'crossing', 'shootAppetite']
 
@@ -55,6 +57,26 @@ def possession_context(e):
         counter[i] = float(start_x < 52.5 and sec[i] - start_t <= 10)
         cnt += 1
     return np.minimum(poss_n, 10) / 10, np.minimum(poss_t, 30) / 30, counter
+
+
+def history_features(a, k):
+    """For each action, the k previous on-ball actions in the same match half, seen from the acting
+    team: present, same team, kind (pass/carry/shot), x and distance from the centre line in the
+    acting team's direction, seconds before (capped at 20) and whether it was accurate."""
+    n = len(a); F = np.zeros((n, 7 * k), np.float32)
+    mt, pr, tm, sec = a.match.values, a.period.values, a.team.values, a.sec.values
+    X, Y, acc = a.X.values, a.Y.values, a.acc.values.astype(float)
+    kd = a.kind.map({'pass': 0, 'carry': 1, 'shot': 2}).values
+    for j in range(1, k + 1):
+        idx = np.arange(n) - j; ok = idx >= 0; idx = np.maximum(idx, 0)
+        ok &= (mt[idx] == mt) & (pr[idx] == pr)
+        same = tm[idx] == tm
+        x = np.where(same, X[idx], 105 - X[idx]) / 105
+        c = np.abs(Y[idx] - 34) / 34
+        dt = np.clip(sec - sec[idx], 0, 20) / 20
+        cols = [ok, ok & same, ok & (kd[idx] == 0), ok & (kd[idx] == 1), np.where(ok, x, 0), np.where(ok, c, 0), np.where(ok, dt, 1)]
+        F[:, 7 * (j - 1):7 * j] = np.stack(cols, 1).astype(np.float32)
+    return F, [f'h{j}_{f}' for j in range(1, k + 1) for f in ['present', 'same', 'pass', 'carry', 'x', 'centrality', 'dt']]
 
 
 def vaep_labels(e):
@@ -148,6 +170,8 @@ def main():
     X = np.hstack([A, ctx, role, skill]).astype(np.float32)
     names = tmm.ACTION_NAMES + ['x', 'centrality', 'secondHalf', 'home', 'possessionActions', 'possessionSeconds', 'counter'] + \
         [f'role_{r}' for r in ROLES] + [f'skill_{k}' for k in ABILITIES]
+    if HISTORY:
+        H, hn = history_features(a, HISTORY); X = np.hstack([X, H]); names += hn
     kind = a.kind.map({'pass': 0, 'carry': 1, 'shot': 2}).values.astype(np.int8)
     ispass = (a.event.values == 8) & a.X2.notna().values & ~((a.x2.values == 0) & (a.y2.values == 0)) & ~((a.x2.values == 100) & (a.y2.values == 100))
     cell = np.where(ispass, np.clip((a.Y2.fillna(0).values / 68 * 8).astype(int), 0, 7) * 12 + np.clip((a.X2.fillna(0).values / 105 * 12).astype(int), 0, 11), -1).astype(np.int16)

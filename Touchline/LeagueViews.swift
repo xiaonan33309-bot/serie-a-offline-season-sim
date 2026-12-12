@@ -35,6 +35,7 @@ struct TablesView: View {
                         Text(l.tr("净胜","GD","差")).frame(width:numberWidth,alignment:.trailing)
                     }
                     Text(l.tr("分","PTS","点")).frame(minWidth:numberWidth,alignment:.trailing)
+                    Color.clear.frame(width:12,height:1)
                 }
             }
             .font(.caption.weight(.bold)).foregroundStyle(Ink.quiet)
@@ -42,6 +43,8 @@ struct TablesView: View {
             Divider()
             List {
                 if mode == 0 {
+                    TipCard(.tablesExpand, text: l.tr("点任意球队展开胜平负、进失球和近五场；左上角切换真实/模拟和其他榜单。","Tap a club for W/D/L, goals and the last five. Use the filter at the top left for simulated results and other tables.","クラブをタップすると勝敗・得失点・直近5試合を表示。左上で実際/シミュレーションや他の表に切り替えます。"))
+                        .listRowSeparator(.hidden)
                     Section {
                         ForEach(l.standings(sim)) { row in standing(row) }
                     } footer: {
@@ -77,6 +80,9 @@ struct TablesView: View {
                         Text(value(row.gd)).frame(width:numberWidth,alignment:.trailing)
                     }
                     Text(value(row.pts)).bold().frame(minWidth:numberWidth,alignment:.trailing)
+                    Image(systemName:expanded == row.club ? "chevron.up" : "chevron.down")
+                        .font(.caption2.weight(.bold)).foregroundStyle(Ink.quiet.opacity(0.7)).frame(width:12)
+                        .accessibilityHidden(true)
                 }
                 .accessibilityElement(children:.ignore)
                 .accessibilityLabel(l.tr("第 \(row.rank) 名，\(name)","Rank \(row.rank), \(name)","\(row.rank)位、\(name)"))
@@ -108,6 +114,7 @@ private struct FilterLabel: View {
     let title:String
     var body:some View {
         HStack(spacing:6) {
+            Image(systemName:"line.3.horizontal.decrease.circle").accessibilityHidden(true)
             Text(title).multilineTextAlignment(.leading)
             Image(systemName:"chevron.down").font(.caption.weight(.bold)).accessibilityHidden(true)
         }
@@ -640,6 +647,8 @@ extension LeagueStore{
 struct SettingsView:View{
     @EnvironmentObject var l:LeagueStore
     @AppStorage("showMatchdayNews") private var showNews = true
+    @AppStorage(Guide.onboardingKey) private var onboarded = false
+    @State private var tipsRestored = false
     @State private var token=""
     @State private var edit=false
     var body:some View{
@@ -651,6 +660,23 @@ struct SettingsView:View{
                     Text(verbatim:"繁體中文").tag(Language.zhHant)
                     Text("English").tag(Language.en);Text("日本語").tag(Language.ja)
                 }
+            }
+            Section{
+                Button { onboarded=false } label: {
+                    Label(l.tr("新手引导","Getting started guide","はじめてガイド"),systemImage:"graduationcap")
+                }
+                Button {
+                    for tip in GuideTip.allCases { UserDefaults.standard.removeObject(forKey:tip.storageKey) }
+                    tipsRestored=true
+                } label: {
+                    HStack {
+                        Label(l.tr("重新显示操作提示","Show tips again","ヒントを再表示"),systemImage:"lightbulb")
+                        Spacer()
+                        if tipsRestored { Image(systemName:"checkmark").foregroundStyle(Ink.green) }
+                    }
+                }
+            }header:{Text(l.tr("使用帮助","Help","ヘルプ"))}footer:{
+                Text(l.tr("各页面右上角的 ? 按钮会说明这一页怎么操作。","The ? button at the top of each screen explains how that screen works.","各画面右上の ? ボタンでその画面の操作を説明します。"))
             }
             Section{
                 AutoUpdateStatus()
@@ -749,6 +775,9 @@ struct PlayerView:View{
     @EnvironmentObject var l:LeagueStore
     let p:Player
     @State private var sim=false
+    /// Pages of the profile, as in a manager game, instead of one long scroll.
+    private enum Page:Hashable { case overview, stats, ratings, matches }
+    @State private var page:Page = .overview
     var body:some View{
         let p=l.book?.players.first(where:{$0.id==self.p.id}) ?? self.p
         let group=PositionGroup(p.role)
@@ -798,19 +827,44 @@ struct PlayerView:View{
                     }
                 }
             }
-            realSeason(p,group:group)
-            simulatedSeason(simulated,group:group)
-            biography(p,age:fitness?.ageYears)
-            if let rating=p.ratings { playerRating(rating) } else if let profile { abilities(profile,group:group) }
-            if let profile { formAndTendencies(profile,group:group) }
-            playingTraits(profile,role:p.role,minutes:p.stats["minutes"])
-            if fitness?.minutes7d != nil || fitness?.estimatedReadiness != nil {
-                Section(l.tr("体能与恢复","Fitness and recovery","体力と回復")){
-                    metric(l.tr("当前体能 · 0–100","Readiness · 0–100","現在のコンディション · 0–100"),fitness?.estimatedReadiness)
-                    metric(l.tr("近 7 天出场分钟","Minutes in last 7 days","直近7日間の出場時間"),fitness?.minutes7d)
-                    metric(l.tr("距上次出场（小时）","Hours since last match","前回出場からの時間"),fitness?.hoursSinceKickoff,digits:0)
+            Section {
+                Picker(l.tr("分页","Section","区分"),selection:$page){
+                    Text(l.tr("概览","Overview","概要")).tag(Page.overview)
+                    Text(l.tr("数据","Stats","データ")).tag(Page.stats)
+                    Text(l.tr("能力","Ratings","能力")).tag(Page.ratings)
+                    Text(l.tr("记录","Matches","記録")).tag(Page.matches)
+                }.pickerStyle(.segmented).labelsHidden()
+                    .accessibilityIdentifier("player.page")
+                    .listRowSeparator(.hidden)
+                if page == .overview {
+                    TipCard(.playerTabs,text:l.tr("用上面的分页查看本赛季数据、能力评分和逐场记录。","Use the tabs above for season stats, ratings and match-by-match records.","上のタブで今季データ、能力評価、試合ごとの記録を切り替えます。"))
+                        .listRowSeparator(.hidden)
                 }
             }
+            switch page {
+            case .overview:
+                biography(p,age:fitness?.ageYears)
+                if fitness?.minutes7d != nil || fitness?.estimatedReadiness != nil {
+                    Section(l.tr("体能与恢复","Fitness and recovery","体力と回復")){
+                        metric(l.tr("当前体能 · 0–100","Readiness · 0–100","現在のコンディション · 0–100"),fitness?.estimatedReadiness)
+                        metric(l.tr("近 7 天出场分钟","Minutes in last 7 days","直近7日間の出場時間"),fitness?.minutes7d)
+                        metric(l.tr("距上次出场（小时）","Hours since last match","前回出場からの時間"),fitness?.hoursSinceKickoff,digits:0)
+                    }
+                }
+            case .stats:
+                realSeason(p,group:group)
+                simulatedSeason(simulated,group:group)
+                if simulated.apps==0 {
+                    Section {
+                        Text(l.tr("这名球员还没在你的存档里出场。踢几场模拟比赛后，这里会出现抢断、传球、射门等详细数据。","He has not played in your save yet. After a few simulated matches, detailed tackles, passing and shooting stats appear here.","このセーブではまだ出場していません。シミュレーションで出場すると、タックル、パス、シュートなどの詳細が表示されます。"))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            case .ratings:
+                if let rating=p.ratings { playerRating(rating) } else if let profile { abilities(profile,group:group) }
+                if let profile { formAndTendencies(profile,group:group) }
+                playingTraits(profile,role:p.role,minutes:p.stats["minutes"])
+            case .matches:
             Section(l.tr("逐场记录","Match history","出場記録")){
                 Picker("",selection:$sim){Text(l.tr("真实","Real","実際")).tag(false);Text(l.tr("模拟","Simulated","シミュレーション")).tag(true)}.pickerStyle(.segmented)
                 if history.isEmpty{Text(l.tr("暂无记录","No matches yet","記録はありません")).foregroundStyle(.secondary)}
@@ -832,12 +886,15 @@ struct PlayerView:View{
                     }
                 }
             }
+            }
         }.listStyle(.plain).navigationTitle(p.name(l.language)).navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement:.topBarTrailing) { HelpButton(topic:.player) }
             if p.ratings != nil {
                 ToolbarItem(placement:.topBarTrailing) {
+                    // Text, not an icon: "compare" is easy to miss as a glyph.
                     NavigationLink { PlayerCompareView(first:p) } label: {
-                        Label(l.tr("对比","Compare","比較"),systemImage:"arrow.left.arrow.right")
+                        Text(l.tr("对比","Compare","比較"))
                     }.accessibilityIdentifier("player.compare")
                 }
             }
@@ -1128,7 +1185,7 @@ struct PlayerView:View{
             (l.tr("防守","Defending","守備"),["tackling","sliding","marking","interceptions","blocking","positioning","aerial"]),
             (l.tr("身体与心理","Physical and mental","フィジカル・メンタル"),["pace","recovery","strength","stamina","discipline","experience"])]
         let measured=Set(r.measured ?? [])
-        Section(l.tr("球员评分 · 满分 100","Player rating · out of 100","選手評価 · 100点満点")){
+        Section{
             HStack(alignment:.firstTextBaseline,spacing:10) {
                 Text(String(r.overall)).font(.system(size:44,weight:.bold).monospacedDigit()).foregroundStyle(Ink.forest)
                 Text(l.tr("总评","Overall","総合")).font(.headline).foregroundStyle(Ink.green)
@@ -1167,6 +1224,10 @@ struct PlayerView:View{
                     }
                 }
             }
+        }header:{
+            Text(l.tr("球员评分 · 满分 100","Player rating · out of 100","選手評価 · 100点満点"))
+        }footer:{
+            Text(l.tr("总评与同位置球员比较。带 ≈ 的数值是估算，没有 ≈ 的来自比赛数据。80 分以上标为绿色。","Overall is compared within the position. Values marked ≈ are estimates; the others come from match data. 80 and above are shown in green.","総合は同じポジション内での比較です。≈ は推定値、それ以外は試合データに基づきます。80以上は緑で表示します。"))
         }
     }
     private func specialty(_ key:String)->String {

@@ -53,7 +53,7 @@ struct SquadDepthView: View {
                     Spacer()
                     Text(draft.shape).font(.headline.monospacedDigit())
                 }
-                NavigationLink(l.tr("调整阵型与首发", "Edit formation and XI", "フォーメーション・先発を編集")) {
+                NavigationLink(l.tr("首发与战术", "Starting XI & tactics", "先発と戦術")) {
                     LineupView(club: club, fixtureID: l.upcomingFixtures(for: club.id, at: l.now).first?.id)
                 }
             } footer: {

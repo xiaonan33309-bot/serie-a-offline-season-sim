@@ -50,7 +50,7 @@ code("""
 #@title Settings
 GENERATIONS = 24  #@param {type:"integer"}
 MATCHES_PER_GENERATION = 760  #@param {type:"integer"}
-SIGMA = 0.04  #@param {type:"number"}
+SIGMA = 0.02  #@param {type:"number"}
 POPULATION = 20  #@param {type:"integer"}
 USE_DRIVE = False  #@param {type:"boolean"}
 """)

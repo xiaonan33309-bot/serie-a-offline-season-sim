@@ -1197,9 +1197,46 @@ struct LineupView:View{
     }
     private func applyShape(_ shape:String) {
         let roles=Dictionary(people.map{($0.id,$0.role)},uniquingKeysWith:{a,_ in a})
-        draft.ids=l.reshape(draft.shape,shape,ids:draft.ids,roles:roles)
-        draft.shape=shape
+        draft.ids=l.reshape(draft.shape,shape,ids:draft.ids,roles:roles,layout:draft.layout)
+        draft.shape=shape;draft.layout=nil
         save()
+    }
+    private var board:[BoardSlot]{ l.board(draft.shape,layout:draft.layout) }
+    private func moveSlot(_ index:Int,to point:[Double]){
+        var next=draft.layout ?? boardLayout(l.board(draft.shape))
+        guard next.indices.contains(index) else{return}
+        next[index]=point;draft.layout=next;save()
+    }
+    private func swapSlots(_ a:Int,_ b:Int){
+        guard a != 0,b != 0,draft.ids.indices.contains(a),draft.ids.indices.contains(b) else{return}
+        draft.ids.swapAt(a,b);save()
+    }
+    private func boardToken(_ index:Int,_ slots:[BoardSlot])->some View{
+        let id=draft.ids.indices.contains(index) ? draft.ids[index]:nil
+        let p=id.flatMap{id in people.first{$0.id==id}}
+        let keeper=index==0,kit=keeper ? "F6D27D":club.homeKit
+        let name=p.map{p -> String in
+            let full=p.name(l.language)
+            if l.language == .en,let last=full.split(separator:" ").last {return String(last)}
+            return full
+        } ?? "—"
+        let position=slots.indices.contains(index) ? boardPositionName(slots[index],l:l):""
+        return VStack(spacing:2){
+            Text(position).font(.system(size:9,weight:.bold)).foregroundStyle(Ink.leaf).lineLimit(1)
+            Text(verbatim:p?.number.map(String.init) ?? "–")
+                .font(.system(size:15,weight:.heavy,design:.rounded).monospacedDigit())
+                .foregroundStyle(p==nil ? .white:shirtNumberInk(kit))
+                .frame(width:36,height:36)
+                .background(Circle().fill(p==nil ? Ink.forest:Color(hex:kit)))
+                .overlay(Circle().stroke(.white.opacity(0.9),lineWidth:1.5))
+                .shadow(color:.black.opacity(0.3),radius:1.5,y:1.5)
+            Text(name).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                .foregroundStyle(.white).frame(maxWidth:74)
+                .padding(.horizontal,4).background(.black.opacity(0.35),in:Capsule())
+        }.frame(width:78)
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel(Text(p.map{"#\($0.number ?? 0) \($0.name(l.language))"} ?? l.tr("空位","Vacant position","空きポジション")))
+        .accessibilityValue(Text(position))
     }
     /// Pre-match team instructions (FM's tactics screen): saved with the lineup and
     /// used from kickoff; they can still be changed during the match.
@@ -1244,20 +1281,27 @@ struct LineupView:View{
     /// The formation as a labelled button on the board, where a manager looks for it.
     private var formationMenu:some View{
         Menu {
-            Picker(l.tr("阵型","Formation","フォーメーション"),selection:Binding(get:{draft.shape},set:applyShape)){
-                ForEach(shapes,id:\.self){Text($0)}
+            ForEach(shapeGroups){group in
+                Section(backLineName(group.backs,l:l)){
+                    Picker(backLineName(group.backs,l:l),selection:Binding(get:{draft.shape},set:applyShape)){
+                        ForEach(group.shapes,id:\.self){Text($0)}
+                    }.pickerStyle(.inline).labelsHidden()
+                }
             }
         } label: {
             HStack(spacing:5){
                 Text(l.tr("阵型","Formation","フォーメーション")).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
                 Text(draft.shape).font(.subheadline.weight(.heavy).monospacedDigit()).foregroundStyle(Ink.leaf)
+                if draft.layout != nil {
+                    Text(l.tr("自定义","Custom","カスタム")).font(.caption2.weight(.bold)).foregroundStyle(Ink.leaf)
+                }
                 Image(systemName:"chevron.down").font(.caption2.bold()).foregroundStyle(Ink.leaf)
             }
             .padding(.horizontal,10).frame(minHeight:34)
             .background(.white.opacity(0.12),in:Capsule())
             .contentShape(Capsule())
         }
-        .accessibilityLabel(l.tr("阵型","Formation","フォーメーション")).accessibilityValue(draft.shape)
+        .accessibilityLabel(l.tr("阵型","Formation","フォーメーション")).accessibilityValue(draft.shape+(draft.layout==nil ? "":" "+l.tr("自定义","Custom","カスタム")))
         .accessibilityIdentifier("lineup.formation")
     }
     private func lineupForm(kickoff:Double?)->some View{
@@ -1273,7 +1317,22 @@ struct LineupView:View{
                         Spacer(minLength:8)
                         formationMenu
                     }.foregroundStyle(.white).padding(.horizontal,12).padding(.top,8)
-                    FormationBoard(shape:draft.shape,numbers:draft.ids.map{id in people.first{$0.id==id}?.number},color:club.homeKit)
+                    let slots=board
+                    TacticsBoard(slots:slots,
+                                 token:{boardToken($0,slots)},
+                                 onMove:{i,point in moveSlot(i,to:point)},
+                                 onSwap:{a,b in swapSlots(a,b)})
+                    .frame(height:440)
+                    .overlay(alignment:.topTrailing){
+                        if draft.layout != nil {
+                            Button{draft.layout=nil;save()}label:{
+                                Label(l.tr("复位站位","Reset positions","配置をリセット"),systemImage:"arrow.uturn.backward")
+                                    .font(.caption.weight(.semibold)).padding(.horizontal,9).padding(.vertical,6)
+                                    .background(.black.opacity(0.45),in:Capsule()).foregroundStyle(.white)
+                            }.buttonStyle(.borderless).padding(.trailing,16).padding(.top,14)
+                                .accessibilityIdentifier("lineup.resetPositions")
+                        }
+                    }
                 }.background(Ink.forest).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
             }
             Section {
@@ -1285,7 +1344,7 @@ struct LineupView:View{
                     .accessibilityIdentifier("lineup.page")
                     .listRowSeparator(.hidden)
                 if page == .xi {
-                    TipCard(.lineupTap,text:l.tr("点任意一个位置换人；改动自动保存，开球时生效。","Tap any position to change the player. Changes save automatically and apply at kickoff.","ポジションをタップして選手を変更します。変更は自動保存され、キックオフ時に反映されます。"))
+                    TipCard(.lineupTap,text:l.tr("在球场上拖动球员可自由摆位，拖到另一名球员身上互换；在下面点任意位置换人。改动自动保存，开球时生效。","Drag players on the pitch to place them anywhere, or onto each other to swap. Tap a position below to change the player. Changes save automatically and apply at kickoff.","ピッチ上で選手をドラッグして自由に配置、重ねると入れ替え。下のポジションをタップして選手を変更。変更は自動保存され、キックオフ時に反映されます。"))
                         .listRowSeparator(.hidden)
                 }
             }
@@ -1297,10 +1356,13 @@ struct LineupView:View{
         }.listStyle(.plain)
     }
     @ViewBuilder private func startingSections(kickoff:Double?)->some View{
-            let lines=formationLines(draft.shape)
-            ForEach(lines.indices,id:\.self){line in
-                Section(formationLineName(line,count:lines.count,l:l)){
-                ForEach(lines[line].filter{draft.ids.indices.contains($0)},id:\.self){index in
+            // Grouped by the line each slot stands in on the board, so a dragged slot moves section.
+            let slots=board
+            let roles=["GK","DF","MF","FW"].filter{role in slots.contains{$0.role==role}}
+            ForEach(roles,id:\.self){role in
+                let indices=slots.indices.filter{slots[$0].role==role}
+                Section(boardLineName(role,l:l)){
+                ForEach(indices.filter{draft.ids.indices.contains($0)},id:\.self){index in
                     let id=draft.ids[index];let current=people.first{$0.id==id}
                     Menu{
                         ForEach(starters(for:index)){p in
@@ -1316,7 +1378,13 @@ struct LineupView:View{
                         HStack(spacing:12){
                             SquadNumber(number:current?.number,keeper:index==0)
                             VStack(alignment:.leading,spacing:2){
-                                Text(current?.name(l.language) ?? "—").font(.body.weight(.semibold)).foregroundStyle(Ink.black)
+                                HStack(spacing:6){
+                                    Text(current?.name(l.language) ?? "—").font(.body.weight(.semibold)).foregroundStyle(Ink.black)
+                                    if slots.indices.contains(index) {
+                                        Text(boardPositionName(slots[index],l:l)).font(.caption2.weight(.bold)).foregroundStyle(Ink.green)
+                                            .padding(.horizontal,5).padding(.vertical,1).background(Ink.green.opacity(0.1),in:Capsule())
+                                    }
+                                }
                                 if let current{Text(selectionDetail(current)).font(.caption.monospacedDigit()).foregroundStyle(Ink.quiet)}
                             }
                             Spacer()
@@ -1406,94 +1474,21 @@ func formationLines(_ shape:String)->[Range<Int>]{
     default:return role
     }
 }
-@MainActor func formationLineName(_ line:Int,count:Int,l:LeagueStore)->String{
-    if line==0{return positionName("GK",l:l)}
-    if line==1{return l.tr("后卫线","Defence","最終ライン")}
-    if line==count-1{return l.tr("锋线","Attack","前線")}
-    if count==5{return line==2 ? l.tr("后腰线","Holding midfield","ボランチ"):l.tr("前腰线","Attacking midfield","攻撃的MF")}
-    return positionName("MF",l:l)
+@MainActor func boardLineName(_ role:String,l:LeagueStore)->String{
+    switch role{
+    case "GK":return positionName("GK",l:l)
+    case "DF":return l.tr("后卫线","Defence","最終ライン")
+    case "FW":return l.tr("锋线","Attack","前線")
+    default:return l.tr("中场线","Midfield","中盤")
+    }
 }
-struct FormationBoard:View {
-    @EnvironmentObject private var l:LeagueStore
-    let shape:String
-    let numbers:[Int?]
-    let color:String
-    @ScaledMetric(relativeTo:.body) private var numberFont:CGFloat=15
-
-    var body:some View {
-        Canvas { context,size in
-            let field=CGRect(origin:.zero,size:size).insetBy(dx:14,dy:13)
-            drawField(in:context,field:field)
-            let lines=formationLines(shape)
-            let depth=CGFloat(max(1,lines.count-1))
-            let spacing=field.height/CGFloat((lines.map(\.count).max() ?? 5)+1)
-            let radius=min(19,min(spacing*0.41,max(14,numberFont*0.94)))
-            for (line,slots) in lines.enumerated() {
-                let x=field.minX+field.width*(0.09+0.82*CGFloat(line)/depth)
-                for (row,slot) in slots.enumerated() {
-                    let y=field.minY+field.height*CGFloat(row+1)/CGFloat(slots.count+1)
-                    let number=numbers.indices.contains(slot) ? numbers[slot]:nil
-                    marker(number,keeper:line==0,center:CGPoint(x:x,y:y),radius:radius,in:context)
-                }
-            }
-        }
-        .frame(height:min(284,max(214,numberFont*13)))
-        .background(Ink.forest)
-        .accessibilityElement(children:.ignore)
-        .accessibilityLabel(l.tr("阵型图","Formation board","布陣図"))
-        .accessibilityValue(Text(verbatim:shape+" · "+numbers.map{$0.map(String.init) ?? "–"}.joined(separator:", ")))
+/// Black or white shirt numbers, whichever reads on the kit colour.
+func shirtNumberInk(_ kit:String)->Color {
+    guard let rgb=Int(kit.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16) else{return .white}
+    func linear(_ byte:Int)->Double {
+        let channel=Double(byte)/255
+        return channel<=0.04045 ? channel/12.92:pow((channel+0.055)/1.055,2.4)
     }
-
-    private func drawField(in context:GraphicsContext,field:CGRect) {
-        let stripes=8
-        let width=field.width/CGFloat(stripes)
-        for strip in 0..<stripes {
-            let rect=CGRect(x:field.minX+CGFloat(strip)*width,y:field.minY,width:width+0.2,height:field.height)
-            context.fill(Path(rect),with:.color(strip.isMultiple(of:2) ? Color(hex:"225E48"):Color(hex:"28694F")))
-        }
-        let line=GraphicsContext.Shading.color(.white.opacity(0.56))
-        context.stroke(Path(field),with:line,lineWidth:1)
-        var midline=Path()
-        midline.move(to:CGPoint(x:field.midX,y:field.minY));midline.addLine(to:CGPoint(x:field.midX,y:field.maxY))
-        context.stroke(midline,with:line,lineWidth:1)
-        let radius=field.height*0.126
-        context.stroke(Path(ellipseIn:CGRect(x:field.midX-radius,y:field.midY-radius,width:radius*2,height:radius*2)),with:line,lineWidth:1)
-        context.fill(Path(ellipseIn:CGRect(x:field.midX-2,y:field.midY-2,width:4,height:4)),with:line)
-        let areas:[(CGFloat,CGFloat)]=[(0.156,0.58),(0.055,0.27)]
-        for isHome in [true,false] {
-            for (length,height) in areas {
-                let box=CGRect(x:isHome ? field.minX:field.maxX-length*field.width,
-                               y:field.midY-height*field.height/2,width:length*field.width,height:height*field.height)
-                context.stroke(Path(box),with:line,lineWidth:1)
-            }
-        }
-    }
-
-    private func marker(_ number:Int?,keeper:Bool,center:CGPoint,radius:CGFloat,in context:GraphicsContext) {
-        let markerRect=CGRect(x:center.x-radius,y:center.y-radius,width:radius*2,height:radius*2)
-        let marker=Path(ellipseIn:markerRect)
-        let kit=keeper ? "F6D27D":color
-        if number != nil {
-            context.fill(Path(ellipseIn:markerRect.offsetBy(dx:0,dy:2)),with:.color(.black.opacity(0.36)))
-            context.fill(marker,with:.color(Color(hex:kit)))
-            context.stroke(marker,with:.color(.white),lineWidth:1.7)
-        } else {
-            context.fill(marker,with:.color(Ink.forest))
-            context.stroke(marker,with:.color(.white.opacity(0.8)),style:StrokeStyle(lineWidth:1,dash:[3,2]))
-        }
-        let ink:Color=number == nil ? .white:shirtNumberInk(kit)
-        let text=Text(verbatim:number.map(String.init) ?? "–")
-            .font(.system(size:min(numberFont,radius*1.14),weight:.heavy,design:.rounded).monospacedDigit()).foregroundColor(ink)
-        context.draw(text,at:center)
-    }
-
-    private func shirtNumberInk(_ kit:String)->Color {
-        guard let rgb=Int(kit.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16) else{return .white}
-        func linear(_ byte:Int)->Double {
-            let channel=Double(byte)/255
-            return channel<=0.04045 ? channel/12.92:pow((channel+0.055)/1.055,2.4)
-        }
-        let luminance=0.2126*linear((rgb>>16)&255)+0.7152*linear((rgb>>8)&255)+0.0722*linear(rgb&255)
-        return luminance>0.179 ? .black:.white
-    }
+    let luminance=0.2126*linear((rgb>>16)&255)+0.7152*linear((rgb>>8)&255)+0.0722*linear(rgb&255)
+    return luminance>0.179 ? .black:.white
 }

@@ -87,6 +87,7 @@ final class LeagueStore: ObservableObject {
     @Published private(set) var localPlayerID: String?
     @Published var opening=false
     @Published private(set) var draftRevision=0
+    private var boardCache:[String:[BoardSlot]]=[:]
     @Published var notice=""
     @Published var sourceState="seed"
     @Published var lastSync: Date?
@@ -836,7 +837,7 @@ final class LeagueStore: ObservableObject {
     }
     func draft(_ id: String)->Draft {(try? db?.get("draft-"+id)) ?? Draft()}
     func lineup(_ id: String,_ d: Draft,before fixtureID: String?=nil)->[String?] {
-        (try? vm?.call("Device","draft",[try seasonSquad(id,before:fixtureID).object(),d.shape,try d.ids.object()],as:[String?].self)) ?? []
+        (try? vm?.call("Device","draft",[try seasonSquad(id,before:fixtureID).object(),d.shape,try d.ids.object(),(d.layout as Any?) ?? NSNull()],as:[String?].self)) ?? []
     }
     func saveDraft(_ id: String,_ d: Draft) {
         do {
@@ -846,15 +847,22 @@ final class LeagueStore: ObservableObject {
         } catch { notice=error.localizedDescription }
     }
     /// Ability each player in a planned lineup loses for standing out of position, in percent.
-    func positionFits(_ fixture:String,side:Int,shape:String,ids:[String?])->[Double?] {
+    func positionFits(_ fixture:String,side:Int,shape:String,ids:[String?],layout:[[Double]]?=nil)->[Double?] {
         guard let vm,let value=try? ids.object() else{return []}
-        return (try? vm.call("Device","positionFits",[fixture,side,shape,value],as:[Double?].self)) ?? []
+        return (try? vm.call("Device","positionFits",[fixture,side,shape,value,(layout as Any?) ?? NSNull()],as:[Double?].self)) ?? []
     }
-    func reshape(_ old:String,_ new:String,ids:[String?],roles:[String:String])->[String?] {
+    /// The eleven slots of a formation, or of a board placed by hand, in metres.
+    func board(_ shape:String,layout:[[Double]]?=nil)->[BoardSlot] {
+        if layout==nil,let cached=boardCache[shape] {return cached}
+        guard let vm,let slots=try? vm.call("Device","board",[shape,(layout as Any?) ?? NSNull()],as:[BoardSlot].self) else{return []}
+        if layout==nil {boardCache[shape]=slots}
+        return slots
+    }
+    func reshape(_ old:String,_ new:String,ids:[String?],roles:[String:String],layout:[[Double]]?=nil)->[String?] {
         guard let vm else{notice="coverage";return ids}
         do {
             let players=roles.map{["id":$0.key,"role":$0.value]}
-            return try vm.call("Engine","reshape",[old,new,try ids.object(),players])
+            return try vm.call("Engine","reshape",[old,new,try ids.object(),players,(layout as Any?) ?? NSNull()])
         }catch{notice=error.localizedDescription;return ids}
     }
     private func startOtherGames() async {
@@ -1064,7 +1072,7 @@ final class LeagueStore: ObservableObject {
                 guard !out.isEmpty else{continue}
                 if drafts[i].ids.contains(where:{$0.map(out.contains) ?? false}) {
                     let kept=drafts[i].ids.map{$0.flatMap{out.contains($0) ? nil:$0}}
-                    drafts[i].ids=(try? vm.call("Device","draft",[try squad.object(),drafts[i].shape,try kept.object()],as:[String?].self)) ?? kept
+                    drafts[i].ids=(try? vm.call("Device","draft",[try squad.object(),drafts[i].shape,try kept.object(),(drafts[i].layout as Any?) ?? NSNull()],as:[String?].self)) ?? kept
                 }
                 // A substitute promoted into the XI leaves the explicit bench too.
                 let starting=Set(drafts[i].ids.compactMap{$0})

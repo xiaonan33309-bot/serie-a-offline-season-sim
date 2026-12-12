@@ -67,7 +67,9 @@ struct MatchdayPitchLayout {
 
     init(shape: String, numbers: [Int?]) {
         pattern = MatchdayRehearsalPattern(rawValue: shape) ?? .wideTriangle
-        let lines = formationLines(pattern.rawValue)
+        // Players stand in the chosen formation; one without its own drill borrows the 4-3-3 one.
+        let own = formationLines(shape)
+        let lines = own.last?.upperBound == 11 && own.count >= 3 ? own : formationLines(pattern.rawValue)
         var players: [Slot] = []
         for (line, indices) in lines.enumerated() {
             for (row, index) in indices.enumerated() {

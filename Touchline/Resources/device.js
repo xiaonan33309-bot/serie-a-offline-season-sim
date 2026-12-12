@@ -38,13 +38,13 @@ function rosterPlayer(p){
 function brief(s,now,timing=clock(s,now)){
   const view=visible(s,timing.elapsed);
   return {fixture:s.fixture,rulesVersion:s.rulesVersion,dataMode:s.dataMode,dataChannel:s.dataChannel,verifiedAt:s.verifiedAt,rosterAsOf:s.rosterAsOf,availabilityAsOf:s.availabilityAsOf,usedCachedData:s.usedCachedData,start:s.start,half:s.half,phase:s.phase,...timing,added:s.added,score:view.score,controlled:s.controlled,confirmed:s.kitConfirmed,motion:s.motion,
-    events:s.events.slice(Math.max(0,view.count-35),view.count).reverse(),teams:s.teams.map((t,i)=>({club:t.club,shape:t.shape,kit:t.kit,ids:t.ids,bench:t.bench,subs:t.subs,windows:t.windows,injuryVacancies:t.injuryVacancies,instructions:t.instructions,players:Object.values(t.squad).map(rosterPlayer),pending:!!s.pending[i]}))};
+    events:s.events.slice(Math.max(0,view.count-35),view.count).reverse(),teams:s.teams.map((t,i)=>({club:t.club,shape:t.shape,layout:t.layout,kit:t.kit,ids:t.ids,bench:t.bench,subs:t.subs,windows:t.windows,injuryVacancies:t.injuryVacancies,instructions:t.instructions,players:Object.values(t.squad).map(rosterPlayer),pending:!!s.pending[i]}))};
 }
 // Squad order and translated names are frozen when a match starts. A display cursor
 // belongs to exactly one restored engine instance; an unfamiliar cursor gets a new roster.
 function teamUpdate(s,index){
   const t=s.teams[index],players=Object.values(t.squad);
-  return {shape:t.shape,ids:t.ids,subs:t.subs,windows:t.windows,pending:!!s.pending[index],injuryVacancies:t.injuryVacancies,instructions:t.instructions,
+  return {shape:t.shape,layout:t.layout??null,ids:t.ids,subs:t.subs,windows:t.windows,pending:!!s.pending[index],injuryVacancies:t.injuryVacancies,instructions:t.instructions,
     injury:s.incidents&&players.some(p=>p.injury)?players.map(p=>p.injury||null):undefined,
     red:players.some(p=>p.stats.red)?players.map(p=>p.stats.red||0):undefined,
     played:players.map(p=>p.played),yellow:players.map(p=>p.stats.yellow||0),appeared:players.map(p=>p.appeared),
@@ -68,14 +68,14 @@ g.Device={
   restore(raw){const s=JSON.parse(raw);if(s.version!==1)throw Error('version');sessions.set(s.fixture,s);return s.fixture},
   tick(id,now){return brief(...sessionAt(id,now))},
   // Ability lost by each player in a planned lineup (percent, one decimal); null where none.
-  positionFits(id,side,shape,ids){
+  positionFits(id,side,shape,ids,layout){
     const s=sessions.get(id);
     if(!s||![0,1].includes(side)||!Array.isArray(ids))throw Error('missing');
     const t=s.teams[side];
     return ids.map((pid,index)=>{
       const p=pid&&t.squad[pid];
       if(s.positionVersion!==1||!p)return null;
-      const fit=Engine.positionFit(s.positionModel,p,shape,index),base=p.baseSkill||p.skill;
+      const fit=Engine.positionFit(s.positionModel,p,shape,index,layout||undefined),base=p.baseSkill||p.skill;
       const drop=-50*(fit.pass/base.pass+fit.duel/base.work);
       return drop>=.05?Math.round(drop*10)/10:null;
     });
@@ -188,7 +188,10 @@ g.Device={
     }
     return scores;
   },
-  draft(players,shape,ids){return Engine.lineup(players,shape,ids)}
+  draft(players,shape,ids,layout){return Engine.lineup(players,shape,ids,layout?Engine.normalizeLayout(layout):undefined)},
+  // The eleven slots of a board as the tactics screen draws them: role and [x,y] in metres.
+  board(shape,layout){return Engine.slots(shape,layout?Engine.normalizeLayout(layout):undefined).map(slot=>({role:slot.role,x:slot.x,y:slot.y}))},
+  normalizeLayout(layout){return Engine.normalizeLayout(layout)}
 };
 g.callJSON=function(group,method,args){const result=g[group][method](...JSON.parse(args));return JSON.stringify(result??null)};
 })(globalThis);

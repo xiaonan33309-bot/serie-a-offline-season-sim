@@ -341,8 +341,17 @@ struct MatchLineupView: View {
     @ScaledMetric(relativeTo:.subheadline) private var formationButtonWidth:CGFloat=78
     let fixture: String
     private enum Pick: Equatable { case slot(Int), bench(String) }
-    private struct LineupCommand: Encodable { let shape:String; let ids:[String?] }
+    private struct LineupCommand: Encodable {
+        let shape:String; let ids:[String?]; let layout:[[Double]]?
+        enum CodingKeys:String,CodingKey {case shape,ids,layout}
+        // null (not a missing key) tells the engine to return to the plain shape.
+        func encode(to encoder:Encoder) throws {
+            var c=encoder.container(keyedBy:CodingKeys.self)
+            try c.encode(shape,forKey:.shape);try c.encode(ids,forKey:.ids);try c.encode(layout,forKey:.layout)
+        }
+    }
     @State private var shape=""
+    @State private var layout:[[Double]]?
     @State private var ids:[String?]=[]
     @State private var base:[String?]=[]
     @State private var pairs:[SwapChoice]=[]
@@ -361,7 +370,7 @@ struct MatchLineupView: View {
         return ids
     }
     private func reset(_ team:ActiveTeam){
-        shape=team.shape;ids=liveIDs(team);base=ids;pairs=[];picked=nil
+        shape=team.shape;layout=team.layout;ids=liveIDs(team);base=ids;pairs=[];picked=nil
     }
     private func player(_ id:String?,_ team:ActiveTeam)->ActivePlayer?{
         id.flatMap{id in team.players.first{$0.id==id}}
@@ -382,14 +391,21 @@ struct MatchLineupView: View {
             !["out","suspended"].contains(p.availability) && p.injury != "withdrawn" && (p.red ?? 0)==0
         }.sorted{($0.number ?? 100)<($1.number ?? 100)}
     }
-    private func slotRole(_ slot:Int)->String{
-        let lines=formationLines(shape)
-        guard let line=lines.firstIndex(where:{$0.contains(slot)}) else{return "MF"}
-        return line==0 ? "GK":line==1 ? "DF":line==lines.count-1 ? "FW":"MF"
-    }
+    private var slots:[BoardSlot]{ l.board(shape,layout:layout) }
     private func changeCount(_ team:ActiveTeam)->Int{
         let moved=zip(committed,base).filter{$0 != $1}.count
-        return pairs.count+(shape != team.shape ? 1:0)+(moved>0 ? max(1,moved/2):0)
+        let dragged=shape==team.shape && layout != team.layout
+        return pairs.count+(shape != team.shape ? 1:0)+(moved>0 ? max(1,moved/2):0)+(dragged ? 1:0)
+    }
+    private func moveSlot(_ index:Int,to point:[Double]){
+        var next=layout ?? boardLayout(l.board(shape))
+        guard next.indices.contains(index) else{return}
+        next[index]=point;layout=next;error=""
+    }
+    private func dragSwap(_ a:Int,_ b:Int){
+        error="";picked=nil
+        guard a != 0 && b != 0 else{return}
+        ids.swapAt(a,b)
     }
     /// The planned slots with each incoming substitute replaced by the player he will replace.
     private var committed:[String?]{
@@ -452,17 +468,17 @@ struct MatchLineupView: View {
         // Earlier saved games change the formation around existing slot indices.
         if g.rulesVersion == 2 {
             let roles=Dictionary(uniqueKeysWithValues:team.players.map{($0.id,$0.role)})
-            ids=l.reshape(shape,new,ids:ids,roles:roles)
+            ids=l.reshape(shape,new,ids:ids,roles:roles,layout:layout)
         }
-        shape=new
+        shape=new;layout=nil
     }
     private func confirm(_ team:ActiveTeam){
         guard liveIDs(team)==base else{
             reset(team);error=l.tr("场上情况有变，请重新安排。","The lineup changed on the pitch. Please plan again.","ピッチ上の状況が変わりました。もう一度設定してください。");return
         }
         let moves=committed
-        if shape != team.shape || moves != base {
-            guard let value=try? LineupCommand(shape:shape,ids:moves).object(),l.command("lineup",value) else{
+        if shape != team.shape || moves != base || layout != team.layout {
+            guard let value=try? LineupCommand(shape:shape,ids:moves,layout:layout).object(),l.command("lineup",value) else{
                 error=l.message(l.notice);return
             }
         }
@@ -513,7 +529,11 @@ struct MatchLineupView: View {
         }
         .onChange(of:[shape]+ids.map{$0 ?? ""},initial:true){_,_ in
             guard let g=game,!ids.isEmpty else{fits=[];return}
-            fits=l.positionFits(fixture,side:g.controlled,shape:shape,ids:ids)
+            fits=l.positionFits(fixture,side:g.controlled,shape:shape,ids:ids,layout:layout)
+        }
+        .onChange(of:layout){_,_ in
+            guard let g=game,!ids.isEmpty else{return}
+            fits=l.positionFits(fixture,side:g.controlled,shape:shape,ids:ids,layout:layout)
         }
         .onChange(of:game.map{liveIDs($0.teams[$0.controlled])},initial:true){_,live in
             guard let live,let g=game else{return}
@@ -542,28 +562,28 @@ struct MatchLineupView: View {
     }
 
     private func pitch(_ team:ActiveTeam,_ g:LiveGame)->some View{
-        let lines=formationLines(shape)
-        return GeometryReader{geo in
-            let w=geo.size.width,h=geo.size.height
-            ZStack{
-                VerticalPitch()
-                ForEach(Array(lines.enumerated()),id:\.offset){line,slots in
-                    ForEach(Array(slots.enumerated()),id:\.element){row,slot in
-                        let y=h*(0.9-0.78*CGFloat(line)/CGFloat(max(1,lines.count-1)))
-                        let x=w*CGFloat(row+1)/CGFloat(slots.count+1)
-                        slotToken(slot,team).position(x:x,y:y)
-                    }
-                }
-            }
-        }
-        .frame(height:430)
+        let board=slots
+        return TacticsBoard(slots:board,
+                            token:{slotToken($0,team,board)},
+                            onTap:{i in tapSlot(i,team,g)},
+                            onMove:{i,point in moveSlot(i,to:point)},
+                            onSwap:{a,b in dragSwap(a,b)})
+        .frame(height:470)
         .clipShape(RoundedRectangle(cornerRadius:12))
         .padding(.horizontal,12)
-        .accessibilityElement(children:.contain)
-        .accessibilityLabel(l.tr("阵容图","Lineup board","布陣図"))
+        .overlay(alignment:.topTrailing){
+            if layout != nil {
+                Button{layout=nil;error=""}label:{
+                    Label(l.tr("复位站位","Reset positions","配置をリセット"),systemImage:"arrow.uturn.backward")
+                        .font(.caption.weight(.semibold)).padding(.horizontal,9).padding(.vertical,6)
+                        .background(.black.opacity(0.45),in:Capsule()).foregroundStyle(.white)
+                }.buttonStyle(.plain).padding(.trailing,20).padding(.top,8)
+                    .accessibilityIdentifier("lineup.resetPositions")
+            }
+        }
     }
 
-    @ViewBuilder private func slotToken(_ slot:Int,_ team:ActiveTeam)->some View{
+    @ViewBuilder private func slotToken(_ slot:Int,_ team:ActiveTeam,_ board:[BoardSlot])->some View{
         let id=ids.indices.contains(slot) ? ids[slot]:nil
         let p=player(id,team),vacant=p==nil || injuredVacancy(id,team)
         let selected=picked == .slot(slot)
@@ -572,8 +592,11 @@ struct MatchLineupView: View {
         let flagged=fits.indices.contains(slot) ? fits[slot].flatMap{$0 >= 0.5 ? $0:nil}:nil
         let drop=vacant ? nil:flagged
         let pct=drop.map{String(format:"%.1f",$0)}
-        Button{ if let g=game {tapSlot(slot,team,g)} }label:{
             VStack(spacing:2){
+                if board.indices.contains(slot) {
+                    Text(boardPositionName(board[slot],l:l))
+                        .font(.system(size:9,weight:.bold)).foregroundStyle(Ink.leaf).lineLimit(1)
+                }
                 ZStack(alignment:.topTrailing){
                     Text(vacant ? "–":p?.number.map(String.init) ?? "–")
                         .font(.system(size:15,weight:.heavy,design:.rounded).monospacedDigit())
@@ -602,9 +625,8 @@ struct MatchLineupView: View {
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
             }.frame(width:80).contentShape(Rectangle())
-        }.buttonStyle(.plain)
             .accessibilityLabel(Text(vacant ? l.tr("空位","Vacant position","空きポジション"):p.map{"#\($0.number ?? 0) \($0.name(l.language))"} ?? ""))
-            .accessibilityValue(Text([positionName(slotRole(slot),l:l),pct.map{l.tr("非本位，能力下降 \($0)%","Out of position, ability −\($0)%","本職外、能力 −\($0)%")}].compactMap{$0}.joined(separator:", ")))
+            .accessibilityValue(Text([board.indices.contains(slot) ? boardPositionName(board[slot],l:l):nil,pct.map{l.tr("非本位，能力下降 \($0)%","Out of position, ability −\($0)%","本職外、能力 −\($0)%")}].compactMap{$0}.joined(separator:", ")))
             .accessibilityAddTraits(selected ? .isSelected:[])
     }
     private func shortName(_ p:ActivePlayer?)->String{
@@ -626,7 +648,7 @@ struct MatchLineupView: View {
             case .bench(let id)?:
                 Text(l.tr("再点场上球员，让 \(player(id,team)?.name(l.language) ?? "") 替换他。","Now tap the player on the pitch that \(player(id,team)?.name(l.language) ?? "") replaces.","\(player(id,team)?.name(l.language) ?? "")と交代するピッチ上の選手をタップ。"))
             case nil:
-                Text(l.tr("点选一名场上球员，再点另一名球员互换位置，或点替补换人。","Tap a player, then another player to swap positions, or a substitute to bring him on.","選手をタップし、別の選手で位置を入れ替え、控え選手で交代。"))
+                Text(l.tr("拖动球员到球场任意位置改变站位，拖到另一名球员身上互换；点选球员再点替补即可换人。","Drag a player anywhere on the pitch to move his position, or onto another player to swap them. Tap a player, then a substitute, to bring him on.","選手をドラッグして配置を自由に変更、別の選手に重ねると入れ替え。選手をタップしてから控え選手で交代。"))
             }
         }.font(.footnote).foregroundStyle(.secondary).padding(.horizontal,14)
     }
@@ -634,8 +656,10 @@ struct MatchLineupView: View {
     private func formationPicker(_ team:ActiveTeam,_ g:LiveGame)->some View{
         VStack(alignment:.leading,spacing:6){
             Text(l.tr("阵型","Formation","フォーメーション")).font(.subheadline.weight(.semibold))
+            ForEach(shapeGroups){group in
+            Text(backLineName(group.backs,l:l)).font(.caption).foregroundStyle(.secondary).padding(.top,4)
             LazyVGrid(columns:[GridItem(.adaptive(minimum:formationButtonWidth),spacing:6)],spacing:6){
-                ForEach(shapes,id:\.self){option in
+                ForEach(group.shapes,id:\.self){option in
                     let selected=option==shape
                     Button{setShape(option,team,g)}label:{
                         Text(option).font(.subheadline.weight(.semibold).monospacedDigit())
@@ -645,6 +669,7 @@ struct MatchLineupView: View {
                     }.buttonStyle(.plain).accessibilityLabel(option)
                         .accessibilityAddTraits(selected ? .isSelected:[])
                 }
+            }
             }
         }.padding(.horizontal,14)
     }
@@ -688,8 +713,146 @@ struct MatchLineupView: View {
     }
 }
 
+/// FM-style tactics board: the pitch drawn to scale, attacking upwards, with one token per slot.
+/// Drag a token to move its slot anywhere between the two boxes; drop it on another outfield
+/// token to swap the two players. The goalkeeper's slot is fixed. Coordinates are the engine's
+/// metres: x from the side's own goal line (bottom), y from its left touchline.
+struct TacticsBoard<Token:View>:View {
+    @EnvironmentObject private var l:LeagueStore
+    let slots:[BoardSlot]
+    var editable=true
+    let token:(Int)->Token
+    var onTap:((Int)->Void)?=nil
+    let onMove:(Int,[Double])->Void
+    let onSwap:(Int,Int)->Void
+    @State private var dragging:Int?
+    @State private var translation:CGSize = .zero
+
+    static var bounds:(x:ClosedRange<Double>,y:ClosedRange<Double>){(12...90,2...66)}
+    static func field(_ size:CGSize)->CGRect {CGRect(origin:.zero,size:size).insetBy(dx:10,dy:10)}
+    static func point(_ x:Double,_ y:Double,in size:CGSize)->CGPoint {
+        let f=field(size)
+        return CGPoint(x:f.minX+f.width*CGFloat(y/68),y:f.minY+f.height*CGFloat(1-x/105))
+    }
+    static func metres(_ p:CGPoint,in size:CGSize)->[Double] {
+        let f=field(size)
+        let x=105*(1-Double((p.y-f.minY)/max(1,f.height))),y=68*Double((p.x-f.minX)/max(1,f.width))
+        return [min(bounds.x.upperBound,max(bounds.x.lowerBound,x)),min(bounds.y.upperBound,max(bounds.y.lowerBound,y))]
+    }
+
+    var body:some View {
+        GeometryReader{geo in
+            let size=geo.size
+            ZStack{
+                VerticalPitch()
+                if editable,dragging != nil {
+                    // The band where outfield slots may stand.
+                    let top=Self.point(Self.bounds.x.upperBound,Self.bounds.y.lowerBound,in:size)
+                    let bottom=Self.point(Self.bounds.x.lowerBound,Self.bounds.y.upperBound,in:size)
+                    Rectangle().strokeBorder(Ink.leaf.opacity(0.5),style:StrokeStyle(lineWidth:1,dash:[5,4]))
+                        .frame(width:bottom.x-top.x,height:bottom.y-top.y)
+                        .position(x:(top.x+bottom.x)/2,y:(top.y+bottom.y)/2)
+                }
+                ForEach(slots.indices,id:\.self){i in
+                    let base=Self.point(slots[i].x,slots[i].y,in:size)
+                    let moving=dragging==i
+                    let at=moving ? CGPoint(x:base.x+translation.width,y:base.y+translation.height):base
+                    tokenView(i,size:size,base:base)
+                        .scaleEffect(moving ? 1.12:1)
+                        .position(at)
+                        .zIndex(moving ? 2:i==0 ? 0:1)
+                }
+            }
+        }
+        .accessibilityElement(children:.contain)
+        .accessibilityLabel(l.tr("战术板","Tactics board","戦術ボード"))
+    }
+
+    @ViewBuilder private func tokenView(_ i:Int,size:CGSize,base:CGPoint)->some View {
+        let content=token(i).contentShape(Rectangle())
+            .onTapGesture{onTap?(i)}
+            .accessibilityElement(children:.combine)
+            .accessibilityAddTraits(onTap==nil ? []:.isButton)
+            .accessibilityAction{onTap?(i)}
+        if editable && i != 0 {
+            content
+                // Global space: the token follows the finger, so its own frame moves during the drag.
+                .highPriorityGesture(DragGesture(minimumDistance:6,coordinateSpace:.global)
+                    .onChanged{value in dragging=i;translation=value.translation}
+                    .onEnded{value in
+                        let drop=CGPoint(x:base.x+value.translation.width,y:base.y+value.translation.height)
+                        dragging=nil;translation = .zero
+                        if let target=swapTarget(for:i,at:drop,size:size) {onSwap(i,target)}
+                        else {onMove(i,Self.metres(drop,in:size))}
+                    })
+                .accessibilityAction(named:Text(l.tr("向前移动","Move forward","前へ移動"))){nudge(i,dx:4,dy:0)}
+                .accessibilityAction(named:Text(l.tr("向后移动","Move back","後ろへ移動"))){nudge(i,dx:-4,dy:0)}
+                .accessibilityAction(named:Text(l.tr("向左移动","Move left","左へ移動"))){nudge(i,dx:0,dy:-4)}
+                .accessibilityAction(named:Text(l.tr("向右移动","Move right","右へ移動"))){nudge(i,dx:0,dy:4)}
+        }else{
+            content
+        }
+    }
+    /// The outfield token a dragged one was dropped on, if any.
+    private func swapTarget(for i:Int,at drop:CGPoint,size:CGSize)->Int? {
+        var best:Int?,bestDistance=CGFloat(24)
+        for j in slots.indices where j != 0 && j != i {
+            let p=Self.point(slots[j].x,slots[j].y,in:size)
+            let d=hypot(p.x-drop.x,p.y-drop.y)
+            if d<bestDistance {best=j;bestDistance=d}
+        }
+        return best
+    }
+    private func nudge(_ i:Int,dx:Double,dy:Double){
+        let b=Self.bounds
+        onMove(i,[min(b.x.upperBound,max(b.x.lowerBound,slots[i].x+dx)),min(b.y.upperBound,max(b.y.lowerBound,slots[i].y+dy))])
+    }
+}
+
+@MainActor func backLineName(_ backs:Int,l:LeagueStore)->String {
+    switch backs {
+    case 3: return l.tr("三后卫","Back three","3バック")
+    case 5: return l.tr("五后卫","Back five","5バック")
+    default: return l.tr("四后卫","Back four","4バック")
+    }
+}
+/// The position a slot plays, judged from where it stands (the engine's own reading of the board).
+func boardPositionCode(_ slot:BoardSlot)->String {
+    let width=abs(slot.y-34),left=slot.y<34
+    switch slot.role {
+    case "GK": return "GK"
+    case "DF": return width>17 ? (slot.x>30 ? (left ? "LWB":"RWB"):(left ? "LB":"RB")):"CB"
+    case "FW": return width>13 ? (left ? "LW":"RW"):"CF"
+    default:
+        if slot.x<45 {return width>20 ? (left ? "LM":"RM"):"DM"}
+        if slot.x>62 {return width>17 ? (left ? "LW":"RW"):"AM"}
+        return width>19 ? (left ? "LM":"RM"):"CM"
+    }
+}
+@MainActor func boardPositionName(_ slot:BoardSlot,l:LeagueStore)->String {
+    let code=boardPositionCode(slot)
+    switch code {
+    case "GK": return l.tr("门将","GK","GK")
+    case "CB": return l.tr("中卫","CB","CB")
+    case "LB": return l.tr("左后卫","LB","LSB")
+    case "RB": return l.tr("右后卫","RB","RSB")
+    case "LWB": return l.tr("左翼卫","LWB","LWB")
+    case "RWB": return l.tr("右翼卫","RWB","RWB")
+    case "DM": return l.tr("后腰","DM","DMF")
+    case "CM": return l.tr("中场","CM","CMF")
+    case "AM": return l.tr("前腰","AM","OMF")
+    case "LM": return l.tr("左中场","LM","LMF")
+    case "RM": return l.tr("右中场","RM","RMF")
+    case "LW": return l.tr("左边锋","LW","LWG")
+    case "RW": return l.tr("右边锋","RW","RWG")
+    default: return l.tr("中锋","ST","CF")
+    }
+}
+/// A layout to edit: the board as it stands, as eleven [x, y] points.
+func boardLayout(_ slots:[BoardSlot])->[[Double]] { slots.map(\.point) }
+
 /// A plain vertical pitch, attacking upwards, behind the lineup tokens.
-private struct VerticalPitch:View {
+struct VerticalPitch:View {
     var body:some View {
         Canvas{context,size in
             let stripes=10,band=size.height/CGFloat(stripes)

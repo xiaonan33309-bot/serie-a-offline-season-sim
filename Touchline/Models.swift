@@ -450,6 +450,9 @@ struct Standing: Codable, Identifiable {
 struct Draft: Codable {
     var shape = "4-3-3"
     var ids: [String?] = []
+    /// Slots dragged by hand on the tactics board: eleven [x, y] points in metres
+    /// (x from the side's own goal line, y from its left touchline). nil is the plain shape.
+    var layout: [[Double]]?
     var bench: [String]?
     /// Team instructions chosen before kickoff; the engine starts the match with them.
     var instructions: TeamInstructions?
@@ -520,6 +523,7 @@ extension ActivePlayer {
 struct ActiveTeam: Codable {
     let club,kit: String
     var shape: String
+    var layout: [[Double]]?
     var ids: [String?]
     let bench: [String]
     var subs,windows: Int
@@ -593,6 +597,7 @@ struct LiveGame: Codable {
 struct DisplayFrame: Decodable {
     struct TeamUpdate: Decodable {
         let shape: String
+        let layout: [[Double]]?
         let ids: [String?]
         let subs, windows: Int
         let pending: Bool
@@ -609,7 +614,7 @@ struct DisplayFrame: Decodable {
             guard played.count==count, yellow.count==count, appeared.count==count,
                   fitness == nil || fitness?.count == count,red == nil || red?.count == count,
                   injury == nil || injury?.count == count else {throw GameError.message("lineup")}
-            team.shape=shape; team.ids=ids; team.subs=subs; team.windows=windows; team.pending=pending
+            team.shape=shape; team.layout=layout; team.ids=ids; team.subs=subs; team.windows=windows; team.pending=pending
             team.injuryVacancies=injuryVacancies
             team.instructions=instructions
             for i in team.players.indices {
@@ -663,5 +668,22 @@ extension Color {
         self.init(red: Double(n >> 16 & 255)/255, green: Double(n >> 8 & 255)/255, blue: Double(n & 255)/255)
     }
 }
-let shapes = ["4-3-3", "4-4-2", "3-5-2", "4-2-3-1", "3-4-3", "5-3-2"]
+/// Every formation the engine knows, grouped by the number of defenders.
+struct ShapeGroup: Identifiable {
+    let backs: Int
+    let shapes: [String]
+    var id: Int { backs }
+}
+let shapeGroups: [ShapeGroup] = [
+    ShapeGroup(backs: 4, shapes: ["4-3-3", "4-4-2", "4-2-3-1", "4-1-4-1", "4-4-1-1", "4-3-2-1", "4-3-1-2", "4-1-2-1-2", "4-2-2-2", "4-1-3-2", "4-5-1", "4-2-4"]),
+    ShapeGroup(backs: 3, shapes: ["3-5-2", "3-4-3", "3-4-2-1", "3-4-1-2", "3-1-4-2"]),
+    ShapeGroup(backs: 5, shapes: ["5-3-2", "5-4-1", "5-2-3", "5-2-1-2"])
+]
+let shapes = shapeGroups.flatMap(\.shapes)
+/// A slot of the tactics board: its line (GK, DF, MF, FW) and spot in metres.
+struct BoardSlot: Decodable, Equatable {
+    let role: String
+    let x, y: Double
+    var point: [Double] { [x, y] }
+}
 

@@ -1450,7 +1450,7 @@ extension DeviceTests {
         let profile = try XCTUnwrap(roster.first { $0.id == "Q4201935" })
         let realReplay = try XCTUnwrap(store.realReplayTimeline(fixture))
         XCTAssertEqual(realReplay.entries.first?.second, 480)
-        try await captureStoreScreen("SeasonSchedule-375", view: RootView(initialTab: .season, initialSeasonSection: .fixtures),
+        try await captureStoreScreen("SeasonSchedule-375", view: RootView(initialTab: .replays),
                                      store: store, display: store.display, viewport: phone, embedsNavigation: false)
         try await captureStoreScreen("FixtureReal-375", view: FixtureView(id: fixture.id),
                                      store: store, display: store.display, viewport: phone)

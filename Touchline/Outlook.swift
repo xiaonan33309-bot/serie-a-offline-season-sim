@@ -217,7 +217,7 @@ struct SimulationCenter: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("", selection: $mode) {
-                Text(l.tr("可模拟","Fixtures","試合一覧")).tag(Mode.fixtures)
+                Text(l.tr("赛程","Fixtures","試合一覧")).tag(Mode.fixtures)
                 Text(l.tr("进行中","In progress","進行中") + (l.returnableMatches.isEmpty ? "" : " \(l.returnableMatches.count)")).tag(Mode.running)
                 Text(l.tr("回放","Replays","リプレイ")).tag(Mode.replays)
             }
@@ -231,8 +231,43 @@ struct SimulationCenter: View {
             case .replays: ReplayLibrary()
             }
         }
-        .navigationTitle(l.tr("模拟中心","Simulations","シミュレーション"))
+        .navigationTitle(l.tr("赛程","Fixtures","日程"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { HelpButton(topic: .fixtures) } }
+    }
+
+    /// Previous / next matchday arrows around a menu that jumps to any round, plus the
+    /// club filter as a visible switch: the controls a manager game shows on its schedule.
+    private var roundBar: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 4) {
+                Button { chosenRound = max(1, round - 1) } label: {
+                    Image(systemName: "chevron.backward").frame(width: 44, height: 44)
+                }
+                .disabled(round <= 1)
+                .accessibilityLabel(l.tr("上一轮","Previous matchday","前の節"))
+                Menu {
+                    Picker(l.tr("轮次","Matchday","節"), selection: Binding(get: { round }, set: { chosenRound = $0 })) {
+                        ForEach(1...38, id: \.self) { Text(l.tr("第 \($0) 轮","Matchday \($0)","第\($0)節")).tag($0) }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(l.tr("第 \(round) 轮","Matchday \(round)","第\(round)節")).font(.headline.monospacedDigit())
+                        Image(systemName: "chevron.down").font(.caption.bold())
+                    }
+                    .foregroundStyle(Ink.black).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityHint(l.tr("选择要显示的轮次","Choose a matchday","表示する節を選ぶ"))
+                Button { chosenRound = min(38, round + 1) } label: {
+                    Image(systemName: "chevron.forward").frame(width: 44, height: 44)
+                }
+                .disabled(round >= 38)
+                .accessibilityLabel(l.tr("下一轮","Next matchday","次の節"))
+            }
+            .font(.body.weight(.semibold))
+            Toggle(l.tr("只看我的球队","My club only","担当クラブのみ"), isOn: $clubOnly)
+                .font(.subheadline).tint(Ink.green)
+        }
     }
 
     private var fixtures: some View {
@@ -243,24 +278,11 @@ struct SimulationCenter: View {
                 }
             } header: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(l.tr("随时可以模拟任何一场比赛，包括已经踢完的比赛。每场比赛只能模拟一次。",
-                              "Simulate any fixture at any time, including matches already played. Each fixture can be simulated once.",
-                              "終了済みを含むどの試合もいつでもシミュレーションできます。各試合は1回だけです。"))
-                        .font(.caption).foregroundStyle(Ink.quiet)
-                    Menu {
-                        Picker(l.tr("轮次","Matchday","節"), selection: Binding(get: { round }, set: { chosenRound = $0 })) {
-                            ForEach(1...38, id: \.self) { Text(l.tr("第 \($0) 轮","Matchday \($0)","第\($0)節")).tag($0) }
-                        }
-                        Toggle(l.tr("只看我的球队","My club only","担当クラブのみ"), isOn: $clubOnly)
-                    } label: {
-                        HStack {
-                            Text(l.tr("第 \(round) 轮","Matchday \(round)","第\(round)節"))
-                            if clubOnly { Text(l.tr("我的球队","My club","担当クラブ")) }
-                            Image(systemName: "chevron.down").font(.caption)
-                            Spacer()
-                        }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                }.textCase(nil)
+                    roundBar
+                    TipCard(.fixturesAny, text: l.tr("任何一场都可以随时模拟一次，包括已经踢完的比赛。绿色 ▶ 表示可以开始，点比赛进入详情。",
+                                                     "Any fixture can be simulated once, at any time, even if it has been played. A green ▶ means it is ready: tap the fixture to open it.",
+                                                     "終了済みを含むどの試合もいつでも1回シミュレーションできます。緑の▶が開始可能、試合をタップで詳細へ。"))
+                }.textCase(nil).padding(.bottom, 4)
             }
         }.listStyle(.plain)
     }
@@ -271,9 +293,9 @@ struct SimulationCenter: View {
             ContentUnavailableView {
                 Label(l.tr("没有进行中的模拟","No simulations in progress","進行中のシミュレーションはありません"), systemImage: "play.circle")
             } description: {
-                Text(l.tr("在“可模拟”里选择任意一场比赛开始。","Pick any fixture under Fixtures to start.","「試合一覧」から好きな試合を選んで開始できます。"))
+                Text(l.tr("在“赛程”里选择任意一场比赛开始。","Pick any fixture under Fixtures to start.","「試合一覧」から好きな試合を選んで開始できます。"))
             } actions: {
-                Button(l.tr("查看可模拟比赛","Browse fixtures","試合一覧を見る")) { mode = .fixtures }
+                Button(l.tr("查看赛程","Browse fixtures","試合一覧を見る")) { mode = .fixtures }
             }
         } else {
             List {

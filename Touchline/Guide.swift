@@ -53,7 +53,9 @@ enum GuideTopic: String, Identifiable {
         ]
         case .lineup: return [
             GuideStep(icon: "square.grid.3x3", title: l.tr("选阵型", "Pick a formation", "フォーメーションを選ぶ"),
-                      text: l.tr("点球场图上方的「阵型」按钮切换阵型，首发会按位置自动重新排列。", "Tap the Formation button above the pitch. Your starters are re-seated by position automatically.", "ピッチ上の「フォーメーション」ボタンで変更します。先発はポジションに合わせて自動で並び替わります。")),
+                      text: l.tr("点球场图上方的「阵型」按钮，从 21 种阵型里选，首发会按位置自动重新排列。", "Tap the Formation button above the pitch and choose from 21 formations. Your starters are re-seated by position automatically.", "ピッチ上の「フォーメーション」ボタンで21種類から選びます。先発はポジションに合わせて自動で並び替わります。")),
+            GuideStep(icon: "hand.draw", title: l.tr("拖动摆位", "Drag to position", "ドラッグで配置"),
+                      text: l.tr("像 FM 一样，把球员拖到球场任意位置，位置名称（如后腰、前腰、翼卫）随站位变化，模拟按你摆的位置踢；拖到另一名球员身上则两人互换。「复位站位」回到标准阵型。", "As in FM, drag a player anywhere on the pitch. The position name (DM, AM, wing-back…) follows where he stands and the match is played from your board. Drop him on another player to swap them. Reset positions returns to the plain formation.", "FMのように選手をピッチ上の好きな位置へドラッグできます。ポジション名は立ち位置に合わせて変わり、試合はその配置で行われます。別の選手に重ねると入れ替え。「配置をリセット」で標準に戻ります。")),
             GuideStep(icon: "person.crop.circle.badge.checkmark", title: l.tr("换首发", "Change a starter", "先発を変える"),
                       text: l.tr("在「首发」里点任意一个位置，从列表里选人。每名球员下面写着位置和预计开球时的体能（0–100）。", "Under Starting XI, tap any position and choose a player. Each player shows his position and estimated fitness at kickoff (0–100).", "「先発」でポジションをタップして選手を選びます。各選手にポジションとキックオフ時の推定体力（0–100）を表示します。")),
             GuideStep(icon: "person.3.sequence", title: l.tr("替补席", "Bench", "ベンチ"),
@@ -74,6 +76,8 @@ enum GuideTopic: String, Identifiable {
                       text: l.tr("左上角「退出比赛」离开，退出前会说明这场比赛会如何保存。", "Leave match (top left) exits. Before you leave, it tells you how this match will be kept.", "左上の「試合を退出」で退出します。退出前に、この試合の保存方法を表示します。")),
         ]
         case .matchChanges: return [
+            GuideStep(icon: "hand.draw", title: l.tr("拖动调整站位", "Drag to reposition", "ドラッグで配置変更"),
+                      text: l.tr("把球员拖到球场任意位置即可改变站位，拖到另一名球员身上两人互换。点「确认」后生效。", "Drag a player anywhere on the pitch to change his position, or onto another player to swap them. It applies when you confirm.", "選手をピッチ上の好きな位置へドラッグ、別の選手に重ねると入れ替え。「確定」で反映されます。")),
             GuideStep(icon: "hand.tap", title: l.tr("第一步：点一名场上球员", "1. Tap a player on the pitch", "1. ピッチ上の選手をタップ"),
                       text: l.tr("被选中的球员会高亮，下方显示他的位置和体能。", "The player is highlighted and his details appear below.", "選んだ選手が強調され、下に詳細が表示されます。")),
             GuideStep(icon: "arrow.left.arrow.right", title: l.tr("第二步：点另一名球员或替补", "2. Tap another player or a substitute", "2. 別の選手か控えをタップ"),

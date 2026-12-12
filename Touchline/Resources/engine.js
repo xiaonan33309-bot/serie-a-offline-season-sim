@@ -9,8 +9,26 @@ const formations={
  '3-5-2':[['DF',3,.25],['MF',5,.50],['FW',2,.74]],
  '4-2-3-1':[['DF',4,.25],['MF',2,.42],['MF',3,.62],['FW',1,.77]],
  '3-4-3':[['DF',3,.25],['MF',4,.49],['FW',3,.74]],
- '5-3-2':[['DF',5,.26],['MF',3,.50],['FW',2,.72]]
+ '5-3-2':[['DF',5,.26],['MF',3,.50],['FW',2,.72]],
+ // More boards (each line: role, players, depth as a share of the pitch). Lines of one or two
+ // midfielders play centrally. The six above stay the reference for position homes below.
+ '4-1-4-1':[['DF',4,.25],['MF',1,.39],['MF',4,.55],['FW',1,.76]],
+ '4-1-2-1-2':[['DF',4,.25],['MF',1,.39],['MF',2,.50],['MF',1,.62],['FW',2,.75]],
+ '4-3-1-2':[['DF',4,.25],['MF',3,.46],['MF',1,.62],['FW',2,.75]],
+ '4-4-1-1':[['DF',4,.25],['MF',4,.49],['MF',1,.64],['FW',1,.77]],
+ '4-2-2-2':[['DF',4,.25],['MF',2,.43],['MF',2,.62],['FW',2,.75]],
+ '4-3-2-1':[['DF',4,.25],['MF',3,.46],['MF',2,.63],['FW',1,.77]],
+ '4-1-3-2':[['DF',4,.25],['MF',1,.39],['MF',3,.55],['FW',2,.75]],
+ '4-5-1':[['DF',4,.25],['MF',5,.50],['FW',1,.76]],
+ '4-2-4':[['DF',4,.26],['MF',2,.47],['FW',4,.73]],
+ '3-4-1-2':[['DF',3,.25],['MF',4,.48],['MF',1,.63],['FW',2,.75]],
+ '3-4-2-1':[['DF',3,.25],['MF',4,.48],['MF',2,.64],['FW',1,.77]],
+ '3-1-4-2':[['DF',3,.25],['MF',1,.38],['MF',4,.53],['FW',2,.75]],
+ '5-4-1':[['DF',5,.25],['MF',4,.48],['FW',1,.74]],
+ '5-2-3':[['DF',5,.26],['MF',2,.46],['FW',3,.73]],
+ '5-2-1-2':[['DF',5,.25],['MF',2,.44],['MF',1,.60],['FW',2,.73]]
 };
+const classicShapes=['4-3-3','4-4-2','3-5-2','4-2-3-1','3-4-3','5-3-2'];
 function makeSlots(shape){
   const a=[{role:'GK',x:5,y:34}];for(const [role,n,x] of formations[shape]||formations['4-3-3'])
     for(let i=0;i<n;i++)a.push({role,x:x*105,y:(i+1)*68/(n+1)});
@@ -18,11 +36,45 @@ function makeSlots(shape){
 }
 const formationSlots=Object.fromEntries(Object.keys(formations).map(shape=>[shape,makeSlots(shape)]));
 const slots=shape=>formationSlots[shape]||formationSlots['4-3-3'];
+// The manager's own board (as on FM's tactics screen): every outfield slot may be dragged to any
+// spot between the edges of the two boxes. A layout lists eleven [x,y] points in metres from the
+// side's own goal line (y from its left touchline); the goalkeeper's slot never moves. Each slot
+// plays the line its depth puts it in, so a full-back pushed into midfield behaves as a midfielder.
+const layoutBounds={x:[12,90],y:[2,66]};
+const layoutRole=x=>x<36?'DF':x<70?'MF':'FW';
+const boards=new WeakMap();
+function customSlots(layout){
+  let board=boards.get(layout);
+  if(board)return board;
+  if(!Array.isArray(layout)||layout.length!==11)throw Error('formation');
+  board=layout.map((point,i)=>{
+    if(!i)return {role:'GK',x:5,y:34};
+    const [x,y]=Array.isArray(point)&&point.length===2?point:[NaN,NaN];
+    if(!Number.isFinite(x)||!Number.isFinite(y))throw Error('formation');
+    const cx=clamp(x,...layoutBounds.x),cy=clamp(y,...layoutBounds.y);
+    return {role:layoutRole(cx),x:cx,y:cy};
+  });
+  boards.set(layout,board);
+  return board;
+}
+// A stored layout: clamped and rounded to 0.1 m, so a saved match reads back the same board.
+const normalizeLayout=layout=>customSlots(layout).map(slot=>[Math.round(slot.x*10)/10,Math.round(slot.y*10)/10]);
+const teamSlots=t=>t.layout?customSlots(t.layout):slots(t.shape);
+// Preferred position codes for a slot placed by hand, judged from its depth and width.
+function slotCodes(slot){
+  const width=Math.abs(slot.y-34),left=slot.y<34;
+  if(slot.role==='GK')return ['GK'];
+  if(slot.role==='DF')return width>17?[left?'LB':'RB','FB']:['CB'];
+  if(slot.role==='FW')return width>13?[left?'LW':'RW','W']:['CF','SS'];
+  if(slot.x<45)return width>20?[left?'LM':'RM','WM']:['DM','CM'];
+  if(slot.x>62)return width>17?[left?'LW':'RW',left?'LM':'RM','W','WM']:['AM','SS'];
+  return width>19?[left?'LM':'RM',left?'LW':'RW','WM','W']:['CM','DM','AM'];
+}
 // Minimum-cost assignment among the ten outfield slots. A dismissal remains a vacant slot.
-function reshape(oldShape,newShape,ids,players){
+function reshape(oldShape,newShape,ids,players,oldLayout){
   if(!Object.hasOwn(formations,oldShape)||!Object.hasOwn(formations,newShape)||ids.length!==11)throw Error('formation');
-  if(oldShape===newShape)return ids.slice();
-  const previous=slots(oldShape),desired=slots(newShape),roles=new Map(players.map(p=>[p.id,p.role]));
+  if(oldShape===newShape&&!oldLayout)return ids.slice();
+  const previous=oldLayout?customSlots(oldLayout):slots(oldShape),desired=slots(newShape),roles=new Map(players.map(p=>[p.id,p.role]));
   const assignmentCost=previous.slice(1).map((from,i)=>{
     const role=roles.get(ids[i+1])||from.role;
     return desired.slice(1).map(to=>Math.hypot(from.x-to.x,from.y-to.y)+(role===to.role?0:48));
@@ -392,9 +444,10 @@ function preferredPositions(shape){
   const positions=[['GK']];
   for(const [role,n,x] of formations[shape]||formations['4-3-3']){
     for(let i=0;i<n;i++){
-      const wide=i===0||i===n-1,left=i===0;
+      // A line of one or two midfielders is central; four forwards keep two on the wings.
+      const wide=(role!=='MF'||n>2)&&(i===0||i===n-1),left=i===0;
       if(role==='DF')positions.push(n>=4&&wide?[left?'LB':'RB','FB']:['CB']);
-      else if(role==='FW')positions.push(n===3&&wide?[left?'LW':'RW','W']:['CF','SS']);
+      else if(role==='FW')positions.push(n>=3&&wide?[left?'LW':'RW','W']:['CF','SS']);
       else if(x<.45)positions.push(['DM','CM']);
       else if((n>=4||x>.60)&&wide)positions.push([left?'LM':'RM',left?'LW':'RW','WM','W']);
       else positions.push(x>.60?['AM','SS']:['CM','DM','AM']);
@@ -410,7 +463,7 @@ const formationPositions=Object.fromEntries(Object.keys(formations).map(s=>[s,pr
 // and duel win rate drop at that distance.
 const positionHomes=(()=>{
   const sum={};
-  for(const shape of Object.keys(formations))slots(shape).forEach((slot,i)=>{
+  for(const shape of classicShapes)slots(shape).forEach((slot,i)=>{
     if(!i)return;
     formationPositions[shape][i].forEach((code,rank)=>{
       const w=1/(rank+1),h=(sum[code]??={x:0,width:0,w:0});
@@ -419,14 +472,14 @@ const positionHomes=(()=>{
   });
   const homes=Object.fromEntries(Object.entries(sum).map(([code,h])=>[code,{x:h.x/h.w,width:h.width/h.w}]));
   for(const role of ['DF','MF','FW']){
-    const line=Object.keys(formations).flatMap(shape=>slots(shape).filter((slot,i)=>i&&slot.role===role));
+    const line=classicShapes.flatMap(shape=>slots(shape).filter((slot,i)=>i&&slot.role===role));
     homes[role]={x:line.reduce((a,slot)=>a+slot.x,0)/line.length,width:null};
   }
   homes.ST=homes.CF;
   return homes;
 })();
 const boardScale=(()=>{
-  const outfield=Object.keys(formations).flatMap(shape=>slots(shape).slice(1)),widths=outfield.map(slot=>Math.abs(slot.y-34));
+  const outfield=classicShapes.flatMap(shape=>slots(shape).slice(1)),widths=outfield.map(slot=>Math.abs(slot.y-34));
   const mean=widths.reduce((a,b)=>a+b,0)/widths.length;
   return {depth:positionHomes.FW.x-positionHomes.DF.x,width:Math.sqrt(widths.reduce((a,b)=>a+(b-mean)**2,0)/widths.length)};
 })();
@@ -434,8 +487,8 @@ function positionCodes(p){
   const codes=[p.providerPosition?.slot,...(p.positionEvidence||[]).map(x=>x?.slot),p.ratings?.group].filter(code=>positionHomes[code]);
   return codes.length?[...new Set(codes)]:positionHomes[p.role]?[p.role]:[];
 }
-function positionFit(P,p,shape,index){
-  const slot=slots(shape)[index],codes=positionCodes(p);
+function positionFit(P,p,shape,index,layout){
+  const slot=(layout?customSlots(layout):slots(shape))[index],codes=positionCodes(p);
   if(!P||!slot||!index||p.role==='GK'||!codes.length)return {distance:0,pass:0,duel:0};
   const A=P.actionCentres,kd=(A.FW-A.DF)/boardScale.depth,kw=A.widthSpread/boardScale.width;
   const distance=Math.min(...codes.map(code=>{
@@ -453,23 +506,24 @@ function fitPositions(s,side){
     for(const [index,id] of t.ids.entries()){
       if(!id)continue;
       const p=t.squad[id];p.baseSkill??={...p.skill};
-      const fit=positionFit(s.positionModel,p,t.shape,index),b=p.baseSkill;
+      const fit=positionFit(s.positionModel,p,t.shape,index,t.layout),b=p.baseSkill;
       p.skill={...b,pass:b.pass+fit.pass,work:b.work+fit.duel,finish:b.finish*(1+fit.pass/.8)};
       if(fit.pass||fit.duel)p.positionFit={pass:fit.pass,duel:fit.duel};else delete p.positionFit;
     }
   }
 }
-function lineup(players,shape,draft){
+function lineup(players,shape,draft,layout){
   const available=players.filter(selectable),ratings=new Map(available.map(p=>[p.id,ability(p).rating]));
   available.sort((a,b)=>ratings.get(b.id)-ratings.get(a.id)||(statsOf(b).minutes||0)-(statsOf(a).minutes||0)||a.number-b.number);
   const picks=[],seen=new Set(),usedNumbers=new Set();
-  const preferences=formationPositions[shape]||formationPositions['4-3-3'];
+  const board=layout?customSlots(layout):slots(shape);
+  const preferences=layout?board.map(slotCodes):formationPositions[shape]||formationPositions['4-3-3'];
   const positions=new Map();
   if(model?.traitPriors)for(const p of available){
     const codes=p.providerPosition?.slot?[p.providerPosition.slot]:(p.positionEvidence||[]).map(x=>x.slot).filter(Boolean);
     if(codes.length)positions.set(p.id,codes);
   }
-  for(const [i,slot] of slots(shape).entries()){
+  for(const [i,slot] of board.entries()){
     const ok=p=>p&&!seen.has(p.id)&&!usedNumbers.has(p.number)&&(slot.role==='GK'?p.role==='GK':p.role!=='GK');
     const wants=available.find(p=>p.id===draft?.[i]&&ok(p));
     let pick=wants;
@@ -647,9 +701,10 @@ function interceptPass(from,to,defenders,ownBox){
   return {player,point:to,travel:flight,fraction:null};
 }
 const blank=()=>({minutes:0,goals:0,assists:0,shots:0,onTarget:0,passes:0,completed:0,tackles:0,interceptions:0,fouls:0,yellow:0,red:0,saves:0,conceded:0,ownGoals:0});
-function makeSide(club,players,shape,draft,kit,benchDraft){
+function makeSide(club,players,shape,draft,kit,benchDraft,layout){
   if(!formations[shape])throw Error('formation');
-  const ids=lineup(players,shape,draft);
+  layout=layout?normalizeLayout(layout):null;
+  const ids=lineup(players,shape,draft,layout);
   if(ids.includes(null)||new Set(ids).size!==11)throw Error('coverage');
   if(draft?.length&&ids.some((id,i)=>id!==draft[i]))throw Error('lineup');
   const numbers=new Set(ids.map(id=>players.find(p=>p.id===id).number));
@@ -659,7 +714,7 @@ function makeSide(club,players,shape,draft,kit,benchDraft){
   for(const p of ordered){if(p&&!numbers.has(p.number)&&bench.length<15){bench.push(p.id);numbers.add(p.number)}}
   if(benchDraft&&bench.length!==benchDraft.length)throw Error('lineup');
   const squad=Object.fromEntries(players.map(p=>[p.id,{...p,pregameStats:statsOf(p),skill:ability(p),played:0,stats:blank(),started:ids.includes(p.id),appeared:ids.includes(p.id),entered:ids.includes(p.id)?0:null,exited:null}]));
-  return {club:club.id,official:club.official,shape,kit,ids,bench,squad,used:[],subs:0,windows:0,autoStep:0};
+  return {club:club.id,official:club.official,shape,...(layout?{layout}:{}),kit,ids,bench,squad,used:[],subs:0,windows:0,autoStep:0};
 }
 function kitPair(h,a,match){
   const rgb=c=>[0,2,4].map(i=>parseInt(c.slice(i,i+2),16));
@@ -676,7 +731,7 @@ function anchors(s,side,ball,elapsed){
     const opponent=s.teams[1-side];
     line=offsideLine(ball,s.motion.to.filter(p=>p.side!==side&&opponent.ids.includes(p.id)),mirror);
   }
-  const rel=flip(ball,mirror);return slots(team.shape).map((slot,i)=>{
+  const rel=flip(ball,mirror);return teamSlots(team).map((slot,i)=>{
     const id=team.ids[i];if(!id)return null;
     const wave=Math.sin(elapsed/12.5+i*1.9+side);
     let x=slot.x+(rel.x-52.5)*(i===0?.07:.29)+(i===0?0:attack?8:-6);
@@ -971,7 +1026,7 @@ function make(input){
        new Set(players.flat().map(p=>p.id)).size!==players.flat().length)throw Error('roster');
   }else if(!players.every(list=>list.every(p=>p.availability!=='unknown'&&p.statsCovered===true)))throw Error('coverage');
   const colors=kitPair(...clubs,kits);
-  const teams=clubs.map((c,i)=>makeSide(c,players[i],drafts?.[i]?.shape||'4-3-3',drafts?.[i]?.ids,colors[i],drafts?.[i]?.bench));
+  const teams=clubs.map((c,i)=>makeSide(c,players[i],drafts?.[i]?.shape||'4-3-3',drafts?.[i]?.ids,colors[i],drafts?.[i]?.bench,drafts?.[i]?.layout));
   for(const team of teams)for(const p of Object.values(team.squad))p.stats.offsides=0;
   const s={version:1,rulesVersion:2,referee:{lost:0,delay:0,waiting:false},model:model.version,coefficients:{xg:model.xg,xt:model.xt,teamModel:model.teamModel},fixture:f.id,realKickoff:f.kickoff,start:now,verifiedAt:input.verifiedAt??now,seed:(seed>>>0)||1,rng:(seed>>>0)||1,
     decisionVersion:model.processModel?(model.processModel.net&&model.playTypes?.version===1?5:4):3,reportNameVersion:2,controlled:input.controlled??-1,kitConfirmed:!!(kits?.[0]&&kits?.[1]),teams,score:[0,0],side:0,owner:teams[0].ids[9],assist:null,half:1,phase:'playing',play:0,inHalf:0,elapsed:0,next:0,stoppages:0,added:null,events:[],pending:[null,null],lastAction:'kickoff'};
@@ -1134,25 +1189,29 @@ function tactics(s,side,kind,value,now=s.start+s.elapsed){
     if(s.rulesVersion===2){
       const ids=t.ids.slice();
       for(const [id,index] of Object.entries(t.injuryVacancies||{}))ids[index]=id;
-      t.ids=reshape(t.shape,value,ids,Object.values(t.squad));
+      t.ids=reshape(t.shape,value,ids,Object.values(t.squad),t.layout);
       for(const id of Object.keys(t.injuryVacancies||{})){
         const index=t.ids.indexOf(id);t.injuryVacancies[id]=index;t.ids[index]=null;
       }
     }
-    t.shape=value;fitPositions(s,side);return;
+    t.shape=value;delete t.layout;fitPositions(s,side);return;
   }
   if(kind==='lineup'){
     // The manager moves players between slots (and may change the shape) without a substitution.
     // The value lists all eleven slots; an injury vacancy is written as the injured player's id,
     // as the formation editor sees it, and stays vacant at its new slot.
+    // value.layout places the slots by hand (null returns to the plain shape); without it a
+    // hand-placed board is kept unless the shape changes.
     const shape=value?.shape??t.shape,next=value?.ids;
     if(!Object.hasOwn(formations,shape)||!Array.isArray(next)||next.length!==11)throw Error('formation');
+    const layout=value&&Object.hasOwn(value,'layout')?value.layout&&normalizeLayout(value.layout):shape===t.shape?t.layout:null;
     const ids=t.ids.slice(),vacancies=t.injuryVacancies||{},vacant=[];
     for(const [id,index] of Object.entries(vacancies))if(ids[index]===null){ids[index]=id;vacant.push(id)}
     const key=list=>list.map(id=>id??'').sort().join('|');
     if(next.some(id=>id!==null&&typeof id!=='string')||new Set(next.filter(Boolean)).size!==next.filter(Boolean).length||
        key(next)!==key(ids)||next[0]!==ids[0])throw Error('formation');
     t.shape=shape;t.ids=next.slice();
+    if(layout)t.layout=layout;else delete t.layout;
     for(const id of vacant){const index=t.ids.indexOf(id);vacancies[id]=index;t.ids[index]=null}
     fitPositions(s,side);return;
   }
@@ -1945,6 +2004,6 @@ function withPolicy(base,policy){
     ...(ab?{abilityModel:{...base.abilityModel,...(ab.centre!==undefined?{centre:ab.centre}:{}),...(ab.centreSkill!==undefined?{centreSkill:ab.centreSkill}:{}),...(ab.skill?{skill:structuredCloneSkill(ab.skill)}:{})}}:{}),
     strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }
-g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:shape=>slots(shape).map(slot=>({...slot})),reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,seasonConsequences,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,positionFit,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
+g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:(shape,layout)=>(layout?customSlots(layout):slots(shape)).map(slot=>({...slot})),normalizeLayout,reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,seasonConsequences,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,positionFit,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
 })(globalThis);
 

@@ -16,7 +16,7 @@ import {PoliteClient} from './web-sources.mjs';
 
 const root=new URL('../',import.meta.url),res=f=>JSON.parse(fs.readFileSync(new URL('Touchline/Resources/'+f,root)));
 const nextData=html=>{const m=html?.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);try{return m?JSON.parse(m[1]):null}catch{return null}};
-export const plain=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/ø/g,'o').replace(/ł/g,'l').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
+export const plain=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/ø/g,'o').replace(/ł/g,'l').replace(/ı/g,'i').replace(/đ/g,'d').replace(/æ/g,'ae').replace(/ß/g,'ss').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
 const clubAliases={'milano fc':'INT','lombardia fc':'MIL','bergamo calcio':'ATA','ssc napoli':'NAP','ss lazio':'LAZ',internazionale:'INT',inter:'INT',milan:'MIL','ac milan':'MIL',juventus:'JUV',napoli:'NAP',roma:'ROM','as roma':'ROM',atalanta:'ATA',bologna:'BOL',cagliari:'CAG',como:'COM',fiorentina:'FIO',frosinone:'FRO',genoa:'GEN',lazio:'LAZ',lecce:'LEC',monza:'MON',parma:'PAR',sassuolo:'SAS',torino:'TOR',udinese:'UDI',venezia:'VEN',
   int:'INT',mil:'MIL',juv:'JUV',nap:'NAP',rom:'ROM',ata:'ATA',bol:'BOL',cag:'CAG',com:'COM',fio:'FIO',fro:'FRO',gen:'GEN',laz:'LAZ',lec:'LEC',mon:'MON',par:'PAR',sas:'SAS',tor:'TOR',udi:'UDI',ven:'VEN'};
 export const clubOf=name=>clubAliases[plain(name)]??clubAliases[plain(name).split(' ').find(w=>clubAliases[w])]??null;

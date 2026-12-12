@@ -28,6 +28,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - run: node Tools/web-evidence.mjs --shape
       - run: node Tools/web-sources.mjs --probe
 
   update:

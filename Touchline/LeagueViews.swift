@@ -804,6 +804,7 @@ struct PlayerView:View{
             if let rating=p.ratings { playerRating(rating) } else if let profile { abilities(profile,group:group) }
             if let profile { formAndTendencies(profile,group:group) }
             playingTraits(profile,role:p.role,minutes:p.stats["minutes"])
+            percentileSection(p.ratings?.profile?.percentiles,group:group)
             if fitness?.minutes7d != nil || fitness?.estimatedReadiness != nil {
                 Section(l.tr("体能与恢复","Fitness and recovery","体力と回復")){
                     metric(l.tr("当前体能 · 0–100","Readiness · 0–100","現在のコンディション · 0–100"),fitness?.estimatedReadiness)
@@ -1321,6 +1322,69 @@ struct PlayerView:View{
             }
         }
     }
+    /// This season's statistics against players of the same line, as a scouting report:
+    /// a percentile bar per item, grouped by phase of play.
+    @ViewBuilder private func percentileSection(_ values:[String:Int]?,group:PositionGroup)->some View {
+        if let values, !values.isEmpty {
+            let keeper:[(String,[String])]=[
+                (l.tr("扑救","Shot stopping","セービング"),["saves","saveRate","goalsPrevented","conceded"]),
+                (l.tr("出击","Claiming and sweeping","飛び出し"),["claims","sweeper","errors"]),
+                (l.tr("出球","Distribution","配球"),["passes","passAccuracy","longBalls","longAccuracy"])]
+            let shooting=(l.tr("射门","Shooting","シュート"),["goals","xg","shots","shotsOnTarget","headedShots"])
+            let creating=(l.tr("创造机会","Chance creation","チャンス創出"),["assists","xa","chances","bigChances","crosses","crossAccuracy"])
+            let passing=(l.tr("传球","Passing","パス"),["passes","passAccuracy","longBalls","longAccuracy","lineBreaking"])
+            let carrying=(l.tr("持球","On the ball","ボール保持"),["dribbles","dribbleRate","touches","touchesInBox","fouled","dispossessed"])
+            let defending=(l.tr("防守","Defending","守備"),["tackles","interceptions","recoveries","clearances","blocks","defensiveActions","possessionWonFinalThird","dribbledPast","errors"])
+            let duels=(l.tr("对抗","Duels","デュエル"),["duels","duelRate","aerials","aerialRate"])
+            let groups:[(String,[String])] = switch group {
+            case .keeper: keeper
+            case .defender: [defending,duels,passing,carrying,creating,shooting]
+            case .midfielder: [passing,creating,carrying,defending,duels,shooting]
+            case .forward: [shooting,creating,carrying,duels,passing,defending]
+            }
+            let names=percentileNames
+            Section{
+                ForEach(groups.filter{$0.1.contains{values[$0] != nil}},id:\.0){item in
+                    Text(item.0).font(.caption.weight(.semibold)).foregroundStyle(Ink.green)
+                    ForEach(item.1.filter{values[$0] != nil},id:\.self){key in
+                        let value=min(max(values[key] ?? 0,0),100)
+                        LabeledContent(names[key] ?? key){
+                            HStack(spacing:8){
+                                ProgressView(value:Double(value),total:100)
+                                    .tint(value>=70 ? Ink.green : value<30 ? Color.orange : Ink.quiet).frame(width:72)
+                                Text(String(value)).monospacedDigit().frame(minWidth:28,alignment:.trailing)
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text(l.tr("同位置对比","Compared with same position","同ポジション比較"))
+            } footer: {
+                Text(l.tr("本赛季与同位置球员相比的百分位，100 为最好。","This season's percentile among players in the same position; 100 is best.","今季の同ポジション内パーセンタイル。100が最高。"))
+            }
+        }
+    }
+    private var percentileNames:[String:String] {[
+        "goals":l.tr("进球","Goals","ゴール"),"xg":l.tr("预期进球 xG","Expected goals (xG)","期待値 xG"),"shots":l.tr("射门","Shots","シュート"),
+        "shotsOnTarget":l.tr("射正","Shots on target","枠内シュート"),"headedShots":l.tr("头球射门","Headed shots","ヘディングシュート"),
+        "assists":l.tr("助攻","Assists","アシスト"),"xa":l.tr("预期助攻 xA","Expected assists (xA)","期待アシスト xA"),
+        "chances":l.tr("创造机会","Chances created","チャンス創出"),"bigChances":l.tr("创造绝佳机会","Big chances created","決定機創出"),
+        "passes":l.tr("成功传球","Passes completed","パス成功"),"passAccuracy":l.tr("传球成功率","Pass accuracy","パス成功率"),
+        "longBalls":l.tr("成功长传","Accurate long balls","ロングパス成功"),"longAccuracy":l.tr("长传成功率","Long-ball accuracy","ロングパス成功率"),
+        "lineBreaking":l.tr("穿透防线传球","Line-breaking passes","ライン突破パス"),"crosses":l.tr("成功传中","Accurate crosses","クロス成功"),
+        "crossAccuracy":l.tr("传中成功率","Cross accuracy","クロス成功率"),"dribbles":l.tr("成功过人","Successful dribbles","ドリブル成功"),
+        "dribbleRate":l.tr("过人成功率","Dribble success","ドリブル成功率"),"touches":l.tr("触球","Touches","タッチ数"),
+        "touchesInBox":l.tr("禁区内触球","Touches in the box","PA内タッチ"),"fouled":l.tr("被犯规","Fouls won","被ファウル"),
+        "dispossessed":l.tr("护球（少被断）","Ball retention","ボールキープ"),"duels":l.tr("对抗成功","Duels won","デュエル勝利"),
+        "duelRate":l.tr("对抗成功率","Duel success","デュエル勝率"),"aerials":l.tr("争顶成功","Aerials won","空中戦勝利"),
+        "aerialRate":l.tr("争顶成功率","Aerial success","空中戦勝率"),"tackles":l.tr("抢断","Tackles","タックル"),
+        "interceptions":l.tr("拦截","Interceptions","インターセプト"),"recoveries":l.tr("夺回球权","Recoveries","ボール回収"),
+        "clearances":l.tr("解围","Clearances","クリア"),"blocks":l.tr("封堵","Blocks","ブロック"),
+        "defensiveActions":l.tr("防守动作","Defensive actions","守備アクション"),"possessionWonFinalThird":l.tr("前场夺回球权","Possession won in final third","敵陣でのボール奪取"),
+        "dribbledPast":l.tr("不易被过","Hard to dribble past","抜かれにくさ"),"errors":l.tr("少犯致命失误","Few costly errors","致命的ミスの少なさ"),
+        "saves":l.tr("扑救","Saves","セーブ"),"saveRate":l.tr("扑救成功率","Save percentage","セーブ率"),
+        "goalsPrevented":l.tr("扑救贡献（少丢球）","Goals prevented","失点阻止"),"conceded":l.tr("少丢球","Goals conceded (fewer)","失点の少なさ"),
+        "claims":l.tr("高空出击","High claims","ハイボール処理"),"sweeper":l.tr("出击清道","Sweeper actions","スイーパー")]}
     private func tendency(_ value:String?)->String {
         switch value {
         case "proactive":return l.tr("积极起脚","Looks for the shot","積極的に狙う")

@@ -6,6 +6,12 @@ struct MatchRoom:View{
     @State private var panel: MatchPanel?
     @State private var confirmExit=false
     var body:some View{
+        room.onChange(of:panel){_,entry in
+            // Editing the lineup or instructions stops the clock; closing the sheet restarts it.
+            l.holdMatch(entry == .lineup || entry == .instructions)
+        }
+    }
+    private var room:some View{
         ScrollView{if let g=matchDisplay.game{VStack(alignment:.leading,spacing:10){
             MatchScoreboard(home:l.club(g.teams[0].club)?.name(l.language) ?? g.teams[0].club,
                             away:l.club(g.teams[1].club)?.name(l.language) ?? g.teams[1].club,
@@ -24,16 +30,22 @@ struct MatchRoom:View{
                     .font(.caption.bold()).foregroundStyle(Ink.leaf)
             }
             if l.canControl(g) {
-                HStack(spacing:10){
-                    Button{panel = .lineup}label:{Label(l.tr("阵容/换人","Lineup / subs","布陣・交代"),systemImage:"person.2.badge.gearshape").frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())}
-                        .accessibilityIdentifier("match.lineup")
-                    if g.teams[g.controlled].instructions != nil {
-                        Button{panel = .instructions}label:{Label(l.tr("战术","Instructions","戦術"),systemImage:"slider.horizontal.3").frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())}
-                            .accessibilityIdentifier("match.instructions")
+                let team=g.teams[g.controlled]
+                // The manager's two touchline actions, as labelled buttons that say what is left.
+                HStack(spacing:8){
+                    Button{panel = .lineup}label:{
+                        controlLabel(l.tr("换人与换位","Subs & positions","交代・配置"),
+                                     detail:l.tr("剩余换人 \(max(0,5-team.subs))/5","\(max(0,5-team.subs))/5 subs left","残り交代 \(max(0,5-team.subs))/5"),
+                                     icon:"arrow.left.arrow.right")
+                    }.accessibilityIdentifier("match.lineup")
+                    if let instructions=team.instructions {
+                        Button{panel = .instructions}label:{
+                            controlLabel(l.tr("战术","Tactics","戦術"),detail:tacticsSummary(instructions),icon:"slider.horizontal.3")
+                        }.accessibilityIdentifier("match.instructions")
                     }
-                }.font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(Ink.leaf)
-                    .background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:9))
-                if g.teams[g.controlled].pending{Text(l.tr("换人将在下次死球执行","Substitution queued for the next stoppage","次のプレー停止時に交代します")).font(.caption).foregroundStyle(Ink.leaf)}
+                }.buttonStyle(.plain)
+                if team.pending{Text(l.tr("换人将在下次死球执行","Substitution queued for the next stoppage","次のプレー停止時に交代します")).font(.caption).foregroundStyle(Ink.leaf)}
+                TipCard(.matchControls,text:l.tr("比赛不会等你：随时用「换人与换位」和「战术」调整，改完点「确认」。右上角 ? 有详细说明。","Make changes any time with Subs & positions and Tactics, then tap Confirm. The ? at the top explains each step.","「交代・配置」と「戦術」でいつでも変更し、「確定」で反映します。右上の ? で詳しく説明しています。"),dark:true)
             }
             if g.phase=="final"{
                 ViewThatFits(in:.horizontal) {
@@ -59,6 +71,9 @@ struct MatchRoom:View{
                     }
                 }
                 .tint(.white)
+            }
+            ToolbarItem(placement:.topBarTrailing) {
+                HelpButton(topic:.match).tint(.white)
             }
             ToolbarItem(placement:.topBarTrailing) {
                 Button { panel = .details } label:{
@@ -99,6 +114,25 @@ struct MatchRoom:View{
             }
         }
         .onChange(of:matchDisplay.game.map{l.canControl($0)} ?? false){_,allowed in if !allowed && panel != .details {panel=nil}}
+    }
+    private func controlLabel(_ title:String,detail:String,icon:String)->some View {
+        HStack(spacing:8){
+            Image(systemName:icon).font(.body.weight(.semibold)).foregroundStyle(Ink.forest)
+                .frame(width:30,height:30).background(Ink.leaf,in:RoundedRectangle(cornerRadius:8))
+            VStack(alignment:.leading,spacing:1){
+                Text(title).font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                Text(detail).font(.caption2.monospacedDigit()).foregroundStyle(Ink.leaf).lineLimit(1).minimumScaleFactor(0.75)
+            }
+            Spacer(minLength:0)
+        }
+        .padding(.horizontal,10).frame(maxWidth:.infinity,minHeight:52)
+        .background(.white.opacity(0.1),in:RoundedRectangle(cornerRadius:10))
+        .contentShape(Rectangle())
+    }
+    private func tacticsSummary(_ i:TeamInstructions)->String {
+        let text=InstructionText(l:l)
+        let changed=TeamInstructions.keys.filter{i[$0] != 0}.map{text.option($0,i[$0])}
+        return changed.isEmpty ? l.tr("均衡","Balanced","標準") : changed.joined(separator:" · ")
     }
     @ViewBuilder private func resultLinks(_ g:LiveGame)->some View {
         ReplayLink(id:g.fixture)
@@ -463,7 +497,7 @@ struct MatchLineupView: View {
         .safeAreaInset(edge:.bottom,spacing:0){
             if !error.isEmpty {Text(error).foregroundStyle(.red).font(.footnote).frame(maxWidth:.infinity).padding(8).background(.bar)}
         }
-        .navigationTitle(l.tr("阵容与换人","Lineup & substitutions","布陣と交代"))
+        .navigationTitle(l.tr("换人与换位","Subs & positions","交代・配置"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar{
             ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}
@@ -499,7 +533,11 @@ struct MatchLineupView: View {
                 ? l.tr("中场调整立即生效，换人不占窗口。","Half-time changes are immediate; substitutions use no window.","ハーフタイムの変更は即時反映。交代機会の消費なし。")
                 : l.tr("位置调整立即生效；换人在下一次死球执行，本批共用一个窗口。","Position changes apply at once; substitutions at the next stoppage, as one window.","ポジション変更は即時、交代は次のプレー停止時にまとめて行い交代機会を1回消費。")))
                 .font(.caption).foregroundStyle(.secondary)
-        }.padding(.horizontal,14)
+        }
+        .padding(.trailing,34)
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .overlay(alignment:.topTrailing){ HelpButton(topic:.matchChanges).labelStyle(.iconOnly).font(.title3) }
+        .padding(.horizontal,14)
     }
 
     private func pitch(_ team:ActiveTeam,_ g:LiveGame)->some View{
@@ -761,12 +799,12 @@ struct MatchInstructionsView: View {
         .safeAreaInset(edge:.bottom,spacing:0){
             if !error.isEmpty {Text(error).foregroundStyle(.red).font(.footnote).padding(8).background(.bar)}
         }
-        .navigationTitle(l.tr("球队战术","Team instructions","チーム戦術"))
+        .navigationTitle(l.tr("战术","Tactics","戦術"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}
             ToolbarItem(placement:.confirmationAction){
-                Button(l.tr("应用","Apply","適用")){
+                Button(l.tr("确认","Confirm","確定")){
                     if l.command("instructions",current.payload){dismiss()}else{error=l.message(l.notice)}
                 }.disabled(draft==nil || draft==team?.instructions)
                     .accessibilityIdentifier("instructions.apply")

@@ -36,8 +36,9 @@ struct RootView: View {
     @Environment(\.scenePhase) var phase
     @State private var selectedGame: String?
     @State private var launchUpdateAnswered=false
+    @AppStorage(Guide.onboardingKey) private var onboarded=false
 
-    init(initialTab:LeagueTab = .matchday, initialSeasonSection:SeasonSection = .fixtures) {
+    init(initialTab:LeagueTab = .matchday, initialSeasonSection:SeasonSection = .tables) {
         _tab=State(initialValue:initialTab)
         self.initialSeasonSection=initialSeasonSection
     }
@@ -50,16 +51,24 @@ struct RootView: View {
             else {
                 TabView(selection:$tab) {
                     NavigationStack{
-                        Matchday(launchUpdateAnswered:$launchUpdateAnswered,isTabSelected:tab == .matchday)
-                            .toolbar { ToolbarItem(placement:.topBarTrailing){settingsLink} }
+                        Matchday(launchUpdateAnswered:$launchUpdateAnswered,isTabSelected:tab == .matchday,openFixtures:{tab = .replays})
+                            .toolbar {
+                                ToolbarItem(placement:.topBarTrailing){HelpButton(topic:.matchday)}
+                                ToolbarItem(placement:.topBarTrailing){settingsLink}
+                            }
                     }.tabItem{Label(l.tr("比赛日","Matchday","マッチデー"),systemImage:"sportscourt")}.tag(LeagueTab.matchday)
-                    NavigationStack{SimulationCenter()}.tabItem{Label(l.tr("模拟","Simulate","シミュレーション"),systemImage:"play.rectangle.on.rectangle")}.tag(LeagueTab.replays)
-                    NavigationStack{SeasonView(initialSection:initialSeasonSection)}.tabItem{Label(l.tr("赛季","Season","シーズン"),systemImage:"calendar")}.tag(LeagueTab.season)
+                    NavigationStack{SimulationCenter()}.tabItem{Label(l.tr("赛程","Fixtures","日程"),systemImage:"calendar")}.tag(LeagueTab.replays)
+                    NavigationStack{SeasonView(initialSection:initialSeasonSection)}.tabItem{Label(l.tr("联赛","League","リーグ"),systemImage:"list.number")}.tag(LeagueTab.season)
                     NavigationStack{MyClubView()}.tabItem{Label(l.tr("我的球队","My Club","クラブ"),systemImage:"person.3")}.tag(LeagueTab.club)
                 }
             }
         }
         .modifier(LeagueNewsLifecycle())
+        .fullScreenCover(isPresented:Binding(get:{
+            !onboarded && !Guide.isTesting && l.book != nil && !l.clubID.isEmpty && l.live == nil
+        },set:{if !$0 {onboarded=true}})) {
+            ManagerOnboarding{onboarded=true}.environmentObject(l)
+        }
         .overlay {
             if l.book != nil,!l.clubID.isEmpty,let progress=l.openSync {
                 OpenSyncCover(progress:progress).transition(.opacity)
@@ -289,6 +298,10 @@ struct ClubPicker:View{
     @State var filter=""
     var body:some View{
         List{
+            if l.clubID.isEmpty && filter.isEmpty {
+                Text(l.tr("选一支你要执教的意甲球队。比赛日、首发和战术都围绕这支球队，之后可以在「我的球队」右上角的 … 里更换。","Pick the Serie A club you will manage. Matchday, the XI and tactics all follow this club; you can change it later from … in My Club.","指揮するセリエAのクラブを選んでください。マッチデー、先発、戦術はこのクラブが中心です。あとで「クラブ」右上の … から変更できます。"))
+                    .font(.footnote).foregroundStyle(Ink.quiet).listRowSeparator(.hidden)
+            }
             ForEach((l.book?.clubs ?? []).filter{$0.matchesName(filter)||$0.id.localizedCaseInsensitiveContains(filter)}){c in
                 Button{l.choose(c.id);dismiss()}label:{HStack(spacing:14){Crest(club:c,size:38);Text(c.name(l.language)).foregroundStyle(Ink.black);Spacer();if l.clubID==c.id{Image(systemName:"checkmark")}}}.padding(.vertical,2)
             }
@@ -309,9 +322,11 @@ struct Matchday:View {
         let active:Bool
     }
     private let isTabSelected:Bool
-    init(launchUpdateAnswered:Binding<Bool> = .constant(true), isTabSelected:Bool = true){
+    private let openFixtures:()->Void
+    init(launchUpdateAnswered:Binding<Bool> = .constant(true), isTabSelected:Bool = true, openFixtures:@escaping ()->Void = {}){
         _launchUpdateAnswered=launchUpdateAnswered
         self.isTabSelected=isTabSelected
+        self.openFixtures=openFixtures
     }
     var body:some View{
         ScrollView {
@@ -364,12 +379,22 @@ struct Matchday:View {
         .navigationTitle(l.club(l.clubID)?.name(l.language) ?? l.tr("比赛日","Matchday","マッチデー")).navigationBarTitleDisplayMode(.inline)
     }
 
+    /// A real button to the full fixture list, instead of text that points at another tab.
     private var simulateAnyMatch:some View {
-        VStack(alignment:.leading,spacing:6) {
-            SectionTitle(title:l.tr("想先踢哪一场？","Play any fixture","好きな試合をプレイ"),systemImage:"play.rectangle.on.rectangle")
-            Text(l.tr("不用等真实开球，任何一场比赛都可以随时模拟，每场一次。打开“模拟”标签页选择比赛。","No need to wait for kickoff: every fixture can be simulated at any time, once each. Choose one in the Simulate tab.","実際のキックオフを待たずに、どの試合もいつでも1回シミュレーションできます。「シミュレーション」タブで選んでください。"))
-                .font(.caption).foregroundStyle(Ink.quiet)
-        }.card()
+        Button(action:openFixtures) {
+            HStack(spacing:12) {
+                Image(systemName:"calendar").font(.title3.weight(.semibold)).foregroundStyle(Ink.green)
+                    .frame(width:36,height:36).background(Ink.green.opacity(0.12),in:RoundedRectangle(cornerRadius:9))
+                VStack(alignment:.leading,spacing:2) {
+                    Text(l.tr("踢其他场次","Play another fixture","他の試合をプレー")).font(.headline)
+                    Text(l.tr("全部 38 轮任选，每场可模拟一次","Any of the 38 matchdays, once per fixture","全38節から選択、各試合1回"))
+                        .font(.caption).foregroundStyle(Ink.quiet)
+                }
+                Spacer(minLength:4)
+                Image(systemName:"chevron.forward").font(.caption.bold()).foregroundStyle(Ink.quiet)
+            }.foregroundStyle(Ink.black).contentShape(Rectangle())
+        }.buttonStyle(.plain).card()
+            .accessibilityIdentifier("matchday.allFixtures")
     }
     private func upcomingList(_ fixtures:[Fixture],team:Club)->some View {
         VStack(alignment:.leading,spacing:4) {
@@ -476,8 +501,24 @@ struct Matchday:View {
                     FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
                         .accessibilityIdentifier("matchday.start")
                     if action == .start {
+                        // The pre-match screen is the second step of every matchday, so it
+                        // gets a visible button rather than only the tappable pitch below.
+                        NavigationLink { LineupView(club:team,fixtureID:f.id) } label: {
+                            HStack(spacing:8) {
+                                Image(systemName:"rectangle.3.group")
+                                Text(l.tr("首发与战术","Starting XI & tactics","先発と戦術"))
+                                Spacer(minLength:4)
+                                Text(l.draft(team.id).shape).monospacedDigit().foregroundStyle(Ink.leaf)
+                                Image(systemName:"chevron.forward").font(.caption.bold())
+                            }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal,14).frame(maxWidth:.infinity,minHeight:44)
+                            .background(.white.opacity(0.1),in:RoundedRectangle(cornerRadius:10))
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityIdentifier("matchday.lineup")
                         Text(l.tr("随时可以开始，每场比赛只能模拟一次。","Start any time. Each fixture can be simulated once.","いつでも開始できます。各試合のシミュレーションは1回だけです。"))
                             .font(.caption).foregroundStyle(.white.opacity(0.72))
+                        TipCard(.matchdayStart,text:l.tr("第一次来？先点「首发与战术」排好阵容，再点「开始模拟」。右上角 ? 有完整说明。","New here? Set up your Starting XI & tactics first, then tap Start simulation. The ? at the top explains everything.","初めての方は「先発と戦術」で準備してから「シミュレーション開始」を。右上の ? で詳しく説明しています。"),dark:true)
                     }
                 }.padding(.horizontal,12).padding(.bottom,12).padding(.top,4)
             }
@@ -563,7 +604,7 @@ private struct MatchdayLineupBoard: View {
                     NavigationLink { LineupView(club:club,fixtureID:fixture) } label: {
                         Color.clear.contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                        .accessibilityLabel(league.tr("调整首发", "Edit starting XI", "先発を変更"))
+                        .accessibilityLabel(league.tr("首发与战术", "Starting XI & tactics", "先発と戦術"))
                 }
             }
             .task(id: LineupKey(club:club.id, language:league.language.resolved, rosterHash:league.book?.rosterHash,
@@ -614,7 +655,7 @@ private struct FixtureActionButton:View {
         case .lineup:
             if let team=l.club(l.clubID) {
                 NavigationLink{LineupView(club:team,fixtureID:f.id)}label:{
-                    Label(l.tr("安排首发","Select starting XI","先発を選ぶ"),systemImage:"rectangle.3.group")
+                    Label(l.tr("首发与战术","Starting XI & tactics","先発と戦術"),systemImage:"rectangle.3.group")
                 }
             }
         case .replay: ReplayLink(id:f.id)
@@ -755,7 +796,7 @@ struct Crest: View {
         }
     }
 }
-enum SeasonSection:Int {case fixtures, tables, news, power}
+enum SeasonSection:Int {case tables, news, power}
 
 private struct SeasonView:View {
     @EnvironmentObject private var l:LeagueStore
@@ -768,7 +809,6 @@ private struct SeasonView:View {
 
     @ViewBuilder private var sectionContent:some View {
         switch section {
-        case .fixtures: ScheduleView()
         case .tables: TablesView()
         case .power: PowerRankingView()
         case .news:
@@ -786,17 +826,18 @@ private struct SeasonView:View {
     var body:some View{
         VStack(spacing:0) {
             HStack(spacing:0) {
-                sectionTab(.fixtures, title:l.tr("赛程","Fixtures","日程"))
                 sectionTab(.tables, title:l.tr("榜单","Tables","順位表"))
                 sectionTab(.power, title:l.tr("实力榜","Power","戦力"))
                 sectionTab(.news, title:l.tr("新闻","News","ニュース"))
+                HelpButton(topic:.tables).labelStyle(.iconOnly).font(.title3)
+                    .frame(minWidth:44,minHeight:44)
             }
             .padding(.horizontal,8)
             .background(Ink.paper)
             Divider()
             sectionContent.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
         }
-        .navigationTitle(l.tr("赛季","Season","シーズン"))
+        .navigationTitle(l.tr("联赛","League","リーグ"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden,for:.navigationBar)
     }
@@ -818,35 +859,6 @@ private struct SeasonView:View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-struct ScheduleView:View{
-    @EnvironmentObject var l:LeagueStore
-    @SceneStorage("schedule.round.2026-27") private var selectedRound=0
-    @SceneStorage("schedule.myClubOnly") private var teamOnly=false
-    private var round:Int {selectedRound==0 ? (l.nextFixture?.round ?? 1):selectedRound}
-    var body:some View{
-        List{
-            Section {
-            ForEach((l.book?.fixtures ?? []).filter{$0.round==round && (!teamOnly||[$0.home,$0.away].contains(l.clubID))}){f in
-                NavigationLink{FixtureView(id:f.id)}label:{SimulationRow(fixture:f)}
-            }
-            } header: {
-                Menu {
-                    Picker(l.tr("轮次","Matchday","節"),selection:Binding(get:{round},set:{selectedRound=$0})){
-                        ForEach(1...38,id:\.self){Text(l.tr("第 \($0) 轮","Matchday \($0)","第\($0)節")).tag($0)}
-                    }
-                    Toggle(l.tr("只看我的球队","My club only","担当クラブのみ"),isOn:$teamOnly)
-                } label: {
-                    HStack {
-                        Text(l.tr("第 \(round) 轮","Matchday \(round)","第\(round)節"))
-                        if teamOnly {Text(l.tr("我的球队","My club","担当クラブ"))}
-                        Image(systemName:"chevron.down").font(.caption)
-                        Spacer()
-                    }.font(.subheadline.weight(.semibold)).frame(minHeight:44).contentShape(Rectangle())
-                }.textCase(nil)
-            }
-        }.listStyle(.plain)
     }
 }
 struct FixtureView:View{
@@ -937,6 +949,7 @@ struct MyClubView:View {
         .navigationTitle(league.club(league.clubID)?.name(league.language) ?? league.tr("我的球队","My Club","クラブ"))
         .searchable(text:$search,placement:.navigationBarDrawer(displayMode:.automatic),prompt:league.tr("搜索本队球员","Find a squad player","所属選手を検索"))
         .toolbar {
+            ToolbarItem(placement:.topBarTrailing) { HelpButton(topic:.squad) }
             ToolbarItem(placement:.topBarTrailing) {
                 Menu {
                     Button(league.tr("更换执教球队","Change managed club","担当クラブを変更")) { destination = .change }
@@ -957,7 +970,7 @@ struct MyClubView:View {
             HStack(spacing:10) {
                 Crest(club:club,size:40)
                 VStack(alignment:.leading,spacing:2) {
-                    Text(league.tr("阵型与首发","Formation & starting XI","フォーメーション・先発")).font(.headline)
+                    Text(league.tr("首发与战术","Starting XI & tactics","先発と戦術")).font(.headline)
                     Text(league.tr("登记球员 \(squad.count) 人","\(squad.count) registered players","登録選手 \(squad.count) 人")).font(.caption)
                 }
                 Spacer(minLength:4)
@@ -1024,20 +1037,23 @@ struct RosterView:View{
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(club.name(l.language)).searchable(text:$search,prompt:l.tr("搜索球员","Find a player","選手を検索"))
             .toolbar {
+                // One labelled menu for every way to look at the squad.
                 ToolbarItem(placement:.topBarTrailing) {
                     Menu {
-                        Picker(l.tr("排序","Sort","並べ替え"),selection:$sort){
-                            ForEach(RosterSort.allCases){Text($0.title(l)).tag($0)}
+                        Picker(l.tr("显示方式","View","表示"),selection:Binding(get:{cards},set:{v in withAnimation{cards=v}})){
+                            Label(l.tr("列表","List","リスト"),systemImage:"list.bullet").tag(false)
+                            Label(l.tr("球星卡","Player cards","選手カード"),systemImage:"square.grid.3x2").tag(true)
+                        }.pickerStyle(.inline)
+                        if !cards {
+                            Picker(l.tr("排序","Sort","並べ替え"),selection:$sort){
+                                ForEach(RosterSort.allCases){Text($0.title(l)).tag($0)}
+                            }.pickerStyle(.inline)
                         }
                         NavigationLink{SquadDepthView(club:club)}label:{Label(l.tr("阵容深度","Squad depth","選手層"),systemImage:"square.stack.3d.up")}
-                    } label: { Image(systemName:"arrow.up.arrow.down.circle") }
-                    .accessibilityLabel(l.tr("排序与阵容深度","Sort and depth","並べ替えと選手層"))
-                }
-                ToolbarItem(placement:.topBarTrailing) {
-                    Button { withAnimation{cards.toggle()} } label: {
-                        Image(systemName:cards ? "list.bullet" : "square.grid.3x2.fill")
+                    } label: {
+                        Label(l.tr("显示与排序","View & sort","表示と並べ替え"),systemImage:"line.3.horizontal.decrease.circle")
                     }
-                    .accessibilityLabel(cards ? l.tr("列表","List","リスト") : l.tr("球星卡","Player cards","選手カード"))
+                    .accessibilityIdentifier("roster.options")
                 }
             }
     }
@@ -1127,14 +1143,17 @@ struct LineupView:View{
     var fixtureID:String?=nil
     @State private var draft=Draft()
     @State private var readiness:[String:LineupReadiness]=[:]
+    /// The screen is split like a manager game's team screen: XI, bench, tactics.
+    private enum Page:Hashable { case xi, bench, tactics }
+    @State private var page:Page = .xi
     private struct ReadinessSnapshot:Equatable {
         let players:[LineupFitnessInput]
         let kickoff:Double?
         let clockBucket:Int
     }
-    var people:[Player]{(l.book?.players ?? []).filter{$0.club==club.id}}
+    var people:[Player]{l.seasonSquad(club.id,before:fixtureID)}
     private func eligible(_ p:Player)->Bool{
-        p.number.map{(1...99).contains($0)}==true && !["out","suspended"].contains(p.availability)
+        p.number.map{(1...99).contains($0)}==true && !["out","suspended"].contains(p.availability) && p.seasonAbsence==nil
     }
     var reserves:[Player]{
         let starting=Set(people.filter{draft.ids.contains($0.id)}.compactMap(\.number))
@@ -1166,6 +1185,10 @@ struct LineupView:View{
     private func condition(_ p:Player)->String{
         readiness[p.id]?.label(l.language) ?? l.tr("体能 —","Fitness —","体力 —")
     }
+    /// Who is missing this fixture because of an earlier simulated match.
+    var seasonAbsent:[Player]{
+        people.filter{$0.seasonAbsence != nil}.sorted{($0.number ?? 100,$0.id)<($1.number ?? 100,$1.id)}
+    }
     private func selectionDetail(_ p:Player)->String{
         [positionName(p.role,l:l),condition(p),selectionTrait(p,l.language)].compactMap{$0}.joined(separator:" · ")
     }
@@ -1187,16 +1210,9 @@ struct LineupView:View{
             lineupForm(kickoff:kickoff).onChange(of:snapshot,initial:true){_,snapshot in
                 readiness=l.lineupReadiness(snapshot.players,at:snapshot.kickoff ?? observedAt,observedAt:observedAt)
             }
-        }.navigationTitle(l.tr("首发阵容","Starting XI","先発選択")).navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement:.topBarTrailing) {
-            Menu {
-                Picker(l.tr("阵型","Formation","フォーメーション"),selection:Binding(get:{draft.shape},set:applyShape)){
-                    ForEach(shapes,id:\.self){Text($0)}
-                }
-            } label: { HStack(spacing:3){Text(draft.shape).monospacedDigit();Image(systemName:"chevron.down").font(.caption2)} }
-            .accessibilityLabel(l.tr("阵型","Formation","フォーメーション")).accessibilityValue(draft.shape)
-        }}
-        .onAppear{draft=l.draft(club.id);draft.ids=l.lineup(club.id,draft)}
+        }.navigationTitle(l.tr("首发与战术","Starting XI & tactics","先発と戦術")).navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement:.topBarTrailing) { HelpButton(topic:.lineup) } }
+        .onAppear{draft=l.draft(club.id);draft.ids=l.lineup(club.id,draft,before:fixtureID)}
     }
     private func applyShape(_ shape:String) {
         let roles=Dictionary(people.map{($0.id,$0.role)},uniquingKeysWith:{a,_ in a})
@@ -1244,19 +1260,62 @@ struct LineupView:View{
         let changed=TeamInstructions.keys.filter{i[$0] != 0}.map{text.option($0,i[$0])}
         return changed.isEmpty ? l.tr("均衡","Balanced","標準") : changed.joined(separator:" · ")
     }
+    /// The formation as a labelled button on the board, where a manager looks for it.
+    private var formationMenu:some View{
+        Menu {
+            Picker(l.tr("阵型","Formation","フォーメーション"),selection:Binding(get:{draft.shape},set:applyShape)){
+                ForEach(shapes,id:\.self){Text($0)}
+            }
+        } label: {
+            HStack(spacing:5){
+                Text(l.tr("阵型","Formation","フォーメーション")).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
+                Text(draft.shape).font(.subheadline.weight(.heavy).monospacedDigit()).foregroundStyle(Ink.leaf)
+                Image(systemName:"chevron.down").font(.caption2.bold()).foregroundStyle(Ink.leaf)
+            }
+            .padding(.horizontal,10).frame(minHeight:34)
+            .background(.white.opacity(0.12),in:Capsule())
+            .contentShape(Capsule())
+        }
+        .accessibilityLabel(l.tr("阵型","Formation","フォーメーション")).accessibilityValue(draft.shape)
+        .accessibilityIdentifier("lineup.formation")
+    }
     private func lineupForm(kickoff:Double?)->some View{
         List{
             Section {
                 VStack(alignment:.leading,spacing:4) {
-                    HStack(alignment:.firstTextBaseline) {
-                        Text(club.name(l.language)).font(.headline.weight(.heavy))
+                    HStack(alignment:.center) {
+                        VStack(alignment:.leading,spacing:1) {
+                            Text(club.name(l.language)).font(.headline.weight(.heavy))
+                            Text(l.tr("首发 \(draft.ids.compactMap{$0}.count)/11","\(draft.ids.compactMap{$0}.count)/11 starters","先発 \(draft.ids.compactMap{$0}.count)/11"))
+                                .font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.75))
+                        }
                         Spacer(minLength:8)
-                        Text("\(draft.ids.compactMap{$0}.count) / 11").font(.subheadline.weight(.semibold).monospacedDigit())
-                            .accessibilityLabel(l.tr("已选首发 \(draft.ids.compactMap{$0}.count) 人","\(draft.ids.compactMap{$0}.count) of 11 starters selected","先発 \(draft.ids.compactMap{$0}.count) 人選択済み"))
-                    }.foregroundStyle(.white).padding(.horizontal,12).padding(.top,6)
+                        formationMenu
+                    }.foregroundStyle(.white).padding(.horizontal,12).padding(.top,8)
                     FormationBoard(shape:draft.shape,numbers:draft.ids.map{id in people.first{$0.id==id}?.number},color:club.homeKit)
                 }.background(Ink.forest).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
             }
+            Section {
+                Picker(l.tr("分区","Section","区分"),selection:$page){
+                    Text(l.tr("首发","Starting XI","先発")).tag(Page.xi)
+                    Text(l.tr("替补","Bench","ベンチ")).tag(Page.bench)
+                    Text(l.tr("战术","Tactics","戦術")).tag(Page.tactics)
+                }.pickerStyle(.segmented).labelsHidden()
+                    .accessibilityIdentifier("lineup.page")
+                    .listRowSeparator(.hidden)
+                if page == .xi {
+                    TipCard(.lineupTap,text:l.tr("点任意一个位置换人；改动自动保存，开球时生效。","Tap any position to change the player. Changes save automatically and apply at kickoff.","ポジションをタップして選手を変更します。変更は自動保存され、キックオフ時に反映されます。"))
+                        .listRowSeparator(.hidden)
+                }
+            }
+            switch page {
+            case .xi: startingSections(kickoff:kickoff)
+            case .bench: benchSection
+            case .tactics: preMatchInstructions
+            }
+        }.listStyle(.plain)
+    }
+    @ViewBuilder private func startingSections(kickoff:Double?)->some View{
             let lines=formationLines(draft.shape)
             ForEach(lines.indices,id:\.self){line in
                 Section(formationLineName(line,count:lines.count,l:l)){
@@ -1280,13 +1339,41 @@ struct LineupView:View{
                                 if let current{Text(selectionDetail(current)).font(.caption.monospacedDigit()).foregroundStyle(Ink.quiet)}
                             }
                             Spacer()
-                            Image(systemName:"chevron.up.chevron.down").font(.caption).foregroundStyle(Ink.green)
+                            HStack(spacing:3){
+                                Text(l.tr("更换","Change","変更")).font(.caption.weight(.semibold))
+                                Image(systemName:"chevron.up.chevron.down").font(.caption2)
+                            }.foregroundStyle(Ink.green)
                         }.frame(minHeight:44)
                     }
+                    .accessibilityHint(l.tr("选择这个位置的球员","Choose the player for this position","このポジションの選手を選ぶ"))
                 }
                 }
             }
-            Section(l.tr("替补席","Substitutes","ベンチ")){
+            if !seasonAbsent.isEmpty {
+                Section(l.tr("缺阵（模拟赛季）","Unavailable (simulated season)","欠場（シミュレーションシーズン）")){
+                    ForEach(seasonAbsent){p in
+                        HStack(spacing:12){
+                            SquadNumber(number:p.number,keeper:p.role=="GK")
+                            VStack(alignment:.leading,spacing:2){
+                                Text(p.name(l.language)).font(.body.weight(.semibold))
+                                Text(seasonAbsenceText(p,l:l)).font(.caption).foregroundStyle(Ink.quiet)
+                            }
+                        }.accessibilityElement(children:.combine)
+                    }
+                }
+            }
+            NavigationLink(l.tr("球员资料、特点与伤停","Player profiles, traits & availability","選手の詳細・特徴・出場可否")){RosterView(club:club)}
+            Section {
+                if let kickoff {
+                    let time=l.language.kickoffLabel(kickoff)
+                    Text(l.tr("按 \(time) 开球时估计体能（0–100）。— 表示资料不足。","Estimated fitness at kickoff (\(time)), 0–100. A dash means insufficient data.","\(time) のキックオフ時点の推定体力（0–100）。資料不足は「—」で表示します。"))
+                }else{
+                    Text(l.tr("显示当前估计体能（0–100）。— 表示资料不足。","Current estimated fitness, 0–100. A dash means insufficient data.","現在の推定体力（0–100）。資料不足は「—」で表示します。"))
+                }
+            }.font(.footnote).foregroundStyle(.secondary)
+    }
+    private var benchSection:some View{
+            Section{
                 Toggle(l.tr("自动选择替补","Automatic bench","控えを自動選択"),isOn:Binding(get:{draft.bench==nil},set:{on in draft.bench=on ? nil:initialManualBench();save()}))
                 if let ids=draft.bench{
                     Text("\(ids.count) / 15").font(.caption.monospacedDigit())
@@ -1301,19 +1388,24 @@ struct LineupView:View{
                         ForEach(reserves){p in benchLabel(p)}
                     }
                 }
+            }header:{
+                Text(l.tr("替补席","Substitutes","ベンチ"))
+            }footer:{
+                Text(l.tr("自动模式由系统选出替补；关闭后可以自己勾选，最多 15 人。","Automatic lets the app pick the bench. Turn it off to choose up to 15 yourself.","自動ではアプリが控えを選びます。オフにすると最大15人を自分で選べます。"))
             }
-            preMatchInstructions
-            NavigationLink(l.tr("球员资料、特点与伤停","Player profiles, traits & availability","選手の詳細・特徴・出場可否")){RosterView(club:club)}
-            Section {
-                if let kickoff {
-                    let time=l.language.kickoffLabel(kickoff)
-                    Text(l.tr("按 \(time) 开球时估计体能（0–100）。— 表示资料不足。","Estimated fitness at kickoff (\(time)), 0–100. A dash means insufficient data.","\(time) のキックオフ時点の推定体力（0–100）。資料不足は「—」で表示します。"))
-                }else{
-                    Text(l.tr("显示当前估计体能（0–100）。— 表示资料不足。","Current estimated fitness, 0–100. A dash means insufficient data.","現在の推定体力（0–100）。資料不足は「—」で表示します。"))
-                }
-            }.font(.footnote).foregroundStyle(.secondary)
-        }.listStyle(.plain)
     }
+}
+/// Why a player misses a fixture of the simulated season.
+@MainActor func seasonAbsenceText(_ p:Player,l:LeagueStore)->String{
+    if p.seasonAbsence=="suspended" {
+        let n=p.bannedMatches ?? 1
+        return l.tr("停赛 · 还需停 \(n) 场","Suspended · \(n) more match\(n==1 ? "":"es")","出場停止・残り\(n)試合")
+    }
+    if let until=p.absentUntil {
+        let date=Date(timeIntervalSince1970:until).formatted(.dateTime.month().day().locale(l.language.locale))
+        return l.tr("模拟比赛中受伤 · 预计 \(date) 复出","Injured in a simulated match · back around \(date)","シミュレーション試合で負傷・\(date)頃に復帰見込み")
+    }
+    return l.tr("缺阵","Unavailable","欠場")
 }
 func formationLines(_ shape:String)->[Range<Int>]{
     var slot=0

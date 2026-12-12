@@ -40,8 +40,9 @@ struct SquadDepthView: View {
 
     var body: some View {
         let draft = l.draft(club.id)
-        let starters = Set(l.lineup(club.id, draft).compactMap { $0 })
-        let squad = (l.book?.players ?? []).filter { $0.club == club.id }
+        let next = l.upcomingFixtures(for: club.id, at: l.now).first?.id
+        let starters = Set(l.lineup(club.id, draft, before: next).compactMap { $0 })
+        let squad = l.seasonSquad(club.id, before: next)
         var needs: [String: Int] = [:]
         for line in formationLineRoles(draft.shape) { needs[line.role, default: 0] += line.slots }
         let roles = ["GK", "DF", "MF", "FW"]
@@ -62,7 +63,7 @@ struct SquadDepthView: View {
             }
             ForEach(roles, id: \.self) { role in
                 let group = RosterSort.rating.sorted(squad.filter { $0.role == role }, language: l.language)
-                let fit = group.filter { !["out", "suspended"].contains($0.availability) }
+                let fit = group.filter { !["out", "suspended"].contains($0.availability) && $0.seasonAbsence == nil }
                 let need = needs[role] ?? 0
                 Section {
                     ForEach(group) { p in
@@ -90,14 +91,14 @@ struct SquadDepthView: View {
     }
 
     private func depthRow(_ p: Player, starting: Bool) -> some View {
-        let unavailable = ["out", "suspended"].contains(p.availability)
+        let unavailable = ["out", "suspended"].contains(p.availability) || p.seasonAbsence != nil
         return HStack(spacing: 10) {
             Text(p.number.map(String.init) ?? "–").font(.subheadline.weight(.heavy).monospacedDigit())
                 .frame(minWidth: 28).foregroundStyle(Ink.forest)
             VStack(alignment: .leading, spacing: 1) {
                 Text(p.name(l.language)).font(.subheadline.weight(.semibold))
                     .strikethrough(unavailable)
-                Text(starting ? l.tr("首发", "Starter", "先発") : unavailable ? l.health(p.availability) : l.tr("替补", "Backup", "控え"))
+                Text(starting ? l.tr("首发", "Starter", "先発") : unavailable ? (p.seasonAbsence != nil ? seasonAbsenceText(p, l: l) : l.health(p.availability)) : l.tr("替补", "Backup", "控え"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(starting ? Ink.green : unavailable ? Color(hex: "92411C") : Ink.quiet)
             }

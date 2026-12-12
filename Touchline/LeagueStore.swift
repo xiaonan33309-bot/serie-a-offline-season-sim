@@ -39,7 +39,7 @@ struct PublicLeaderboard:Codable {
 
 @MainActor
 final class LeagueStore: ObservableObject {
-    @Published var book: Season? { didSet { tableCache.removeAll();leaderCache.removeAll();applyPlayerRatings() } }
+    @Published var book: Season? { didSet { tableCache.removeAll();leaderCache.removeAll();seasonSquadCache.removeAll();applyPlayerRatings() } }
     @Published var clubID = UserDefaults.standard.string(forKey:"club") ?? ""
     @Published var language = Language.preference(stored:UserDefaults.standard.string(forKey:"language"))
     /// Match speed for new simulations, and the last speed chosen in a match.
@@ -1067,7 +1067,9 @@ final class LeagueStore: ObservableObject {
                     let kept=drafts[i].ids.map{$0.flatMap{out.contains($0) ? nil:$0}}
                     drafts[i].ids=(try? vm.call("Device","draft",[try squad.object(),drafts[i].shape,try kept.object()],as:[String?].self)) ?? kept
                 }
-                drafts[i].bench=drafts[i].bench?.filter{!out.contains($0)}
+                // A substitute promoted into the XI leaves the explicit bench too.
+                let starting=Set(drafts[i].ids.compactMap{$0})
+                drafts[i].bench=drafts[i].bench?.filter{!out.contains($0) && !starting.contains($0)}
             }
             let start=now
             let form:[[String:Double]]=try vm.call("Feeds","teamForm",[try checked.object(),try (book?.fixtures ?? []).object(),try (book?.clubs ?? []).object(),start,book?.season ?? ""])

@@ -56,10 +56,18 @@ test('an injury that forces a player off keeps them out for a lay-off drawn from
 });
 
 test('simulated minutes feed the next fixture\'s fitness, and absent players cannot be picked',()=>{
-  const simulated={F0:[row('p',{},{entered:0,exited:null}),row('s',{},{started:false,entered:70,exited:null})]};
+  // Report entry and exit times are match seconds; minutes come from the report's own count.
+  const simulated={F0:[row('p',{minutes:62},{entered:0,exited:3700}),row('s',{minutes:20},{started:false,entered:4200,exited:null}),
+    row('u',{},{started:false,appeared:false,entered:null})]};
   const effect=run('F1',simulated);
-  assert.deepEqual(effect.p.simulatedAppearances.map(a=>a.minutes),[90]);
+  assert.deepEqual(effect.p.simulatedAppearances.map(a=>a.minutes),[62]);
   assert.deepEqual(effect.s.simulatedAppearances.map(a=>a.minutes),[20]);
+  // An unused substitute's rest replaces a real appearance on the same date.
+  assert.deepEqual(effect.u.simulatedAppearances.map(a=>a.minutes),[0]);
+  const at=fixtures[1].kickoff,f0=fixtures[0].kickoff;
+  const rested=Engine.fitnessProfile({role:'MF',recentAppearances:[{kickoff:f0,minutes:90}],simulatedAppearances:effect.u.simulatedAppearances},at,f0+day);
+  const worked=Engine.fitnessProfile({role:'MF',recentAppearances:[{kickoff:f0,minutes:90}]},at,f0+day);
+  assert.ok(rested.estimatedReadiness>worked.estimatedReadiness,`${rested.estimatedReadiness} ${worked.estimatedReadiness}`);
   const kickoff=fixtures[1].kickoff;
   const tired=Engine.fitnessProfile({role:'MF',simulatedAppearances:[{kickoff:kickoff-3*day,minutes:90}]},kickoff,kickoff-30*day);
   const fresh=Engine.fitnessProfile({role:'MF',simulatedAppearances:[{kickoff:kickoff-13*day,minutes:90}]},kickoff,kickoff-30*day);

@@ -54,3 +54,34 @@ test('a paused fast match resumes at the same match second and keeps its speed',
   assert.equal(Device.tick(f.id,begin+5100).elapsed,1600);
   Device.release(f.id);
 });
+
+test('the clock stands still while the lineup screen is open, and commands apply at the held moment',()=>{
+  Device.restore(start(4));
+  assert.equal(Device.tick(f.id,begin+300).elapsed,1200);
+  const held=Device.hold(f.id,begin+300,true);
+  assert.equal(held.elapsed,1200);
+  assert.equal(Device.tick(f.id,begin+900).elapsed,1200);
+  assert.throws(()=>Device.finishTime(f.id),/paused/);
+  const view=Device.command(f.id,begin+900,0,'shape','3-5-2');
+  assert.equal(view.elapsed,1200);assert.equal(view.teams[0].shape,'3-5-2');
+  const saved=JSON.parse(Device.save(f.id));
+  assert.equal(saved.hold,begin+1200);
+  const released=Device.hold(f.id,begin+950,false);
+  assert.equal(released.elapsed,1200);
+  assert.equal(Device.tick(f.id,begin+1000).elapsed,1400);
+  assert.equal(JSON.parse(Device.save(f.id)).hold,undefined);
+  assert.equal(Device.hold(f.id,begin+1000,false).elapsed,1400);
+  assert.equal(Device.tick(f.id,begin+1000).teams[0].shape,'3-5-2');
+  Device.release(f.id);
+});
+
+test('leaving the match while the lineup screen is open pauses at the held moment',()=>{
+  Device.restore(start(4));
+  Device.hold(f.id,begin+300,true);
+  const paused=JSON.parse(Device.interrupt(f.id,begin+700));
+  assert.equal(paused.hold,undefined);assert.equal(paused.pausedAt,begin+1200);
+  const resumed=JSON.parse(Device.resume(f.id,begin+5000,f));
+  Device.restore(JSON.stringify(resumed));
+  assert.equal(Device.tick(f.id,begin+5100).elapsed,1600);
+  Device.release(f.id);
+});

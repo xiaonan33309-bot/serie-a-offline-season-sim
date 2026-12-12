@@ -77,6 +77,10 @@ struct MatchRoom:View{
                 Text(l.tr("真实开球时间已过，现在退出会作废这场模拟。","Real kickoff has passed. Leaving now discards this unfinished match.","実際のキックオフを過ぎました。退出するとこの試合は無効になります。"))
             }
         }
+        .onChange(of:panel){_,entry in
+            // Editing the lineup or instructions stops the clock; closing the sheet restarts it.
+            l.holdMatch(entry == .lineup || entry == .instructions)
+        }
         .sheet(item:$panel){entry in
             if let g=matchDisplay.game{
                 NavigationStack{

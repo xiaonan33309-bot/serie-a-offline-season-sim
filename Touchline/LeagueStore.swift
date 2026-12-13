@@ -1159,6 +1159,9 @@ final class LeagueStore: ObservableObject {
             holdMatch(false)
         }catch{closeRoom(id);notice=error.localizedDescription}
     }
+    /// A sheet in the match room showed the notice inline, so it is not shown again.
+    /// If the failure closed the match room, the notice stays for the screen below.
+    func consumeMatchNotice() { if live != nil { notice="" } }
     func leaveGame() {
         guard let id=visibleID else{return}
         do {

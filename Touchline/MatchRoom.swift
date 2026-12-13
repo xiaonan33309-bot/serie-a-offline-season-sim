@@ -482,12 +482,12 @@ struct MatchLineupView: View {
         let moves=committed
         if shape != team.shape || moves != base || layout != team.layout {
             guard let value=try? LineupCommand(shape:shape,ids:moves,layout:layout).object(),l.command("lineup",value) else{
-                error=l.message(l.notice);l.notice="";return
+                error=l.message(l.notice);l.consumeMatchNotice();return
             }
         }
         if !pairs.isEmpty {
             guard l.command("sub",pairs.map(\.payload)) else{
-                error=l.message(l.notice);l.notice="";return
+                error=l.message(l.notice);l.consumeMatchNotice();return
             }
         }
         dismiss()
@@ -972,7 +972,7 @@ struct MatchInstructionsView: View {
             ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}
             ToolbarItem(placement:.confirmationAction){
                 Button(l.tr("确认","Confirm","確定")){
-                    if l.command("instructions",current.payload){dismiss()}else{error=l.message(l.notice);l.notice=""}
+                    if l.command("instructions",current.payload){dismiss()}else{error=l.message(l.notice);l.consumeMatchNotice()}
                 }.disabled(draft==nil || draft==team?.instructions)
                     .accessibilityIdentifier("instructions.apply")
             }

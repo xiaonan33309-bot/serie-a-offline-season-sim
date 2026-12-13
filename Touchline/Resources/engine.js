@@ -1898,8 +1898,14 @@ function action(s){
         if(won)s.events.at(-1).move=won;
         if(s.defence)s.events.at(-1).ownX=Math.round(105-own.x);
         // A ball cut out in the defenders' own box can go behind for a corner.
-        if(P?.engine.cornerWin!==undefined&&!interceptor.keeper&&own.x>=88.5&&Math.abs(own.y-34)<=20.16&&random(s)<P.engine.cornerClear){
-          awardCorner(s,side,flip(target,dir).y);dead=true;
+        // Wyscout Serie A 2017/18: two thirds of corners follow a defender's touch or clearance and
+        // a fifth a duel, often from crosses and by the corner flag; saved or blocked shots give an
+        // eighth. setPieces.corner.cross adds the chance for a cut-out cross, .wide for balls won
+        // wide of the box near the defenders' own goal line (both off unless set).
+        const E=P?.engine,SC=s.setPieces?.corner,inBox=own.x>=88.5&&Math.abs(own.y-34)<=20.16,wideLine=own.x>=88.5&&Math.abs(own.y-34)>20.16;
+        if(E?.cornerWin!==undefined&&!interceptor.keeper&&(inBox||wideLine)){
+          const chance=inBox?E.cornerClear+(pick.cross?SC?.cross??0:0):SC?.wide??0;
+          if(chance>0&&random(s)<chance){awardCorner(s,side,flip(target,dir).y);dead=true}
         }
       }
     }

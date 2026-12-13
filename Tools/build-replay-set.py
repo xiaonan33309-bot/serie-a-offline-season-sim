@@ -213,9 +213,9 @@ def team_stats(e):
     return g
 
 
-def main(data, out):
-    e = pd.read_csv(f'{data}/events_Italy.csv.gz', dtype={'tags': str, 'role': str})
-    m = pd.read_csv(f'{data}/matches_Italy.csv.gz')
+def main(data, out, league='Italy'):
+    e = pd.read_csv(f'{data}/events_{league}.csv.gz', dtype={'tags': str, 'role': str})
+    m = pd.read_csv(f'{data}/matches_{league}.csv.gz')
     lu, minutes = lineups(e, m)
     players = player_table(e, minutes)
     attrs = attributes(players)
@@ -272,4 +272,5 @@ def main(data, out):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else f'{HERE}/replay-set.json')
+    # Optional third argument: another 2017/18 league (England, Spain, Germany, France) for validation sets.
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else f'{HERE}/replay-set.json', sys.argv[3] if len(sys.argv) > 3 else 'Italy')

@@ -4,7 +4,8 @@
 // team statistics by club so runs split across workers can be added up.
 import fs from 'node:fs';
 
-export const R=JSON.parse(fs.readFileSync(new URL('./replay-set.json',import.meta.url)));
+// REPLAY_SET=path replays another league's 2017/18 set (validation only, Tools/build-replay-set.py WY OUT League).
+export const R=JSON.parse(fs.readFileSync(process.env.REPLAY_SET||new URL('./replay-set.json',import.meta.url)));
 export const keys=['goals','shots','onTarget','passes','completed','crosses','corners','fouls','offsides','yellow','possession'];
 // Extra simulated keys (no real counterpart in the replay set): territory.
 const simOnly=['finalThirdPasses'];

@@ -56,11 +56,13 @@ function newSeason(state,p,season){
       t.homeAdv=(t.homeAdv??0)*(1-(p.homeRegress??0));t.seasonGames=0;
     }
   }
+  // This season's own scoring level (kSeasonMu) starts again from zero each season.
+  state.seasonMu=0;
   state.season=season;
 }
 function expected(state,h,a,league,p){
   // spread < 1 tempers lopsided matchups, which raw ratings overstate.
-  const mu=league===2?state.mu2:state.mu,home=(league===2?state.home2:state.home)+(h.homeAdv??0),s=p.spread??1;
+  const mu=(league===2?state.mu2:state.mu+(state.seasonMu??0)),home=(league===2?state.home2:state.home)+(h.homeAdv??0),s=p.spread??1;
   const form=t=>(p.streak??0)*clamp(t.run??0,-5,5)/5;
   return [Math.exp(mu+home+s*(h.att+a.def)+form(h)-form(a)),Math.exp(mu+s*(a.att+h.def)+form(a)-form(h))];
 }
@@ -70,14 +72,20 @@ function update(state,p,m){
   const h=team(state,p,m.home,m.league),a=team(state,p,m.away,m.league);
   const [lh,la]=expected(state,h,a,m.league,p);
   // Cap the residual so one 7-0 does not rewrite a club.
-  const eh=clamp(Math.min(m.hg,p.cap)-lh,-3,3),ea=clamp(Math.min(m.ag,p.cap)-la,-3,3);
+  // Shots on target say more about a side's quality than its goals (a goal is a rare,
+  // noisy event): where the match has them, the rating learns from a blend of goals and
+  // shots on target x their average conversion (shotWeight, shotGoal; 0 = goals only).
+  const w=Number.isFinite(m.hst)&&Number.isFinite(m.ast)?p.shotWeight??0:0;
+  const gh=w?(1-w)*Math.min(m.hg,p.cap)+w*(p.shotGoal??.29)*m.hst:Math.min(m.hg,p.cap);
+  const ga=w?(1-w)*Math.min(m.ag,p.cap)+w*(p.shotGoal??.29)*m.ast:Math.min(m.ag,p.cap);
+  const eh=clamp(gh-lh,-3,3),ea=clamp(ga-la,-3,3);
   // New and promoted clubs learn faster until a dozen matches establish them.
   const rate=t=>p.k*(1+p.kNew*Math.exp(-(t.seasonGames||0)/p.kNewGames));
   const kh=rate(h),ka=rate(a);
   h.att+=kh*eh*p.attackShare;a.def+=ka*eh*(1-p.attackShare);
   a.att+=ka*ea*p.attackShare;h.def+=kh*ea*(1-p.attackShare);
   if(m.league===2){state.mu2+=p.kMu*(eh+ea)/2;state.home2+=p.kHome*(eh-ea)/2}
-  else{state.mu+=p.kMu*(eh+ea)/2;state.home+=p.kHome*(eh-ea)/2}
+  else{state.mu+=p.kMu*(eh+ea)/2;state.home+=p.kHome*(eh-ea)/2;if(p.kSeasonMu)state.seasonMu=clamp((state.seasonMu??0)+p.kSeasonMu*(eh+ea)/2,-.2,.2)}
   if(p.kTeamHome)h.homeAdv=clamp((h.homeAdv??0)+p.kTeamHome*(eh-ea)/2,-.3,.3);
   const run=(t,r)=>{t.run=r>0?Math.max(0,t.run??0)+1:r<0?Math.min(0,t.run??0)-1:0};
   run(h,Math.sign(m.hg-m.ag));run(a,Math.sign(m.ag-m.hg));
@@ -119,7 +127,8 @@ function predict(state,p,home,away,league=1){
 }
 function decodeHistory(history){
   const names=history.teams;
-  return history.matches.map(([day,h,a,hg,ag,league])=>({day,home:names[h],away:names[a],hg,ag,league}));
+  // Optional per-match shots and shots on target (Serie A from football-data): [.., hs, as, hst, ast].
+  return history.matches.map(([day,h,a,hg,ag,league,hs,as,hst,ast])=>({day,home:names[h],away:names[a],hg,ag,league,...(Number.isFinite(hst)?{hs,as,hst,ast}:{})}));
 }
 // Replay the history, then this season's finished fixtures in date order. Each
 // fixture's forecast uses only results from earlier days, so a past fixture shows

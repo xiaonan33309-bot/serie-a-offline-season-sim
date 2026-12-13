@@ -1033,6 +1033,20 @@ function lineupEffect(players,ids,shape){
   return {attack:clamp(Math.sqrt(chosen.attack/best.attack),.85,1.05),
     conceding:clamp(((best.defence+.5)/(chosen.defence+.5))**.25,.97,1.1)};
 }
+// Rated line-ups (model.lineupModel): an eleven weaker than the club's best, in rating
+// standard deviations of its own outfield squad, scores less and concedes more. Fitted on
+// Serie A 2017/18 replayed with the real elevens (Tools/fit-lineup.py): log goals move about
+// .29 per sd of the eleven's mean against the opponent's. Symmetric, so two full-strength
+// sides keep the forecast.
+function ratedLineup(players,ids,shape){
+  const overall=p=>p?.ratings?.overall,byID=new Map(players.map(p=>[p.id,p]));
+  const xi=ids.map(id=>overall(byID.get(id))).filter(Number.isFinite);
+  const best=lineup(players,shape||'4-3-3').map(id=>overall(byID.get(id))).filter(Number.isFinite);
+  const outfield=players.filter(p=>p.role!=='GK').map(overall).filter(Number.isFinite);
+  if(xi.length<10||best.length<10||outfield.length<10)return null;
+  const mean=v=>v.reduce((a,b)=>a+b,0)/v.length,m=mean(outfield),sd=Math.sqrt(mean(outfield.map(v=>(v-m)**2)));
+  return sd>0?(mean(xi)-mean(best))/sd:null;
+}
 function make(input){
   const {f,clubs,players,drafts,now,seed,kits}=input;
   if(windowReason(f,now,false)!=='open')throw Error('window');
@@ -1073,6 +1087,13 @@ function make(input){
     if(effects.every(Boolean)){
       const goals=strengthInput.goals.map((g,i)=>g*effects[i].attack*effects[1-i].conceding);
       strengthInput={...strengthInput,goals,lineup:effects};
+    }else if(model.lineupModel?.version===1){
+      const dev=teams.map(t=>ratedLineup(Object.values(t.squad),t.ids,t.shape));
+      if(dev.every(Number.isFinite)&&dev.some(d=>Math.abs(d)>1e-9)){
+        const k=model.lineupModel.k??0,cap=model.lineupModel.cap??.3;
+        const goals=strengthInput.goals.map((g,i)=>g*Math.exp(clamp(k*(dev[i]-dev[1-i]),-cap,cap)));
+        strengthInput={...strengthInput,goals,lineup:dev.map(d=>({rated:+d.toFixed(3)}))};
+      }
     }
   }
   const strength=plan&&strengthPlan(strengthInput,model.strengthResponse);

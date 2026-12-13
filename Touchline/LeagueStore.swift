@@ -73,15 +73,16 @@ final class LeagueStore: ObservableObject {
     /// Nil when no sync is on screen (none running, finished or cancelled).
     @Published private(set) var openSync:OpenSyncProgress?
     private var openSyncTask:Task<Void,Never>?
-    /// The first sync after launch always runs; later returns to the app follow quickUpdateInterval.
+    /// Every open runs the full sync (scores and player data); a return within reopenInterval does not repeat it.
     private var launchSyncDone=false
     @Published private(set) var lastAutoUpdate: Date?
     private var autoUpdateStarted: Double = -.infinity
     private var lastFullUpdate: Date?
-    /// Sync policy, not a user setting: scores and kickoff times on every open
-    /// (at most every 10 minutes), squads and player profiles once a day, and the
-    /// optional Sportmonks account alongside the daily pass when connected.
+    /// Sync policy, not a user setting: every open refreshes scores, kickoff times, squads
+    /// and player data (user rule 2026-12-13; the cover has a cancel button). Background
+    /// refreshes in between still follow quickUpdateInterval and the daily full pass.
     static let quickUpdateInterval: Double = 600
+    static let reopenInterval: Double = 60
     static let fullUpdateInterval: Double = 86_400
     @Published var syncing=false
     @Published private(set) var localPlayerID: String?
@@ -639,13 +640,13 @@ final class LeagueStore: ObservableObject {
         syncStep(0.97,"ratings")
         recomputeOutlook()
     }
-    /// Opening the app syncs first, on screen, with progress and a cancel button.
-    /// The first sync after launch always runs; returning to the app later follows
-    /// the usual interval. Simulations never wait for it: they run on saved data.
+    /// Opening the app syncs first, on screen, with progress and a cancel button: scores
+    /// and the full player data (squads, availability, bookings, minutes) every time.
+    /// Simulations never wait for it: they run on saved data.
     func startOpenSync() {
         guard openSyncTask == nil,automaticUpdates,book != nil,foreground,online==true,!syncing,!autoUpdating,
-              !launchSyncDone || now-autoUpdateStarted>Self.quickUpdateInterval else{return}
-        let force = !launchSyncDone
+              !launchSyncDone || now-autoUpdateStarted>Self.reopenInterval else{return}
+        let force=true
         launchSyncDone=true
         openSync=OpenSyncProgress(fraction:0,step:"model")
         openSyncTask=Task{[weak self] in
@@ -822,23 +823,19 @@ final class LeagueStore: ObservableObject {
         let bannedMatches, seasonYellows: Int?
         let simulatedAppearances: [RecordedAppearance]?
     }
-    /// A club's players as they stand before one fixture of the simulated season: injuries,
-    /// suspensions and minutes from earlier simulated fixtures carry over. Fixtures that were
-    /// not simulated keep their real bookings. Real data are left unchanged.
+    /// A club's players as they stand before one fixture: suspensions from the real bookings
+    /// of earlier fixtures. Injuries, cards and minutes from simulated fixtures do not carry
+    /// over (user rule: every match starts from the real squad status and real fitness).
     func seasonSquad(_ club: String,before fixtureID: String?,from source: [Player]?=nil)->[Player] {
         let players=source ?? (book?.players ?? []).filter{$0.club==club}
         guard let fixtureID,let vm,let book else{return players}
-        let finished=Set(saved.map(\.id))
-        let key=[club,fixtureID,String(reportVersion),String(finished.count),book.rosterHash,String(players.count)].joined(separator:"|")
+        let key=[club,fixtureID,String(reportVersion),book.rosterHash,String(players.count)].joined(separator:"|")
         if source==nil,let cached=seasonSquadCache[key]{return cached}
         do {
-            var simulated:[String:[ReportPlayer]]=[:]
-            for (fixture,row) in try db?.reportRows("sim",club:club) ?? [] where finished.contains(fixture) {
-                simulated[fixture,default:[]].append(row)
-            }
             let fixtures=book.fixtures.filter{$0.home==club || $0.away==club}
+            // No simulated reports: only real bookings decide suspensions.
             let input:Payload=["club":club,"fixture":fixtureID,"fixtures":try fixtures.object(),
-                               "simulated":try simulated.object(),"bookings":try (book.publicBookings ?? [:]).object(),
+                               "simulated":[String:Any](),"bookings":try (book.publicBookings ?? [:]).object(),
                                "squad":players.map(\.id)]
             let effects:[String:SeasonEffect]=try vm.call("Engine","seasonConsequences",[input])
             let adjusted=players.map{p->Player in
@@ -1080,12 +1077,12 @@ final class LeagueStore: ObservableObject {
             let controller=interactive ? (manager==f.home ? 0:manager==f.away ? 1:-1):-1
             if interactive && manager != clubID {throw GameError.message("control")}
             if !interactive && [f.home,f.away].contains(clubID){return}
-            // The simulated season carries injuries, suspensions and recent minutes forward.
+            // Real suspensions from earlier bookings; nothing simulated carries forward.
             let given=material.teams
             material.teams=[f.home,f.away].enumerated().map{i,club in seasonSquad(club,before:f.id,from:given[i])}
             var drafts=material.selections
             if controller>=0,let chosen:Draft=try db.get("draft-"+manager){drafts[controller]=chosen}
-            // A player ruled out by an earlier simulated fixture is replaced by the best available one,
+            // A player suspended by real bookings is replaced by the best available one,
             // in the manager's saved lineup and in a real lineup used for the other side.
             for i in drafts.indices {
                 let squad=material.teams[i],out=Set(squad.filter{$0.seasonAbsence != nil}.map(\.id))

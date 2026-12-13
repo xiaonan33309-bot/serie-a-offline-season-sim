@@ -169,7 +169,7 @@ final class LeagueStore: ObservableObject {
     func boot(systemWake: Bool=false) {
         guard book==nil else{return}
         do {
-            let disk=try Database(url:databaseURL);db=disk;vm=try Runtime(policy:(try? disk.get(Self.policyKey,as:String.self)).flatMap{$0});loadPlayerRatings(disk)
+            let disk=try Database(url:databaseURL);db=disk;vm=try Runtime(policy:(try? disk.get(Self.policyKey,as:String.self)).flatMap{$0});loadPlayerRatings(disk);loadAvailability(disk)
             var current:Season
             let decoder=JSONDecoder()
             let bundled=try decoder.decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
@@ -670,6 +670,7 @@ final class LeagueStore: ObservableObject {
     }
     static let policyKey="match-policy-v1"
     static let ratingsKey="player-ratings-v1"
+    static let availabilityKey="availability-v1"
     /// Each open checks whether a newer trained match policy or newer player ratings
     /// have been published. Each is verified (hash, format; for the policy, known
     /// parameters in safe ranges) before it replaces the bundled or previously
@@ -688,6 +689,17 @@ final class LeagueStore: ObservableObject {
                 try db.set(Self.policyKey,text)
             } catch {}
         }
+        if let entry=manifest.availability,entry.version>(availability?.version ?? 0) {
+            do {
+                let data=try await verified(entry)
+                let file=try JSONDecoder().decode(AvailabilityFile.self,from:data)
+                guard file.format==1,file.version==entry.version,
+                      file.players.values.allSatisfy({["out","suspended","doubtful"].contains($0.status)}) else{throw GameError.message("availability")}
+                try db.set(Self.availabilityKey,String(decoding:data,as:UTF8.self))
+                availability=file
+                seasonSquadCache.removeAll()
+            } catch {}
+        }
         if let entry=manifest.players,entry.version>(playerRatings?.version ?? 0) {
             do {
                 let data=try await verified(entry)
@@ -700,6 +712,23 @@ final class LeagueStore: ObservableObject {
                 applyPlayerRatings()
             } catch {}
         }
+    }
+    /// Real injuries and suspensions, downloaded on every open when a newer list is published.
+    private(set) var availability: AvailabilityFile?
+    private func loadAvailability(_ db:Database) {
+        availability=(try? db.get(Self.availabilityKey,as:String.self)).flatMap{$0}.flatMap{try? JSONDecoder().decode(AvailabilityFile.self,from:Data($0.utf8))}
+    }
+    /// A published list says who is out now: it covers fixtures from a day before it was made
+    /// until the player's expected return, or ten days ahead when no return date is given.
+    func realAbsence(_ p:Player,kickoff:Double?)->(String,Double?)? {
+        guard let file=availability,let e=file.players[p.id] ?? p.qid.flatMap({file.players[$0]}),
+              e.status=="out" || e.status=="suspended",
+              let made=ISO8601DateFormatter().date(from:file.generatedAt)?.timeIntervalSince1970 else{return nil}
+        let until=e.until.flatMap{ISO8601DateFormatter().date(from:$0+"T00:00:00Z")?.timeIntervalSince1970}
+        if let kickoff {
+            guard kickoff>=made-86400,kickoff<(until ?? made+10*86400) else{return nil}
+        }
+        return (e.status=="suspended" ? "suspended":"injured",until)
     }
     /// Bundled ratings, replaced by a newer downloaded copy.
     private(set) var playerRatings: PlayerRatingsFile?
@@ -829,7 +858,7 @@ final class LeagueStore: ObservableObject {
     func seasonSquad(_ club: String,before fixtureID: String?,from source: [Player]?=nil)->[Player] {
         let players=source ?? (book?.players ?? []).filter{$0.club==club}
         guard let fixtureID,let vm,let book else{return players}
-        let key=[club,fixtureID,String(reportVersion),book.rosterHash,String(players.count)].joined(separator:"|")
+        let key=[club,fixtureID,String(reportVersion),book.rosterHash,String(players.count),String(availability?.version ?? 0)].joined(separator:"|")
         if source==nil,let cached=seasonSquadCache[key]{return cached}
         do {
             let fixtures=book.fixtures.filter{$0.home==club || $0.away==club}
@@ -838,8 +867,14 @@ final class LeagueStore: ObservableObject {
                                "simulated":[String:Any](),"bookings":try (book.publicBookings ?? [:]).object(),
                                "squad":players.map(\.id)]
             let effects:[String:SeasonEffect]=try vm.call("Engine","seasonConsequences",[input])
+            let kickoff=book.fixtures.first{$0.id==fixtureID}?.kickoff
             let adjusted=players.map{p->Player in
                 var q=p
+                // Real injury and suspension lists come first; real bookings fill in the rest.
+                if let real=realAbsence(p,kickoff:kickoff) {
+                    q.seasonAbsence=real.0;q.absentUntil=real.1;q.bannedMatches=real.0=="suspended" ? 1:nil
+                    return q
+                }
                 guard let e=effects[p.id] ?? p.qid.flatMap({effects[$0]}) else{return q}
                 q.seasonAbsence=e.seasonAbsence;q.absentUntil=e.absentUntil;q.bannedMatches=e.bannedMatches
                 q.seasonYellows=e.seasonYellows;q.simulatedAppearances=e.simulatedAppearances

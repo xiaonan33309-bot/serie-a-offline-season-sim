@@ -83,6 +83,21 @@ test('a level-7 policy can carry fullback overlaps and inside runs, each inside 
   assert.equal(Engine.withPolicy(model,ok).playTypes.tactics.overlap,.2);
   for(const bad of [{overlap:1.5},{wideInside:-.1}])assert.equal(Engine.withPolicy(model,{...ok,tactics:bad}),null);
 });
+test('a level-8 policy can carry control of the game and crossing habits, each inside its range',()=>{
+  const ok={format:1,version:(model.processModel.selfPlay?.version??0)+1,requires:8,engine:{shotScale:.6},
+    strength:{shotResponse:-.1,dominance:{pass:.2,advance:.03,long:-.2,foul:.2}},tactics:{crossTrait:3,overlapTrait:2,insideTrait:0}};
+  const merged=Engine.withPolicy(model,ok);
+  assert.equal(merged.strengthResponse.dominance.pass,.2);assert.equal(merged.strengthResponse.shotResponse,-.1);
+  assert.equal(merged.playTypes.tactics.overlapTrait,2);
+  for(const bad of [{pass:2},{unknown:.1},{long:'x'}])assert.equal(Engine.withPolicy(model,{...ok,strength:{dominance:bad}}),null);
+  assert.equal(Engine.withPolicy(model,{...ok,strength:{dominance:{}}}),null);
+  assert.equal(Engine.withPolicy(model,{...ok,tactics:{overlapTrait:9}}),null);
+  // A stronger forecast edge gives the stronger side more of the ball.
+  const plan=Engine.make({f:{id:'d',home:'A',away:'B',status:'scheduled',kickoff:200000},clubs:['A','B'].map(id=>({id,official:id,homeKit:'173B67',awayKit:'F0EEE8'})),
+    players:['A','B'].map(club=>['GK','DF','DF','DF','DF','MF','MF','MF','FW','FW','FW'].map((role,i)=>({id:club+i,en:club+i,club,role,number:i+1,availability:'available',statsCovered:true,stats:{}}))),
+    now:100000,verified:true,seed:3,strength:{goals:[2.4,.8],probs:[.7,.18,.12]}}).strengthPlan;
+  if(model.strengthResponse.dominance)assert.ok(plan.edge[0]>0&&plan.edge[1]<0);
+});
 test('a level-7 policy can carry instruction effects, each inside its range',()=>{
   const ok={format:1,version:(model.processModel.selfPlay?.version??0)+1,requires:7,engine:{shotScale:.6},instructions:{pressFouls:0,pressPass:.03,cross:.8}};
   const merged=Engine.withPolicy(model,ok);

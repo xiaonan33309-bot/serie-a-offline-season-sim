@@ -651,6 +651,7 @@ struct SettingsView:View{
     @State private var tipsRestored = false
     @State private var token=""
     @State private var edit=false
+    @State private var confirmDisconnect=false
     var body:some View{
         Form{
             Section{
@@ -696,7 +697,7 @@ struct SettingsView:View{
             }
             Section{
                 Button(l.hasProvider ? l.tr("更换 Sportmonks 令牌","Change Sportmonks token","Sportmonksトークンを変更"):l.tr("连接 Sportmonks","Connect Sportmonks","Sportmonksに接続")){edit=true}
-                if l.hasProvider{Button(l.tr("断开连接","Disconnect","接続を解除"),role:.destructive){Task{await l.setToken("")}}}
+                if l.hasProvider{Button(l.tr("断开连接","Disconnect","接続を解除"),role:.destructive){confirmDisconnect=true}}
             }header:{Text(l.tr("可选数据源","Optional data source","任意のデータ提供元"))}footer:{
                 Text(l.tr("默认使用公开赛程和名单，游戏不按场收费。已有意甲数据权限的玩家可以连接 Sportmonks，补充伤停和球员统计。个人令牌保存在本机钥匙串。","Public fixtures and squads are included. The game charges no fee per simulation. If you have Sportmonks Serie A coverage, connect it for injury reports and player statistics. Your token stays in Keychain.","公開日程と選手名簿でプレイでき、試合ごとの料金はかかりません。セリエAを利用できるSportmonksアカウントがあれば、けがや選手成績を取得できます。トークンは端末のキーチェーンに保存されます。"))
             }
@@ -714,6 +715,12 @@ struct SettingsView:View{
                  destination:URL(string:"https://github.com/xiaonan33309-bot/serie-a-offline-season-sim/blob/main/PRIVACY.md")!)
             NavigationLink(l.tr("数据与开源许可","Data & open-source notices","データ・ライセンス")){ScrollView{Text((try? Runtime.resource("Notices","txt")) ?? "").font(.footnote).textSelection(.enabled).padding()}.navigationTitle(l.tr("来源","Credits","出典"))}
         }.navigationTitle(l.tr("设置","Settings","設定")).navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(l.tr("断开 Sportmonks？","Disconnect Sportmonks?","Sportmonksの接続を解除しますか？"),isPresented:$confirmDisconnect,titleVisibility:.visible){
+            Button(l.tr("断开连接","Disconnect","接続を解除"),role:.destructive){Task{await l.setToken("")}}
+            Button(l.tr("取消","Cancel","キャンセル"),role:.cancel){}
+        }message:{
+            Text(l.tr("本机钥匙串里的令牌会被删除，之后只用公开赛程和名单。","The token is removed from Keychain and the app uses public fixtures and squads only.","キーチェーンのトークンを削除し、以後は公開日程と名簿のみを使います。"))
+        }
         .sheet(isPresented:$edit,onDismiss:{token=""}){NavigationStack{Form{
             SecureField(l.tr("个人访问令牌","Personal API token","個人APIトークン"),text:$token).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button(l.tr("保存令牌","Save token","トークンを保存")){let value=token;token="";edit=false;Task{await l.setToken(value)}}.disabled(token.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)

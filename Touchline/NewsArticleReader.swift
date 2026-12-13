@@ -3,36 +3,51 @@ import WebKit
 
 struct NewsArticleDetail: View {
     @EnvironmentObject private var league: LeagueStore
-    @StateObject private var reader = NewsArticleReader()
     let article: LeagueHeadline
+
+    var body: some View {
+        InAppWebPage(url: article.link, title: league.tr("新闻详情", "Article", "記事"),
+                     fallbackHost: article.publisher, failureDetail: article.title)
+            .toolbar(.hidden, for: .tabBar)
+    }
+}
+
+/// A web page shown inside the app. Links, pop-ups and publisher redirects stay in
+/// this reader, and app or store links are refused, so nothing leaves the app.
+struct InAppWebPage: View {
+    @EnvironmentObject private var league: LeagueStore
+    @StateObject private var reader = NewsArticleReader()
+    let url: URL
+    let title: String
+    var fallbackHost: String? = nil
+    var failureDetail: String? = nil
 
     var body: some View {
         ZStack(alignment: .top) {
             ArticleWebContent(webView: reader.webView)
             if reader.loading {
                 ProgressView().padding(8).background(.regularMaterial, in: Capsule())
-                    .accessibilityLabel(league.tr("正在载入正文", "Loading article", "記事を読み込み中"))
+                    .accessibilityLabel(league.tr("正在载入网页", "Loading page", "ページを読み込み中"))
             }
             if reader.failed {
                 ContentUnavailableView {
-                    Label(league.tr("暂时无法载入正文", "Article couldn’t load", "記事を読み込めません"), systemImage: "doc.text")
+                    Label(league.tr("暂时无法载入网页", "Page couldn’t load", "ページを読み込めません"), systemImage: "doc.text")
                 } description: {
-                    Text(verbatim: article.title)
+                    Text(verbatim: failureDetail ?? url.host ?? url.absoluteString)
                 } actions: {
                     Button(league.tr("重新载入", "Try again", "再読み込み")) { reader.retry() }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(uiColor: .systemBackground))
             }
         }
-        .navigationTitle(league.tr("新闻详情", "Article", "記事"))
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text(league.tr("新闻详情", "Article", "記事")).font(.headline)
-                    Text(verbatim: reader.host ?? article.publisher)
+                    Text(verbatim: title).font(.headline)
+                    Text(verbatim: reader.host ?? fallbackHost ?? url.host ?? "")
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }.accessibilityElement(children: .combine)
             }
@@ -44,8 +59,41 @@ struct NewsArticleDetail: View {
                 }
             }
         }
-        .onAppear { reader.start(article.link) }
+        .onAppear { reader.start(url) }
     }
+}
+
+/// Opens every SwiftUI `Link` and `openURL` call below it in an in-app web sheet
+/// instead of Safari. Apply it at each presentation root (the tabs and each sheet
+/// that shows links), so the sheet is presented from the screen the user is on.
+struct InAppLinks: ViewModifier {
+    @EnvironmentObject private var league: LeagueStore
+    private struct Page: Identifiable { let id = UUID(); let url: URL }
+    @State private var page: Page?
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.openURL, OpenURLAction { url in
+                guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+                      url.host?.isEmpty == false else { return .discarded }
+                page = Page(url: url)
+                return .handled
+            })
+            .sheet(item: $page) { page in
+                NavigationStack {
+                    InAppWebPage(url: page.url, title: league.tr("网页", "Web page", "ウェブページ"))
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button(league.tr("完成", "Done", "完了")) { self.page = nil }
+                            }
+                        }
+                }.environmentObject(league)
+            }
+    }
+}
+
+extension View {
+    func inAppLinks() -> some View { modifier(InAppLinks()) }
 }
 
 private struct ArticleWebContent: UIViewRepresentable {

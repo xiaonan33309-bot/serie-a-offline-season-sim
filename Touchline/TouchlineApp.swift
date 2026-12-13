@@ -63,11 +63,10 @@ struct RootView: View {
                 }
             }
         }
+        .inAppLinks()
         .modifier(LeagueNewsLifecycle())
-        .fullScreenCover(isPresented:Binding(get:{
-            !onboarded && !Guide.isTesting && l.book != nil && !l.clubID.isEmpty && l.live == nil
-        },set:{if !$0 {onboarded=true}})) {
-            ManagerOnboarding{onboarded=true}.environmentObject(l)
+        .fullScreenCover(isPresented:Binding(get:{showOnboarding},set:{if !$0 {onboarded=true}})) {
+            ManagerOnboarding{onboarded=true}.noticeAlert().environmentObject(l)
         }
         .overlay {
             if l.book != nil,!l.clubID.isEmpty,let progress=l.openSync {
@@ -82,9 +81,11 @@ struct RootView: View {
             if id != nil { launchUpdateAnswered=true }
         }
         .sheet(isPresented:Binding(get:{selectedGame != nil},set:{if !$0{selectedGame=nil;l.leaveGame()}})){
-            NavigationStack{MatchRoom()}.environmentObject(l)
+            NavigationStack{MatchRoom()}.inAppLinks().environmentObject(l)
         }
-        .alert(l.tr("比赛日提示","Matchday notice","お知らせ"),isPresented:Binding(get:{!l.notice.isEmpty},set:{if !$0{l.notice=""}})){Button("OK"){l.notice=""}}message:{Text(l.message(l.notice))}
+        // A notice is shown by the screen on top: an alert on this view could not appear
+        // over the match or onboarding, so those present their own.
+        .noticeAlert(active:selectedGame == nil && !showOnboarding)
         .task(id:phase) {
             guard phase == .active else{return}
             // A visible match in play is advanced five times a second so the pitch
@@ -99,11 +100,28 @@ struct RootView: View {
             }
         }
     }
+    private var showOnboarding:Bool {
+        !onboarded && !Guide.isTesting && l.book != nil && !l.clubID.isEmpty && l.live == nil
+    }
     private var settingsLink:some View {
         NavigationLink { SettingsView() } label:{
             Label(l.tr("设置","Settings","設定"),systemImage:"gearshape")
         }
     }
+}
+/// The matchday notice alert, shown only by the screen that is on top.
+struct NoticeAlert:ViewModifier {
+    @EnvironmentObject private var l:LeagueStore
+    let active:Bool
+    func body(content:Content)->some View {
+        content.alert(l.tr("比赛日提示","Matchday notice","お知らせ"),
+                      isPresented:Binding(get:{active && !l.notice.isEmpty},set:{if !$0 && active {l.notice=""}})){
+            Button("OK"){l.notice=""}
+        }message:{Text(l.message(l.notice))}
+    }
+}
+extension View {
+    func noticeAlert(active:Bool=true)->some View { modifier(NoticeAlert(active:active)) }
 }
 /// Shown while the app syncs on open: what is being updated, how far it is, and a
 /// way to skip it and use the saved data.

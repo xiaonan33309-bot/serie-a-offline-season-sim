@@ -5,11 +5,14 @@ struct MatchRoom:View{
     @EnvironmentObject var matchDisplay:MatchDisplay
     @State private var panel: MatchPanel?
     @State private var confirmExit=false
+    @State private var helpOpen=false
     var body:some View{
         room.onChange(of:panel){_,entry in
             // Editing the lineup or instructions stops the clock; closing the sheet restarts it.
             l.holdMatch(entry == .lineup || entry == .instructions)
         }
+        // The lineup and tactics sheets show their own errors inline.
+        .noticeAlert(active:panel == nil && !helpOpen && !confirmExit)
     }
     private var room:some View{
         ScrollView{if let g=matchDisplay.game{VStack(alignment:.leading,spacing:10){
@@ -25,8 +28,8 @@ struct MatchRoom:View{
                 Label(l.tr("本半场至少补时 \(added/60) 分钟","At least \(added/60) minutes added this half","このハーフの追加時間は最低\(added/60)分"),systemImage:"timer").font(.subheadline.bold()).foregroundStyle(Ink.leaf)
             }
             ForEach(g.teams.filter{$0.ids.compactMap{$0}.count<11},id:\.club){team in
-                let n=team.ids.compactMap{$0}.count
-                Text(l.tr("\(team.club) 场上 \(n) 人","\(team.club) · \(n) players on the pitch","\(team.club)・現在ピッチに\(n)人"))
+                let n=team.ids.compactMap{$0}.count,name=l.club(team.club)?.name(l.language) ?? team.club
+                Text(l.tr("\(name) 场上 \(n) 人","\(name) · \(n) players on the pitch","\(name)・現在ピッチに\(n)人"))
                     .font(.caption.bold()).foregroundStyle(Ink.leaf)
             }
             if l.canControl(g) {
@@ -74,7 +77,7 @@ struct MatchRoom:View{
             }
             ToolbarItem(placement:.topBarTrailing) {
                 // Reading the help stops the clock, like the lineup and tactics sheets.
-                HelpButton(topic:.match,onShow:{open in l.holdMatch(open)}).tint(.white)
+                HelpButton(topic:.match,onShow:{open in helpOpen=open;l.holdMatch(open)}).tint(.white)
             }
             ToolbarItem(placement:.topBarTrailing) {
                 Button { panel = .details } label:{
@@ -102,7 +105,7 @@ struct MatchRoom:View{
                     case .details:
                         List {
                             Text(g.confirmed ? l.tr("当场球衣 · 门将预计配色","Match kits · estimated GK kits","試合ユニフォーム・GKは予測色"):l.tr("球衣使用预计配色","Kit colours are estimated","ユニフォームは予測カラー"))
-                            LabeledContent(l.tr("进攻方向","Attacking direction","攻撃方向"),value:g.half==1 ? "\(g.teams[0].club) →":"← \(g.teams[0].club)")
+                            LabeledContent(l.tr("进攻方向","Attacking direction","攻撃方向"),value:{let home=l.club(g.teams[0].club)?.name(l.language) ?? g.teams[0].club;return g.half==1 ? "\(home) →":"← \(home)"}())
                             MatchDataProvenance(game:g)
                         }
                         .navigationTitle(l.tr("比赛资料","Match information","試合情報"))
@@ -479,12 +482,12 @@ struct MatchLineupView: View {
         let moves=committed
         if shape != team.shape || moves != base || layout != team.layout {
             guard let value=try? LineupCommand(shape:shape,ids:moves,layout:layout).object(),l.command("lineup",value) else{
-                error=l.message(l.notice);return
+                error=l.message(l.notice);l.notice="";return
             }
         }
         if !pairs.isEmpty {
             guard l.command("sub",pairs.map(\.payload)) else{
-                error=l.message(l.notice);return
+                error=l.message(l.notice);l.notice="";return
             }
         }
         dismiss()
@@ -969,7 +972,7 @@ struct MatchInstructionsView: View {
             ToolbarItem(placement:.cancellationAction){Button(l.tr("关闭","Close","閉じる")){dismiss()}}
             ToolbarItem(placement:.confirmationAction){
                 Button(l.tr("确认","Confirm","確定")){
-                    if l.command("instructions",current.payload){dismiss()}else{error=l.message(l.notice)}
+                    if l.command("instructions",current.payload){dismiss()}else{error=l.message(l.notice);l.notice=""}
                 }.disabled(draft==nil || draft==team?.instructions)
                     .accessibilityIdentifier("instructions.apply")
             }

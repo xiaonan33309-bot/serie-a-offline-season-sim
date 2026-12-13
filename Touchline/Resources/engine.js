@@ -1848,7 +1848,9 @@ function action(s){
       const recipient=t.squad[id].playingTraits;
       let preference=.55*(recipient?.passInvolvement??0);
       if(ip){
-        if(cross)preference+=E.cross*I.width;
+        // Level 9: given the ball, quick-tempo sides cross less and pressing sides more (Wyscout
+        // 2017/18, 98 clubs: with possession held, crosses fall .6 sd per sd of tempo).
+        if(cross)preference+=E.cross*I.width+(E.tempoCross??0)*I.tempo+(E.pressCross??0)*I.pressing;
         preference+=E.wide*I.width*clamp((Math.abs(rel.y-34)-14)/14,-1,1);
       }
       if(style){
@@ -2124,7 +2126,7 @@ function validNet(N){
   return params+width*(3+k)<=60000;
 }
 const instructionBounds={shotOwn:[-.3,.4],shotAllowed:[-.3,.4],tempoShots:[-.2,.3],finishOwn:[-.2,.2],finishAllowed:[-.2,.3],pressSpace:[-.2,.3],pressFouls:[-.5,.8],
-  pressPass:[-.05,.1],tempoPass:[-.05,.1],tempoTime:[-.2,.5],cross:[-1,2],wide:[-.5,1],direct:[-.5,1],caution:[-.3,.5],pressLoad:[0,1],tempoLoad:[0,.5],pressShots:[-.3,.4]};
+  pressPass:[-.05,.1],tempoPass:[-.05,.1],tempoTime:[-.2,.5],cross:[-1,2],wide:[-.5,1],direct:[-.5,1],caution:[-.3,.5],pressLoad:[0,1],tempoLoad:[0,.5],pressShots:[-.3,.4],tempoCross:[-1.5,1],pressCross:[-1,1.5]};
 const blockBounds={follow:[0,1.2],pull:[0,1],floor:[0,40],push:[-1,1.5],box:[-1,1],track:[0,1],screen:[-1,1]};
 const structuredCloneSkill=S=>Object.fromEntries(['GK','DF','MF','FW'].map(r=>[r,{...S[r]}]));
 function withPolicy(base,policy){

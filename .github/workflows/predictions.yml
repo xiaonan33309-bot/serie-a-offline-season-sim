@@ -1,0 +1,61 @@
+name: Locked match predictions
+
+# One minute before every real Serie A kickoff, write the app's forecast for that match
+# into Models/predictions.json and commit it, so every phone shows the same prediction
+# and it cannot change once the match has started. Later runs add the real result.
+#
+# GitHub starts scheduled runs late (often 5-20 minutes, sometimes more) and never to the
+# minute, so a run every 10 minutes looks 40 minutes ahead: when a kickoff is near it sleeps
+# until 75 s before it, pulls the latest injury list and locks then (Tools/lock-predictions.mjs).
+# A kickoff that no run reached in time is marked "missed" rather than predicted late.
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: predictions
+  cancel-in-progress: false
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Lock, record results, and wait for kickoffs in the next 40 minutes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          publish() {
+            git add Models/predictions.json 2>/dev/null || true
+            if git diff --cached --quiet; then return 0; fi
+            git commit -q -m "$1"
+            for i in 1 2 3 4; do
+              git push -q origin "HEAD:${GITHUB_REF_NAME}" && return 0
+              git fetch -q origin "${GITHUB_REF_NAME}" && git rebase -q -X theirs FETCH_HEAD || git rebase --abort
+              sleep $((i*3))
+            done
+            return 1
+          }
+          node Tools/lock-predictions.mjs --lock
+          publish "Update locked predictions"
+          # Kickoffs later than this run's first 30 minutes are left to the next scheduled run.
+          for round in 1 2 3 4 5 6; do
+            [ "$SECONDS" -gt 1800 ] && break
+            plan=$(node Tools/lock-predictions.mjs --plan=2400 | tail -1)
+            echo "next: $plan"
+            [ "$plan" = "null" ] && break
+            wait=$(node -e "console.log(Math.round(JSON.parse(process.argv[1]).wait))" "$plan")
+            sleep "$wait"
+            git pull -q --rebase origin "${GITHUB_REF_NAME}" || true
+            node Tools/lock-predictions.mjs --lock
+            publish "Lock predictions before kickoff"
+          done

@@ -1,12 +1,15 @@
 name: Model and player ratings update
 
-# Weekly: rebuild every player's rating from public sources and publish it in
+# Weekly (Tuesday, after the Monday-night match): rebuild every player's rating from public sources and publish it in
 # Models/ so installed apps download it on their next open. The match decision
 # policy is trained offline (Tools/card-train.mjs, Tools/colab) and published with
 # Tools/publish-policy.mjs. Nothing is published unless the engine and data tests pass.
 on:
   schedule:
-    - cron: '0 18 * * 1'
+    # Tuesday 12:00 UTC (13:00 Italy, 21:00 Tokyo). The last match of a Serie A
+    # round is often on Monday night (20:45 Italy, ending about 21:45 UTC), so a
+    # Monday run missed it. By Tuesday midday the stats sites have published it.
+    - cron: '0 12 * * 2'
   # A change to the rating algorithm on a work branch rebuilds the ratings there.
   push:
     branches: ['claude/**']

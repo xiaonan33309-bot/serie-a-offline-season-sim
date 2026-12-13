@@ -58,6 +58,9 @@ export const knobs=[
   ['tt_lateOpen',0,.8,false],['tt_lateShots',0,.8,false],['tt_longShotAppetite',0,.45,false],
   // The stronger side controls the game (strengthResponse.dominance, policy level 8): passing,
   // progression, ball length and fouls follow the forecast edge; shot response may then fall.
+  // A player's own foul rate sets how hard he challenges (club foul habits); match-day tempo and
+  // form draws (model.matchVariance) give results their real spread.
+  ['tt_foulStyle',0,2.5,false],['mv_tempo',0,.4,false],['mv_form',0,.4,false],
   ['dom_pass',0,.6,false],['dom_advance',-.1,.3,false],['dom_long',-.5,.1,false],['dom_foul',-.3,.8,false],
   ['shotResponse',-.3,2.5,false],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];
 const strength=['shotResponse','finishResponse','finishScale'];
@@ -77,13 +80,14 @@ export function apply(model,values){
     else if(k.startsWith('sp_'))m.setPieces.corner[k.slice(3)]=v;
     else if(k.startsWith('ie_'))m.instructionEffects[k.slice(3)]=v;
     else if(k.startsWith('dom_'))(m.strengthResponse.dominance??={})[k.slice(4)]=v;
+    else if(k.startsWith('mv_'))(m.matchVariance??={version:1})[k.slice(3)]=v;
     else m.processModel.engine[k]=v;
   }
   return m;
 }
 export function current(model){
   return Object.fromEntries(knobs.map(([k])=>[k,strength.includes(k)?model.strengthResponse[k]:k.startsWith('tt_')?model.playTypes.tactics[k.slice(3)]
-    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]]?.[k.split('_')[2]]??0:k.startsWith('sp_')?model.setPieces.corner[k.slice(3)]:k.startsWith('ie_')?model.instructionEffects[k.slice(3)]:k.startsWith('dom_')?model.strengthResponse.dominance?.[k.slice(4)]??0:model.processModel.engine[k]]));
+    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]]?.[k.split('_')[2]]??0:k.startsWith('sp_')?model.setPieces.corner[k.slice(3)]:k.startsWith('ie_')?model.instructionEffects[k.slice(3)]:k.startsWith('dom_')?model.strengthResponse.dominance?.[k.slice(4)]??0:k.startsWith('mv_')?model.matchVariance?.[k.slice(3)]??0:k==='tt_foulStyle'?model.playTypes.tactics.foulStyle??0:model.processModel.engine[k]]));
 }
 export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(resultRows.has(r.key)?2:r.source==='estimate'?.5:1)*r.dev**2,0);
 

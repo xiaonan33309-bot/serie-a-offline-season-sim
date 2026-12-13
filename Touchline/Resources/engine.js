@@ -517,8 +517,19 @@ function fitPositions(s,side){
     }
   }
 }
-function lineup(players,shape,draft,layout){
-  const available=players.filter(selectable),ratings=new Map(available.map(p=>[p.id,ability(p).rating]));
+// Selection (model.selectionModel): a manager picks by ability, leans to the players he has
+// actually used this season (their share of the club's real league minutes) and, on a short
+// turnaround, rests the ones carrying recent load (real appearances, fitnessProfile). In the
+// five 2017/18 Wyscout leagues regulars start 75% of matches, 67% after four days' rest or less.
+function selectionScore(p,players,kickoff){
+  const base=ability(p).rating,sm=model?.selectionModel;
+  if(sm?.version!==1)return base;
+  const most=Math.max(1,...players.map(x=>statsOf(x).minutes||0));
+  const load=Number.isFinite(kickoff)&&Array.isArray(p.recentAppearances)?fitnessProfile(p,kickoff).startLoad:0;
+  return base+(sm.share??0)*(statsOf(p).minutes||0)/most-(sm.load??0)*load;
+}
+function lineup(players,shape,draft,layout,kickoff){
+  const available=players.filter(selectable),ratings=new Map(available.map(p=>[p.id,selectionScore(p,players,kickoff)]));
   available.sort((a,b)=>ratings.get(b.id)-ratings.get(a.id)||(statsOf(b).minutes||0)-(statsOf(a).minutes||0)||a.number-b.number);
   const picks=[],seen=new Set(),usedNumbers=new Set();
   const board=layout?customSlots(layout):slots(shape);
@@ -709,10 +720,10 @@ function interceptPass(from,to,defenders,zoneOf){
   return {player,point:to,travel:flight,fraction:null};
 }
 const blank=()=>({minutes:0,goals:0,assists:0,shots:0,onTarget:0,passes:0,completed:0,tackles:0,interceptions:0,fouls:0,yellow:0,red:0,saves:0,conceded:0,ownGoals:0});
-function makeSide(club,players,shape,draft,kit,benchDraft,layout){
+function makeSide(club,players,shape,draft,kit,benchDraft,layout,kickoff){
   if(!formations[shape])throw Error('formation');
   layout=layout?normalizeLayout(layout):null;
-  const ids=lineup(players,shape,draft,layout);
+  const ids=lineup(players,shape,draft,layout,kickoff);
   if(ids.includes(null)||new Set(ids).size!==11)throw Error('coverage');
   if(draft?.length&&ids.some((id,i)=>id!==draft[i]))throw Error('lineup');
   const numbers=new Set(ids.map(id=>players.find(p=>p.id===id).number));
@@ -1084,7 +1095,7 @@ function make(input){
        new Set(players.flat().map(p=>p.id)).size!==players.flat().length)throw Error('roster');
   }else if(!players.every(list=>list.every(p=>p.availability!=='unknown'&&p.statsCovered===true)))throw Error('coverage');
   const colors=kitPair(...clubs,kits);
-  const teams=clubs.map((c,i)=>makeSide(c,players[i],drafts?.[i]?.shape||'4-3-3',drafts?.[i]?.ids,colors[i],drafts?.[i]?.bench,drafts?.[i]?.layout));
+  const teams=clubs.map((c,i)=>makeSide(c,players[i],drafts?.[i]?.shape||'4-3-3',drafts?.[i]?.ids,colors[i],drafts?.[i]?.bench,drafts?.[i]?.layout,f.kickoff));
   for(const team of teams)for(const p of Object.values(team.squad))p.stats.offsides=0;
   const s={version:1,rulesVersion:2,referee:{lost:0,delay:0,waiting:false},model:model.version,coefficients:{xg:model.xg,xt:model.xt,teamModel:model.teamModel},fixture:f.id,realKickoff:f.kickoff,start:now,verifiedAt:input.verifiedAt??now,seed:(seed>>>0)||1,rng:(seed>>>0)||1,
     decisionVersion:model.processModel?(model.processModel.net&&model.playTypes?.version===1?5:4):3,reportNameVersion:2,controlled:input.controlled??-1,kitConfirmed:!!(kits?.[0]&&kits?.[1]),teams,score:[0,0],side:0,owner:teams[0].ids[9],assist:null,half:1,phase:'playing',play:0,inHalf:0,elapsed:0,next:0,stoppages:0,added:null,events:[],pending:[null,null],lastAction:'kickoff'};

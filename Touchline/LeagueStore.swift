@@ -889,7 +889,8 @@ final class LeagueStore: ObservableObject {
     }
     func draft(_ id: String)->Draft {(try? db?.get("draft-"+id)) ?? Draft()}
     func lineup(_ id: String,_ d: Draft,before fixtureID: String?=nil)->[String?] {
-        (try? vm?.call("Device","draft",[try seasonSquad(id,before:fixtureID).object(),d.shape,try d.ids.object(),(d.layout as Any?) ?? NSNull()],as:[String?].self)) ?? []
+        let kickoff=fixtureID.flatMap{fid in book?.fixtures.first{$0.id==fid}?.kickoff}
+        return (try? vm?.call("Device","draft",[try seasonSquad(id,before:fixtureID).object(),d.shape,try d.ids.object(),(d.layout as Any?) ?? NSNull(),(kickoff as Any?) ?? NSNull()],as:[String?].self)) ?? []
     }
     func saveDraft(_ id: String,_ d: Draft) {
         do {
@@ -1124,7 +1125,7 @@ final class LeagueStore: ObservableObject {
                 guard !out.isEmpty else{continue}
                 if drafts[i].ids.contains(where:{$0.map(out.contains) ?? false}) {
                     let kept=drafts[i].ids.map{$0.flatMap{out.contains($0) ? nil:$0}}
-                    drafts[i].ids=(try? vm.call("Device","draft",[try squad.object(),drafts[i].shape,try kept.object(),(drafts[i].layout as Any?) ?? NSNull()],as:[String?].self)) ?? kept
+                    drafts[i].ids=(try? vm.call("Device","draft",[try squad.object(),drafts[i].shape,try kept.object(),(drafts[i].layout as Any?) ?? NSNull(),(f.kickoff as Any?) ?? NSNull()],as:[String?].self)) ?? kept
                 }
                 // A substitute promoted into the XI leaves the explicit bench too.
                 let starting=Set(drafts[i].ids.compactMap{$0})

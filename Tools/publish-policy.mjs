@@ -14,10 +14,12 @@ const model=JSON.parse(fs.readFileSync(new URL('Touchline/Resources/model.json',
 const pm=model.processModel,meta=pm.selfPlay;
 if(!meta?.version)throw Error('model.json has no processModel.selfPlay.version: train and version a policy first');
 const policy={format:1,version:meta.version,requires:Engine.policyLevel,trainedAt:meta.trainedAt,engine:pm.engine,
-  strength:{shotResponse:model.strengthResponse.shotResponse,finishResponse:model.strengthResponse.finishResponse,finishScale:model.strengthResponse.finishScale},
+  strength:{shotResponse:model.strengthResponse.shotResponse,finishResponse:model.strengthResponse.finishResponse,finishScale:model.strengthResponse.finishScale,
+    // Level 8: control of the game by the stronger side.
+    ...(Engine.policyLevel>=8&&model.strengthResponse.dominance?{dominance:model.strengthResponse.dominance}:{})},
   // Policy level 4 and up: the play-type tactics tuned together with the network.
   ...(Engine.policyLevel>=4&&model.playTypes?.tactics?{tactics:Object.fromEntries(['parry','blockSpill','boxForward','boxMidfield','lateRuns','outsideShot','receiverDuel','straightRed','highHeader','lowHeader','landingRecovery',
-    ...(Engine.policyLevel>=5?['longShotAppetite','boxFree','penaltyBase','freeKickOdds','lateOpen','lateShots']:[]),...(Engine.policyLevel>=7?['overlap','wideInside']:[])]
+    ...(Engine.policyLevel>=5?['longShotAppetite','boxFree','penaltyBase','freeKickOdds','lateOpen','lateShots']:[]),...(Engine.policyLevel>=7?['overlap','wideInside']:[]),...(Engine.policyLevel>=8?['crossTrait','overlapTrait','insideTrait']:[])]
     .filter(k=>Number.isFinite(model.playTypes.tactics[k])).map(k=>[k,model.playTypes.tactics[k]]))}:{}),
   // Level 4: the learned network and the defensive block travel with the policy too.
   ...(Engine.policyLevel>=4&&pm.net?{net:pm.net}:{}),

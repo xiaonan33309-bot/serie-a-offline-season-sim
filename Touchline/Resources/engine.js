@@ -749,8 +749,11 @@ function anchors(s,side,ball,elapsed){
         // ball-side fullback pushes up the flank and the wide forward comes inside, as in real play,
         // where fullbacks and midfielders deliver three crosses in four.
         const TO=s.playTypeVersion===1?s.playTypes.tactics:null,ov=TO?.overlap??0,inside=TO?.wideInside??0,up=clamp((rel.x-50)/30,0,1);
-        if(ov&&slot.role==='DF'&&Math.abs(width)>.5&&nearFlank)x+=ov*25*up;
-        if(inside&&slot.role==='FW'&&Math.abs(width)>.3&&nearFlank)y=34+(y-34)*(1-inside*up);
+        // Level 8: a player's own crossing habit (playingTraits.crossing, crosses per 90 against his
+        // position) sets how far he goes: crossing fullbacks overlap more, crossing wingers stay wide.
+        const habit=(TO?.overlapTrait||TO?.insideTrait)?team.squad[id]?.playingTraits?.crossing??0:0;
+        if(ov&&slot.role==='DF'&&Math.abs(width)>.5&&nearFlank)x+=ov*25*up*clamp(1+(TO.overlapTrait??0)*habit,0,2.5);
+        if(inside&&slot.role==='FW'&&Math.abs(width)>.3&&nearFlank)y=34+(y-34)*(1-clamp(inside*up*(1-(TO.insideTrait??0)*habit),0,1));
         if(slot.role==='MF'&&slot.x<50)x-=3;
         // Late runs: with the ball in the final third, the advanced midfielders break
         // into the box from deep (model.playTypes.tactics.lateRuns).
@@ -876,7 +879,12 @@ function strengthPlan(input,config){
   const ratio=goals.map(v=>clamp(v,.2,4.5)/config.reference);
   return {version:1,goals:goals.map(v=>clamp(v,.2,4.5)),probs:Array.isArray(input.probs)?input.probs.slice(0,3):null,asOf:input.asOf??null,
     shot:ratio.map(r=>config.shotScale*r**config.shotResponse),
-    finish:ratio.map(r=>(config.finishScale??1)*r**config.finishResponse)};
+    finish:ratio.map(r=>(config.finishScale??1)*r**config.finishResponse),
+    // Level 8: the stronger side also controls the game (Wyscout Serie A 2017/18: possession
+    // rises 9.5 points and the share of final-third passes 14 points per unit of log
+    // expected-goals ratio). edge = log of own over opposing expected goals; dom.* say how
+    // much of that edge shows in passing, progression, ball length, carrying and regains.
+    ...(config.dominance?{edge:[0,1].map(i=>clamp(Math.log(ratio[i]/ratio[1-i]),-2.5,2.5)),dom:{...config.dominance}}:{})};
 }
 function freezeMatchContext(config,form){
   const logRate=(side,field)=>{
@@ -1108,7 +1116,7 @@ function make(input){
     // Crosses and long balls only exist with the trait model, so these follow it.
     s.defenceStatsVersion=1;
     for(const team of teams)for(const p of Object.values(team.squad))
-      Object.assign(p.stats,{clearances:0,aerialWon:0,claims:0,concededOnPitch:0});
+      Object.assign(p.stats,{clearances:0,aerialWon:0,claims:0,concededOnPitch:0,finalThirdPasses:0});
   }
   // Player abilities inside the team (model.abilityModel, abilityVersion 1). The team
   // ratings already say how strong a club is, so a squad's average ability is moved to
@@ -1546,7 +1554,7 @@ function action(s){
   // that create more get more penalties, so penalties do not flatten the forecast.
   const challenge=s.decisionVersion>=3 ? (inBox ? (P?.engine.foulBoxRate!==undefined?P.engine.foulBoxRate*opportunity:.0025) : P?.engine.foulRate??.0325) : (inBox ? .00122 : .035);
   const temper=s.personalityVersion===1?challengeTemper(s,op.squad[near.id],other,minute):null;
-  const foulChance=(typed?Math.exp(.1*skillZ(tackler,'sliding')-.1*skillZ(tackler,'tackling')):1)*(temper?temper.foul:1)*(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1);
+  const foulChance=(typed?Math.exp(.1*skillZ(tackler,'sliding')-.1*skillZ(tackler,'tackling')):1)*(temper?temper.foul:1)*(s.rulesVersion!==2 ? .022 : challenge*challengeRate*(profile?(op.squad[near.id].matchStyle?.challenge??1):1))*(ip?1+E.pressFouls*J.pressing:1)*(sp?.dom?Math.exp((sp.dom.foul??0)*sp.edge[other]):1);
   const shot=random(s);const last=s.owner,delivery=s.passRestart;
   // The first touch after a parried save (see below) is a rebound.
   const spilled=s.spill===holder.id&&inBox;if(s.spill)delete s.spill;
@@ -1687,7 +1695,7 @@ function action(s){
     target=flip(pos(o.x+4+random(s)*9*run,o.y+(random(s)-.5)*10),dir);const carryRisk=P?.engine.carryRisk??.04;
     // The duel: the defender's tackling, sliding and strength against the carrier's dribbling and strength.
     const duel=typed?Math.exp(.15*((skillZ(tackler,'tackling')+skillZ(tackler,'sliding')+skillZ(tackler,'strength'))/3-(skillZ(holder,'dribbling')+skillZ(holder,'strength'))/2)):1;
-    const risk=clamp((carryRisk+(.20-Math.min(.2,dist(near,target)/60)))*duel,carryRisk*.6,carryRisk+.25);
+    const risk=clamp((carryRisk+(.20-Math.min(.2,dist(near,target)/60)))*duel,carryRisk*.6,carryRisk+.25)*(sp?.dom?Math.exp(-(sp.dom.carry??0)*sp.edge[side]):1);
     if(random(s)<risk){
       // In front of the box (15-40 m from goal) the screen decides who steps in: midfielders
       // press the carrier while the back line holds (block.screen, seconds per line).
@@ -1720,7 +1728,7 @@ function action(s){
       }
       if(style){
         preference+=(style.longDistribution??0)*.85*clamp((length-22)/15,-1,1);
-        if(cross)preference+=(style.crossing??0)*1.1;
+        if(cross)preference+=(style.crossing??0)*(PT?TT.crossTrait??1.1:1.1);
         // A chance creator favours a teammate in a threatening position with a viable lane.
         preference+=(style.chanceCreation??0)*.85*clamp((endX-72)/18,0,1)*clamp(1-Math.abs(rel.y-34)/28,0,1)*(1-risk);
       }
@@ -1743,16 +1751,18 @@ function action(s){
         value=(P.engine.valueWeight+P.engine.valueSkill*(holder.skill.pass-.8))*gain*100;
       }
       // The learned destination model replaces the hand-set forward, threat and length terms.
-      const weight=P?Math.exp(clamp((N?netDest(N,choice.q,features):dot(P.destination.coef,features))+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution*(mind?mind.risk:1)+support+preference+value,-8,6))
+      const weight=P?Math.exp(clamp((N?netDest(N,choice.q,features):dot(P.destination.coef,features))+P.engine.lengthBias*length/10+P.engine.crossBias*features[8]+(P.engine.boxBias??0)*features[7]*(1-features[8])+(direct-1)*advance*.052-risk*P.engine.riskWeight*caution*(mind?mind.risk:1)+support+preference+value+(sp?.dom?sp.edge[side]*((sp.dom.advance??0)*advance/10+(sp.dom.long??0)*clamp((length-22)/15,-1,1)):0),-8,6))
         :Math.exp(clamp(advance*.052*direct+gain*13-length*.026-risk*2.4*caution+support+preference,-5,4));
       return {id,dest,risk,beyond,type,cross:P?features[8]===1:cross,length,features,weight:beyond?weight*(P?P.engine.offsideWeight:.028):weight}});
     const pick=weighted(s,options,x=>x.weight);target=pick.dest;travel=dist(ball,target)/15;holder.stats.passes++;
     const long=s.traitVersion===1&&pick.length>=30;
     if(long)holder.stats.longPasses++;
     if(pick.cross)holder.stats.crosses++;
+    // Bookkeeping: passes from the final third (territory; no random draws).
+    if(s.defenceStatsVersion===1&&o.x>=65)holder.stats.finalThirdPasses++;
     const instructionRisk=ip?E.pressPass*J.pressing+E.tempoPass*I.tempo:0;
     const success=P?clamp(1/(1+Math.exp(-(P.success.intercept+dot(P.success.coef,[...pick.features,o.x/105,origin==='loose'?1:0])
-        +P.engine.successShift+P.engine.successSkill*(holder.skill.pass-.8)-P.engine.successRisk*pick.risk+(pick.type&&pick.type!=='short'?(TT.passSkill??.15)*skillZ(holder,passSkill[pick.type]):0)-(pick.type==='through'?(TT.sweeping??.15)*skillZ(op.squad[op.ids[0]],'sweeping'):pick.type==='earlyCross'||pick.type==='bylineCross'?(TT.commanding??.15)*skillZ(op.squad[op.ids[0]],'commanding'):0))))-instructionRisk,.3,.985)
+        +P.engine.successShift+(sp?.dom?(sp.dom.pass??0)*sp.edge[side]:0)+P.engine.successSkill*(holder.skill.pass-.8)-P.engine.successRisk*pick.risk+(pick.type&&pick.type!=='short'?(TT.passSkill??.15)*skillZ(holder,passSkill[pick.type]):0)-(pick.type==='through'?(TT.sweeping??.15)*skillZ(op.squad[op.ids[0]],'sweeping'):pick.type==='earlyCross'||pick.type==='bylineCross'?(TT.commanding??.15)*skillZ(op.squad[op.ids[0]],'commanding'):0))))-instructionRisk,.3,.985)
       :clamp(holder.skill.pass+.13-pick.risk*.31-(dist(ball,target)/270)*.28-instructionRisk,.48,.975);
     if(random(s)<success){
       if(pick.beyond){
@@ -1945,18 +1955,21 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
 // Level 6: the decision network reads the last four actions; own-box priority (block.box).
 // Level 7: keepers claim balls into the box (block.box.GK), the midfield screen in front of
 // the box (block.screen) and wide players tracking back (block.track).
-const policyLevel=7;
+// Level 8: the stronger side controls the game (strengthResponse.dominance) and shot
+// response may go below .3 (territory now carries part of the edge).
+const policyLevel=8;
 const policyBounds={tempoOffset:[0,6],shotScale:[.1,2],boxShotScale:[.2,3],carryScale:[.3,4],riskWeight:[.2,8],
   successSkill:[0,10],successRisk:[0,5],lengthBias:[-2,3],crossBias:[-2,4],offsideWeight:[.01,1.5],successShift:[-2,2],
   boxBias:[-4,2],valueWeight:[-2,4],valueSkill:[0,10],foulRate:[.005,.1],foulBoxRate:[.0002,.08],cardRate:[.03,.4],
   savedMissRate:[.05,.6],carryRisk:[0,.2],shotDF:[.3,4],shotMF:[.1,4],
   cornerClear:[0,.9],cornerSave:[0,.9],cornerMiss:[0,.6],cornerWin:[.02,.9],cornerDF:[.3,6],freeKickShot:[0,1],freeKickCross:[0,1]};
-const strengthBounds={shotResponse:[.3,4],finishResponse:[.1,3],finishScale:[.3,1.5]};
+const strengthBounds={shotResponse:[-.5,4],finishResponse:[.1,3],finishScale:[.3,1.5]};
+const dominanceBounds={pass:[-.2,.8],advance:[-.2,.4],long:[-.6,.3],carry:[-.5,.8],foul:[-.5,1]};
 // Level 4: a policy may also carry play-type tactics (rebounds, who arrives in the box,
 // long shots, headers, how won balls are counted), tuned with the learned network.
 const tacticsBounds={parry:[0,1],blockSpill:[0,1],boxForward:[-2,2],boxMidfield:[-2,2],lateRuns:[0,2],outsideShot:[.3,3],
   receiverDuel:[0,15],straightRed:[0,.01],highHeader:[.3,4],lowHeader:[0,3],landingRecovery:[0,1],
-  longShotAppetite:[0,.5],boxFree:[0,1.5],penaltyBase:[.6,.85],freeKickOdds:[.3,2],lateOpen:[0,1],lateShots:[0,1],overlap:[0,1],wideInside:[0,.8]};
+  longShotAppetite:[0,.5],boxFree:[0,1.5],penaltyBase:[.6,.85],freeKickOdds:[.3,2],lateOpen:[0,1],lateShots:[0,1],overlap:[0,1],wideInside:[0,.8],crossTrait:[0,6],overlapTrait:[0,4],insideTrait:[0,4]};
 // A downloaded network must have exactly the shapes netInput/netTrunk/netDest read
 // (37 inputs, or 37 plus event history; 12 pass features), finite weights, and stay small enough for the phone.
 function validNet(N){
@@ -1988,6 +2001,9 @@ function withPolicy(base,policy){
   const strength=policy.strength??{};
   if(typeof strength!=='object')return null;
   for(const [k,v] of Object.entries(strength)){
+    // Level 8: how much of the forecast edge shows as control of the game (strengthPlan dom).
+    if(k==='dominance'){if(!v||typeof v!=='object'||!Object.keys(v).length)return null;
+      for(const [d,x] of Object.entries(v)){const b=dominanceBounds[d];if(!b||typeof x!=='number'||!Number.isFinite(x)||x<b[0]||x>b[1])return null}continue}
     const range=strengthBounds[k];
     if(!range||typeof v!=='number'||!Number.isFinite(v)||v<range[0]||v>range[1])return null;
   }
@@ -2033,7 +2049,7 @@ function withPolicy(base,policy){
   return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{}),...(block.push?{push:{...block.push}}:{}),...(block.box?{box:{...block.box}}:{}),...(block.track?{track:{...block.track}}:{}),...(block.screen?{screen:{...block.screen}}:{})}}}:{}),
     ...(ab?{abilityModel:{...base.abilityModel,...(ab.centre!==undefined?{centre:ab.centre}:{}),...(ab.centreSkill!==undefined?{centreSkill:ab.centreSkill}:{}),...(ab.skill?{skill:structuredCloneSkill(ab.skill)}:{})}}:{}),
     ...(ie?{instructionEffects:{...base.instructionEffects,...ie}}:{}),
-    strengthResponse:{...base.strengthResponse,...strength},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
+    strengthResponse:{...base.strengthResponse,...strength,...(strength.dominance?{dominance:{...strength.dominance}}:{})},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }
 g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:(shape,layout)=>(layout?customSlots(layout):slots(shape)).map(slot=>({...slot})),normalizeLayout,reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,seasonConsequences,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,positionFit,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
 })(globalThis);

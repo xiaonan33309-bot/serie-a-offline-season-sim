@@ -6,6 +6,8 @@ import fs from 'node:fs';
 
 export const R=JSON.parse(fs.readFileSync(new URL('./replay-set.json',import.meta.url)));
 export const keys=['goals','shots','onTarget','passes','completed','crosses','corners','fouls','offsides','yellow','possession'];
+// Extra simulated keys (no real counterpart in the replay set): territory.
+const simOnly=['finalThirdPasses'];
 const kits=['C8102E','1D428A','F2C94C','2E7D32','6A1B9A','EF6C00','00838F','AD1457','37474F','8D6E63','0D47A1','B71C1C','FFFFFF','111111','558B2F','4527A0','F9A825','00695C','5D4037','283593'];
 const clubs=new Map(R.clubs.map((id,i)=>[id,{id,en:id,official:id,homeKit:kits[i%kits.length],awayKit:'EFF2E8',aliases:[]}]));
 const byID=new Map(R.players.map(p=>[p.id,{...p,en:p.id,statsCovered:true,availability:'available'}]));
@@ -19,8 +21,8 @@ function squadFor(side,other){
   return list.slice(0,60).map((p,i)=>({...p,number:i+1}));
 }
 function teamStats(g,side){
-  const t=g.teams[side],o={goals:g.score[side],shots:0,onTarget:0,passes:0,completed:0,crosses:0,fouls:0,offsides:0,yellow:0,corners:0};
-  for(const p of Object.values(t.squad)){const s=p.stats;for(const k of ['shots','onTarget','passes','completed','crosses','fouls','offsides','yellow'])o[k]+=s[k]||0}
+  const t=g.teams[side],o={goals:g.score[side],shots:0,onTarget:0,passes:0,completed:0,crosses:0,fouls:0,offsides:0,yellow:0,corners:0,finalThirdPasses:0};
+  for(const p of Object.values(t.squad)){const s=p.stats;for(const k of ['shots','onTarget','passes','completed','crosses','fouls','offsides','yellow',...simOnly])o[k]+=s[k]||0}
   o.corners=g.events.filter(e=>e.kind==='corner'&&e.side===side).length;
   return o;
 }
@@ -33,8 +35,10 @@ export function replay(i,seed,{neutral=false,rho=-.12}={}){
     now:99900,verified:true,seed:Math.imul(m.id%100000+1,0x9e3779b1)^Math.imul(seed+1,0x85ebca6b),strength});
   Engine.advance(g,110000);
   const st=[0,1].map(k=>teamStats(g,k)),pass=st[0].passes+st[1].passes;
-  st.forEach(s=>s.possession=s.passes/Math.max(1,pass));
-  return {m,st,probs:strength.probs};
+  st.forEach((s,k)=>{s.possession=s.passes/Math.max(1,pass);s.tilt=s.finalThirdPasses/Math.max(1,s.finalThirdPasses+st[1-k].finalThirdPasses)});
+  // Goals by player, per club (for the season's scorer spread with the real lineups and rotation).
+  const scorers=g.teams.map(t=>Object.fromEntries(Object.entries(t.squad).filter(([,p])=>p.stats.goals).map(([id,p])=>[p.id??id,p.stats.goals])));
+  return {m,st,probs:strength.probs,scorers};
 }
 // Sums by club: {club: {n, sim:{k}, real:{k}}}.
 export function addByClub(acc,m,st){
@@ -49,3 +53,18 @@ export function clubCorrelations(byClub){
   const v=Object.values(byClub).filter(e=>e.n>0);
   return Object.fromEntries(keys.map(k=>[k,v.length>2?corr(v.map(e=>e.sim[k]/e.n),v.map(e=>e.real[k]/e.n)):NaN]));
 }
+
+// Forecast edge of each side (log of own over opposing expected goals) and its statistics,
+// summed for the slope of each statistic on the edge (how much control the stronger side has).
+export const edgeKeys=['possession','tilt','shots','crosses','corners','fouls'];
+export function addEdge(acc,m,st){
+  const [eh,ea]=m.expected;
+  st.forEach((s,k)=>{const x=k?Math.log(ea/eh):Math.log(eh/ea);acc.n=(acc.n||0)+1;acc.x=(acc.x||0)+x;acc.xx=(acc.xx||0)+x*x;
+    for(const key of edgeKeys){acc['y'+key]=(acc['y'+key]||0)+s[key];acc['xy'+key]=(acc['xy'+key]||0)+x*s[key]}});
+  return acc;
+}
+export const edgeSlopes=a=>Object.fromEntries(edgeKeys.map(k=>[k,a.n>2?(a['xy'+k]-a.x*a['y'+k]/a.n)/(a.xx-a.x*a.x/a.n):NaN]));
+// Real slopes, Wyscout Serie A 2017/18 on the same 380 matches and edges (bootstrap se in brackets):
+// possession .0946 (.005), final-third share between the sides .1398 (.007), shots 3.33 (.21),
+// crosses 3.41 (.35), corners 1.27 (.12), fouls -.33 (.15).
+export const realEdge={possession:.0946,tilt:.1398,shots:3.33,crosses:3.41,corners:1.27,fouls:-.33};

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import '../Touchline/Resources/ratings.js';
 import '../Touchline/Resources/engine.js';
-import {replay,addByClub,clubCorrelations} from './replay-core.mjs';
+import {replay,addByClub,clubCorrelations,addEdge,edgeSlopes,realEdge} from './replay-core.mjs';
 // Real matches replayed with their own players and styles (Tools/replay-core.mjs): every
 // second slot also replays one of the 380 Serie A 2017/18 matches. CARD_REPLAY=0 turns it off.
 const withReplay=process.env.CARD_REPLAY!=='0';
@@ -41,9 +41,10 @@ export function play(model,slots,SEED){
   const sl={n:0,x:0,y:0,xx:0,xy:0};
   const wins={deep:{DF:0,MF:0,FW:0,GK:0},high:{DF:0,MF:0,FW:0,GK:0}},clear={DF:0,all:0},cs={corners:0,shots:0,headers:0,goals:0};
   // Per season (slot / season length): points by club and goals by player, summed over workers.
-  const season={points:{},scorers:{},games:{}},ho={n:0,goals:0,home:0,draw:0},rp={};
+  const season={points:{},scorers:{},games:{}},ho={n:0,goals:0,home:0,draw:0},rp={},re={},rs={};
   for(const n of slots){
-    if(withReplay&&n%2===0){const {m,st}=replay(Math.floor(n/2)%380,SEED);addByClub(rp,m,st)}
+    if(withReplay&&n%2===0){const {m,st,scorers}=replay(Math.floor(n/2)%380,SEED);addByClub(rp,m,st);addEdge(re,m,st);
+      [m.home,m.away].forEach((x,k)=>{const S=rs[x.club]??={};for(const [id,v] of Object.entries(scorers[k]))S[id]=(S[id]||0)+v})}
     const f=league.fixtures[n%league.fixtures.length],fc=forecasts[f.id];
     const g=Engine.make({f:{...f,kickoff:100000,status:'scheduled'},clubs:[club.get(f.home),club.get(f.away)],players:[roster.get(f.home),roster.get(f.away)],
       now:99900,verified:true,seed:Math.imul(n+1,0x9e3779b1)^Math.imul(SEED+1,0x85ebca6b),strength:fc});
@@ -77,19 +78,22 @@ export function play(model,slots,SEED){
     c.pHome+=fc.probs[0];c.pDraw+=fc.probs[1];c.pAway+=fc.probs[2];
     const x=fc.goals[0]-fc.goals[1],y=h-a;sl.n++;sl.x+=x;sl.y+=y;sl.xx+=x*x;sl.xy+=x*y;
   }
-  return {sum,goalsBy,crossBy,c,sl,wins,clear,cs,season,ho,rp};
+  return {sum,goalsBy,crossBy,c,sl,wins,clear,cs,season,ho,rp,re,rs};
 }
 export function merge(parts){
   const add=(a,b)=>{for(const k in b)a[k]=typeof b[k]==='number'?(a[k]||0)+b[k]:add(a[k]||{},b[k]);return a};
   return parts.reduce((a,p)=>add(a,structuredClone(p)),{});
 }
 const roles=['GK','DF','MF','FW'],counts=['passes','completed','crosses','longPasses','shots','onTarget','goals','fouls','offsides','headedShots','yellow','tackles','interceptions','recoveries'];
-export function summarise({sum,goalsBy,crossBy={},c,sl,wins,clear,cs,season={points:{},scorers:{},games:{}},ho={n:0},rp={}}){
-  const rc=clubCorrelations(rp),replayed=Object.keys(rp).length>2;
+export function summarise({sum,goalsBy,crossBy={},c,sl,wins,clear,cs,season={points:{},scorers:{},games:{}},ho={n:0},rp={},re={},rs={}}){
+  const rc=clubCorrelations(rp),replayed=Object.keys(rp).length>2,es=edgeSlopes(re);
   // Only complete seasons count for the points spread.
   const tables=Object.entries(season.points).filter(([k])=>season.games?.[k]===league.fixtures.length).map(([,P])=>Object.values(P));
   const sd=v=>{const m=v.reduce((a,b)=>a+b,0)/v.length;return Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/v.length)};
-  const teams=Object.values(season.scorers).map(S=>Object.values(S)).filter(v=>v.length);
+  // Scorer spread: from the replayed real season when there is one (real lineups, so real rotation;
+  // the card's own fixtures always start the best eleven), otherwise from the card's seasons.
+  const replayScorers=Object.values(rs).map(S=>Object.values(S)).filter(v=>v.length);
+  const teams=replayScorers.length>=20?replayScorers:Object.values(season.scorers).map(S=>Object.values(S)).filter(v=>v.length);
   const share=(b,r)=>wins[b][r]/Math.max(1,Object.values(wins[b]).reduce((x,y)=>x+y,0));
   const per=k=>sum[k]/c.teams,goalsN=Object.values(goalsBy).reduce((s,v)=>s+v,0)||1;
   const slope=(sl.xy-sl.x*sl.y/sl.n)/(sl.xx-sl.x*sl.x/sl.n);
@@ -109,6 +113,7 @@ export function summarise({sum,goalsBy,crossBy={},c,sl,wins,clear,cs,season={poi
     scorersPerTeam:teams.reduce((t,v)=>t+v.length,0)/Math.max(1,teams.length),
     heldoutGoals:ho.n?ho.goals/ho.n:NaN,heldoutHome:ho.n?ho.home/ho.n:NaN,heldoutDraw:ho.n?ho.draw/ho.n:NaN,
     ...Object.fromEntries(Object.entries(rc).map(([k,v])=>['replayR_'+k,v])),
+    ...Object.fromEntries(Object.entries(es).map(([k,v])=>['edge_'+k,v])),
     cornerShot:cs.shots/Math.max(1,cs.corners),cornerHeader:cs.headers/Math.max(1,cs.shots),cornerGoal:cs.goals/Math.max(1,cs.corners),
   };
   // [key, label, real, how to compare, tolerance, source]. rel: |sim/real-1| <= tol; abs: |sim-real| <= tol; range: tol=[lo,hi].
@@ -160,6 +165,10 @@ export function summarise({sum,goalsBy,crossBy={},c,sl,wins,clear,cs,season={poi
     // simulated season matches its real one (correlation across the 20 clubs, 1 = perfect).
     ...(replayed?[['goals','Goals'],['shots','Shots'],['passes','Passes'],['possession','Possession'],['crosses','Crosses'],['corners','Corners'],['fouls','Fouls']]
       .map(([k,l])=>['replayR_'+k,`Replay 2017/18: ${l} by club (r)`,1,'abs',.35,'replay']):[]),
+    // The stronger side controls the game: change per unit of forecast edge (log expected-goals
+    // ratio) in the replayed matches, against the same slope in the real ones (about 3 se).
+    ...(replayed?[['possession','Possession',.015],['tilt','Share of final-third passes',.02],['shots','Shots',.7],['crosses','Crosses',1.1],['corners','Corners',.4],['fouls','Fouls',.5]]
+      .map(([k,l,tol])=>['edge_'+k,`Replay 2017/18: ${l} per unit of forecast edge`,realEdge[k],'abs',tol,'replay']):[]),
     ['goalsVsForecast','Goals / forecast goals',1,'abs',.03,'forecast'],
     ['forecastSlope','Goal difference vs forecast (slope)',1,'range',[.93,1.05],'forecast'],
     // 1X2 rates: about two standard errors at 760 matches (sd of a 43% rate is 1.8 points).

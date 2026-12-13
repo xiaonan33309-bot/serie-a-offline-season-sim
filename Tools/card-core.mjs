@@ -43,7 +43,7 @@ const seasonReal={pointsSD:18.46,topScorerShare:.271,scorersPerTeam:13.4};
 export function play(model,slots,SEED){
   Engine.configure(model);
   const sum=Object.fromEntries(counts.map(k=>[k,0])),goalsBy=Object.fromEntries(roles.map(r=>[r,0])),crossBy=Object.fromEntries(roles.map(r=>[r,0]));
-  const c={teams:0,matches:0,carries:0,corners:0,red:0,penShots:0,penGoals:0,fkGoals:0,openShots:0,boxShots:0,goals:0,late:0,expected:0,nil:0,twoTwo:0,home:0,draw:0,away:0,pHome:0,pDraw:0,pAway:0};
+  const c={teams:0,matches:0,carries:0,corners:0,red:0,penShots:0,penGoals:0,fkGoals:0,openShots:0,boxShots:0,goals:0,late:0,expected:0,nil:0,p00:0,twoTwo:0,home:0,draw:0,away:0,pHome:0,pDraw:0,pAway:0};
   const sl={n:0,x:0,y:0,xx:0,xy:0};
   const wins={deep:{DF:0,MF:0,FW:0,GK:0},high:{DF:0,MF:0,FW:0,GK:0}},clear={DF:0,all:0},cs={corners:0,shots:0,headers:0,goals:0};
   // Per season (slot / season length): points by club and goals by player, summed over workers.
@@ -79,7 +79,7 @@ export function play(model,slots,SEED){
     P[f.home]=(P[f.home]||0)+(h>a?3:h===a?1:0);P[f.away]=(P[f.away]||0)+(a>h?3:h===a?1:0);
     for(const t of g.teams){const S=season.scorers[sn+':'+t.club]??={};for(const [id,p] of Object.entries(t.squad))if(p.stats.goals)S[id]=(S[id]||0)+p.stats.goals}
     if(f.status==='final'&&Array.isArray(f.score)){ho.n++;ho.goals+=h+a;if(h>a)ho.home++;else if(h===a)ho.draw++}
-    if(h+a===0)c.nil++;if(h===2&&a===2)c.twoTwo++;
+    if(h+a===0)c.nil++;c.p00+=Math.exp(-(fc.goals[0]+fc.goals[1]));if(h===2&&a===2)c.twoTwo++;
     if(h>a)c.home++;else if(h===a)c.draw++;else c.away++;
     c.pHome+=fc.probs[0];c.pDraw+=fc.probs[1];c.pAway+=fc.probs[2];
     const x=fc.goals[0]-fc.goals[1],y=h-a;sl.n++;sl.x+=x;sl.y+=y;sl.xx+=x*x;sl.xy+=x*y;
@@ -112,7 +112,7 @@ export function summarise({sum,goalsBy,crossBy={},c,sl,wins,clear,cs,season={poi
     goalShareDF:goalsBy.DF/goalsN,goalShareMF:goalsBy.MF/goalsN,goalShareFW:goalsBy.FW/goalsN,
     penaltyConversion:c.penGoals/Math.max(1,c.penShots),freeKickGoalsPerMatch:c.fkGoals/c.matches,lateGoalShare:c.late/Math.max(1,c.goals),
     goalsVsForecast:c.goals/c.expected,forecastSlope:slope,homeVsForecast:(c.home-c.pHome)/c.matches,drawVsForecast:(c.draw-c.pDraw)/c.matches,awayVsForecast:(c.away-c.pAway)/c.matches,
-    nilNil:c.nil/c.matches,twoTwo:c.twoTwo/c.matches,
+    nilNil:c.p00?c.nil/c.p00:c.nil/c.matches,twoTwo:c.twoTwo/c.matches,
     winDFdeep:share('deep','DF'),winMFdeep:share('deep','MF'),winFWhigh:share('high','FW'),winMFhigh:share('high','MF'),clearDF:clear.DF/Math.max(1,clear.all),
     pointsSD:tables.length?tables.reduce((t,v)=>t+sd(v),0)/tables.length:NaN,
     topScorerShare:teams.reduce((t,v)=>t+Math.max(...v)/v.reduce((a,b)=>a+b,0),0)/Math.max(1,teams.length),
@@ -152,7 +152,10 @@ export function summarise({sum,goalsBy,crossBy={},c,sl,wins,clear,cs,season={poi
     ['cornerHeader','Headers among those shots',SPT.corner.headerShare,'abs',.08,'wyscout'],
     ['cornerGoal','Goals per corner',SPT.corner.goalPerCorner,'abs',.01,'wyscout'],
     ['lateGoalShare','Goals after the 75th minute',.20,'abs',.03,'estimate'],
-    ['nilNil','0-0 draws',fd.totalGoals[0],'abs',.015,'football-data'],
+    // 0-0 draws against the rate the forecast implies (sum of exp(-expected goals)): real Serie A
+    // 2018-26 has 210 against 207.9 implied (1.01, bootstrap se .07), so the row does not depend
+    // on this season's goal level (the historical .070 share came with 2.72 goals a match).
+    ['nilNil','0-0 draws / forecast Poisson rate',1.01,'abs',.2,'football-data'],
     ['winDFdeep','Ball wins in own 40 m by defenders',realWin('DF',[0,1]),'abs',.06,'wyscout'],
     ['winMFdeep','Ball wins in own 40 m by midfielders',realWin('MF',[0,1]),'abs',.06,'wyscout'],
     ['winMFhigh','Ball wins beyond 60 m by midfielders',realWin('MF',[3,4]),'abs',.06,'wyscout'],

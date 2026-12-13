@@ -2,19 +2,24 @@ name: Locked match predictions
 
 # One minute before every real Serie A kickoff, write the app's forecast for that match
 # into Models/predictions.json and commit it, so every phone shows the same prediction
-# and it cannot change once the match has started. Later runs add the real result.
+# and it cannot change once the match has started. Later checks add the real result.
 #
-# GitHub starts scheduled runs late (often 5-20 minutes, sometimes more) and never to the
-# minute, so a run every 10 minutes looks 40 minutes ahead: when a kickoff is near it sleeps
-# until 75 s before it, pulls the latest injury list and locks then (Tools/lock-predictions.mjs).
+# GitHub's cron cannot be relied on: it starts late, drops runs under load, and on
+# 2026-12-13 never started this workflow at all. So one run stays on duty for about five
+# hours: every 10 minutes it records results and looks ahead; when a kickoff is near it
+# sleeps until 75 s before it, pulls the latest injury list and locks then
+# (Tools/lock-predictions.mjs). Before it ends it starts the next run itself
+# (workflow_dispatch, which GITHUB_TOKEN may trigger). The hourly cron only restarts the
+# chain if it ever breaks; the concurrency group keeps a single run on duty.
 # A kickoff that no run reached in time is marked "missed" rather than predicted late.
 on:
   schedule:
-    - cron: '3-59/10 * * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: predictions
@@ -23,14 +28,14 @@ concurrency:
 jobs:
   lock:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Lock, record results, and wait for kickoffs in the next 40 minutes
+      - name: Lock predictions and record results for about five hours
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -45,17 +50,29 @@ jobs:
             done
             return 1
           }
-          node Tools/lock-predictions.mjs --lock
-          publish "Update locked predictions"
-          # Kickoffs later than this run's first 30 minutes are left to the next scheduled run.
-          for round in 1 2 3 4 5 6; do
-            [ "$SECONDS" -gt 1800 ] && break
-            plan=$(node Tools/lock-predictions.mjs --plan=2400 | tail -1)
-            echo "next: $plan"
-            [ "$plan" = "null" ] && break
-            wait=$(node -e "console.log(Math.round(JSON.parse(process.argv[1]).wait))" "$plan")
-            sleep "$wait"
+          duty=18000
+          while [ "$SECONDS" -lt "$duty" ]; do
             git pull -q --rebase origin "${GITHUB_REF_NAME}" || true
-            node Tools/lock-predictions.mjs --lock
-            publish "Lock predictions before kickoff"
+            node Tools/lock-predictions.mjs --lock || true
+            publish "Lock predictions before kickoff / record results" || true
+            left=$((duty - SECONDS))
+            plan=$(node Tools/lock-predictions.mjs --plan=900 | tail -1 || echo null)
+            if [ -n "$plan" ] && [ "$plan" != "null" ]; then
+              wait=$(node -e "console.log(Math.max(0,Math.round(JSON.parse(process.argv[1]).wait)))" "$plan")
+              echo "next lock in ${wait}s: $plan"
+              # A lock due just after the five hours is still made by this run.
+              sleep "$wait"
+              git pull -q --rebase origin "${GITHUB_REF_NAME}" || true
+              node Tools/lock-predictions.mjs --lock || true
+              publish "Lock predictions before kickoff" || true
+              continue
+            fi
+            wait=600; [ "$wait" -gt "$left" ] && wait=$left
+            sleep "$wait"
           done
+      - name: Hand over to the next run
+        # Cancelling a run stops the chain (the hourly cron starts it again).
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/predictions.yml/dispatches" -f ref="${GITHUB_REF_NAME}"

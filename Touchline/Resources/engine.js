@@ -1023,11 +1023,30 @@ function instructionPair(s,side){
 // sits deeper, a clear favourite presses, and late on a trailing side goes for
 // it while a leading side protects the result. Watch-mode matches keep both
 // sides balanced so league-wide results stay calibrated.
+// A computer-run club's own style (model.styleModel, Tools/fit-team-styles.py): the
+// outfield eleven's same-line percentiles of passes, long balls, crosses, cross
+// accuracy, final-third ball wins, fouls and tackles, weighted as they predict
+// pressing/tempo/width/route/delivery on real club event data, cut into terciles.
+function clubStyle(t,m){
+  if(m?.version!==1||!m.weights)return null;
+  const ids=(t.ids||[]).slice(1).filter(id=>t.squad[id]),z=(p,k)=>{const v=p?.ratings?.profile?.percentiles?.[k];return Number.isFinite(v)?probit(clamp(v/100,.01,.99)):0};
+  if(!ids.length)return null;
+  const mean=k=>ids.reduce((a,id)=>a+z(t.squad[id],k),0)/ids.length;
+  const raw={passes:mean('passes'),long:mean('longBalls')-mean('passes'),crosses:mean('crosses'),crossAccuracy:mean('crossAccuracy'),
+    possessionWonFinalThird:mean('possessionWonFinalThird'),fouls:mean('fouls'),tackles:mean('tackles')};
+  const style={};
+  for(const k of instructionKeys){
+    const w=m.weights[k];if(!w){style[k]=0;continue}
+    let v=0;for(const f of Object.keys(w))v+=w[f]*((raw[f]??0)-(m.centre?.[f]??0))/(m.spread?.[f]||1);
+    v/=m.scoreSD?.[k]||1;style[k]=v>m.cut?1:v<-m.cut?-1:0;
+  }
+  style.mentality=0;return style;
+}
 function aiInstructions(s){
   if(s.instructionVersion!==1||![0,1].includes(s.controlled))return;
   const side=1-s.controlled,t=s.teams[side],probs=s.strengthPlan?.probs;
   const win=probs?probs[side===0?0:2]:null,lose=probs?probs[side===0?2:0]:null;
-  const next={mentality:0,pressing:0,tempo:0,width:t.instructions?.width??0,route:t.instructions?.route??0,delivery:t.instructions?.delivery??0};
+  const base=t.style,next={mentality:0,pressing:base?.pressing??0,tempo:base?.tempo??0,width:base?.width??t.instructions?.width??0,route:base?.route??t.instructions?.route??0,delivery:base?.delivery??t.instructions?.delivery??0};
   if(win!==null&&lose!==null){
     if(win<.25&&lose>.5){next.mentality=-1}
     else if(win>.55){next.pressing=1}
@@ -1164,12 +1183,26 @@ function make(input){
     const vary=[0,1].map(i=>Math.exp(tempo*zt-tempo*tempo/2+form*z[i]-form*form/2));
     strengthInput={...strengthInput,vary,variance:{tempo:+zt.toFixed(3),form:z.map(v=>+v.toFixed(3))}};
   }
+  // Clubs nobody set instructions for play to their own style (clubStyle). The forecast
+  // already holds what that style does to results, so its simulated goal effect
+  // (styleModel.goals, Tools/fit-style-offsets.mjs) is divided back out of the plan.
+  const styles=model.instructionEffects?teams.map((t,i)=>(input.instructions?.[i]??drafts?.[i]?.instructions)==null?clubStyle(t,model.styleModel):null):[null,null];
+  const sg=model.styleModel?.goals;
+  if(sg&&styles.some(Boolean)&&Array.isArray(strengthInput?.goals)&&strengthInput.goals.length===2){
+    const effect=(w,st)=>st?Object.keys(w||{}).reduce((a,k)=>a+(w[k]||0)*(st[k]||0),0):0;
+    const comp=[0,1].map(i=>Math.exp(-clamp((sg.base||0)+effect(sg.own,styles[i])+effect(sg.opponent,styles[1-i]),-.5,.5)));
+    const vary=(strengthInput.vary??[1,1]).map((v,i)=>v*comp[i]);
+    strengthInput={...strengthInput,vary,style:styles.map(x=>x&&{...x})};
+  }
   const strength=plan&&strengthPlan(strengthInput,model.strengthResponse);
   if(strength&&strengthInput.lineup)strength.lineup=strengthInput.lineup;
   if(strength)s.strengthPlan=strength;
   if(strength&&model.instructionEffects){
     s.instructionVersion=1;s.instructionEffects={...model.instructionEffects};delete s.instructionEffects.calibration;
-    teams.forEach((t,i)=>{t.instructions=normalizeInstructions(input.instructions?.[i]??drafts?.[i]?.instructions)});
+    teams.forEach((t,i)=>{
+      t.instructions=normalizeInstructions(input.instructions?.[i]??drafts?.[i]?.instructions);
+      if(styles[i]){t.style=styles[i];t.instructions={...t.instructions,...styles[i]}}
+    });
     aiInstructions(s);
   }
   if(model.matchContext?.version===1){

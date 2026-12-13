@@ -23,6 +23,12 @@ const club=new Map(league.clubs.map(c=>[c.id,c]));
 const playerRatings=process.env.CARD_RATINGS==='0'?{}:read('player-ratings.json').players;
 const roster=new Map(league.clubs.map(c=>[c.id,league.players.filter(p=>p.club===c.id).map(p=>({...p,statsCovered:true,availability:'available',...(playerRatings[p.id]?{ratings:playerRatings[p.id]}:{})}))]));
 export const fixtureCount=league.fixtures.length;
+// One current-season fixture as card play() sets it up (for tools that vary the input).
+export function fixtureInput(n,SEED){
+  const f=league.fixtures[n%league.fixtures.length];
+  return {f:{...f,kickoff:100000,status:'scheduled'},clubs:[club.get(f.home),club.get(f.away)],players:[roster.get(f.home),roster.get(f.away)],
+    now:99900,verified:true,seed:Math.imul(n+1,0x9e3779b1)^Math.imul(SEED+1,0x85ebca6b),strength:forecasts[f.id]};
+}
 // Held out: the fixtures of this season already played for real, compared on the same fixtures.
 const played=league.fixtures.filter(f=>f.status==='final'&&Array.isArray(f.score));
 const heldout={n:played.length,goals:played.reduce((t,f)=>t+f.score[0]+f.score[1],0)/played.length,

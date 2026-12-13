@@ -8,5 +8,10 @@
   "version": 20261212,
   "path": "Models/player-ratings.json",
   "sha256": "d3a89888bf621b8778b85728565bdba53bd33d74b827652536ccce176953115a"
+ },
+ "availability": {
+  "version": 2026121309,
+  "path": "Models/availability.json",
+  "sha256": "3397e02d51ff34980cdebc9ebfdbeb5eda85873bfaa8739c210c5e163324912a"
  }
 }

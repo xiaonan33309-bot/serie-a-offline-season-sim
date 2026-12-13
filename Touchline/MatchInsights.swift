@@ -242,7 +242,7 @@ struct SeasonStatLeaders: View {
     }
 
     private func leaderRow(_ rank: Int, _ row: StatLeader) -> some View {
-        let player = l.book?.players.first { $0.id == row.id }
+        let player = l.player(row.id)
         let value = String(Int(row.value))
         return NavigationLink {
             if let player { PlayerView(p: player) } else { Text(row.name) }

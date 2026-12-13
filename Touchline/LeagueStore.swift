@@ -39,7 +39,22 @@ struct PublicLeaderboard:Codable {
 
 @MainActor
 final class LeagueStore: ObservableObject {
-    @Published var book: Season? { didSet { tableCache.removeAll();leaderCache.removeAll();seasonSquadCache.removeAll();applyPlayerRatings() } }
+    @Published var book: Season? { didSet { tableCache.removeAll();leaderCache.removeAll();seasonSquadCache.removeAll();lookup=nil;applyPlayerRatings() } }
+    /// Positions of clubs, fixtures and players by id, rebuilt after the season changes.
+    /// Views look these up for every row, so a linear search each time adds up.
+    private struct Lookup { let clubs,fixtures,players:[String:Int] }
+    private var lookup:Lookup?
+    private var index:Lookup {
+        if let lookup {return lookup}
+        func positions<T>(_ items:[T],_ id:(T)->String)->[String:Int] {
+            var map=[String:Int](minimumCapacity:items.count)
+            for (i,item) in items.enumerated() where map[id(item)]==nil {map[id(item)]=i}
+            return map
+        }
+        let built=Lookup(clubs:positions(book?.clubs ?? [],\.id),fixtures:positions(book?.fixtures ?? [],\.id),players:positions(book?.players ?? [],\.id))
+        lookup=built
+        return built
+    }
     @Published var clubID = UserDefaults.standard.string(forKey:"club") ?? ""
     @Published var language = Language.preference(stored:UserDefaults.standard.string(forKey:"language"))
     /// Match speed for new simulations, and the last speed chosen in a match.
@@ -153,8 +168,9 @@ final class LeagueStore: ObservableObject {
     func refreshSystemLanguage() {
         if language == .system { objectWillChange.send() }
     }
-    func club(_ id: String)->Club?{book?.clubs.first{$0.id==id}}
-    func fixture(_ id: String)->Fixture?{book?.fixtures.first{$0.id==id}}
+    func club(_ id: String)->Club?{index.clubs[id].map{book!.clubs[$0]}}
+    func fixture(_ id: String)->Fixture?{index.fixtures[id].map{book!.fixtures[$0]}}
+    func player(_ id: String)->Player?{index.players[id].map{book!.players[$0]}}
     func profile(_ player:Player)->PlayerProfile? {
         if let saved=player.profile,saved.personality != nil,saved.traits != nil {return saved}
         return try? vm?.call("Engine","playerProfile",[try player.object()],as:PlayerProfile.self)
@@ -1196,6 +1212,7 @@ final class LeagueStore: ObservableObject {
     }
     // A started simulation stays available until it reaches full time.
     var returnableMatches:[MatchDraft] {matches}
+    private var lastQuietTick:Double = -.infinity
     func catchUp(force: Bool=false) {
         guard let vm else{return}
         let t=now
@@ -1207,7 +1224,11 @@ final class LeagueStore: ObservableObject {
                 else {quiet.append(match.id)}
             }catch{notice=error.localizedDescription}
         }
-        guard !quiet.isEmpty else{return}
+        // Matches nobody is watching only need their clock and score kept current. While
+        // a match is on screen this runs five times a second, so the others advance every
+        // few seconds instead (each tick still catches up all the time that passed).
+        guard !quiet.isEmpty, force || visibleID == nil || t-lastQuietTick>=5 else{return}
+        lastQuietTick=t
         struct Update:Decodable {let id:String;let phase:String?;let score:[Int]?;let error:String?}
         do {
             let updates:[Update]=try vm.call("Device","tickQuietMany",[quiet,t])

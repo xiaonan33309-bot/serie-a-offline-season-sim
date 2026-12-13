@@ -124,7 +124,9 @@ struct PitchView:View{
     @EnvironmentObject var league:LeagueStore
     @StateObject private var renderer=PitchOwner()
     var body:some View{
-        SpriteView(scene:renderer.scene,preferredFramesPerSecond:rate==0 ? 5:60)
+        // Players only move while the match is playing; at half-time and full time
+        // the pitch is still, so it redraws a few times a second instead of 60.
+        SpriteView(scene:renderer.scene,preferredFramesPerSecond:rate==0 || game.phase != "playing" ? 5:60)
             .aspectRatio(660/438.0,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:12))
             .onAppear{renderer.scene.receive(game,rate:rate)}
             .onChange(of:game.elapsed){_,_ in renderer.scene.receive(game,rate:rate)}

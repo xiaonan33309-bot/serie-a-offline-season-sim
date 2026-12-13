@@ -249,7 +249,7 @@ struct Leaders:View{
         let result=l.leaders(sim,stat:stat)
         Section{
             if result.isEmpty{Text(l.tr("暂无已收录的球员统计","No player totals available yet","集計できる選手記録はまだありません")).foregroundStyle(.secondary)}
-            ForEach(result){r in HStack{Text(l.book?.players.first{$0.id==r.id}?.name(l.language) ?? r.name(l.language));Spacer();Text("\(r.count)").monospacedDigit().bold()}}
+            ForEach(result){r in HStack{Text(l.player(r.id)?.name(l.language) ?? r.name(l.language));Spacer();Text("\(r.count)").monospacedDigit().bold()}}
         }footer:{
             if let board=l.leaderboardSnapshot(sim,stat:stat) {
                 let source=stat=="goals" ? "it.wikipedia.org":"hu.wikipedia.org"
@@ -424,7 +424,7 @@ private struct RealReportSummary:View {
     }
 
     private func eventRow(playerID:String?,name:String,minute:Int,added:Int,detail:String)->some View {
-        let player=playerID.flatMap{id in l.book?.players.first{$0.id==id}}
+        let player=playerID.flatMap{l.player($0)}
         return RealReportEventRow(player:player,sourceName:name,language:l.language,minute:minute,added:added,detail:detail)
     }
 }
@@ -518,7 +518,7 @@ extension LeagueStore {
         let entries: [ReplayEntry] = incidents.map { event in
             let side = event.club == fixture.home ? 0 : 1
             let team = side == 0 ? home : away
-            let player = event.playerID.flatMap { id in book?.players.first { $0.id == id }?.name(language) } ?? event.name
+            let player = event.playerID.flatMap { self.player($0)?.name(language) } ?? event.name
             let description = event.action == .ownGoal
                 ? tr("乌龙球 · \(team)得分", "Own goal for \(team)", "オウンゴール · \(team)の得点")
                 : team + " · " + event.action.title(language)

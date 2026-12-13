@@ -207,7 +207,7 @@ struct AutoUpdateStatus: View {
 /// Every fixture of the season, any of which can be simulated once, at any time.
 struct SimulationCenter: View {
     @EnvironmentObject private var l: LeagueStore
-    private enum Mode: Hashable { case fixtures, running, replays }
+    private enum Mode: Hashable { case fixtures, running, replays, predictions }
     @State private var mode: Mode = .fixtures
     @SceneStorage("simulation.round") private var chosenRound = 0
     @SceneStorage("simulation.myClubOnly") private var clubOnly = false
@@ -220,6 +220,7 @@ struct SimulationCenter: View {
                 Text(l.tr("赛程","Fixtures","試合一覧")).tag(Mode.fixtures)
                 Text(l.tr("进行中","In progress","進行中") + (l.returnableMatches.isEmpty ? "" : " \(l.returnableMatches.count)")).tag(Mode.running)
                 Text(l.tr("回放","Replays","リプレイ")).tag(Mode.replays)
+                Text(l.tr("预测","Predictions","予想")).tag(Mode.predictions)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 14).padding(.vertical, 8)
@@ -229,6 +230,7 @@ struct SimulationCenter: View {
             case .fixtures: fixtures
             case .running: running
             case .replays: ReplayLibrary()
+            case .predictions: PredictionsView()
             }
         }
         .navigationTitle(l.tr("赛程","Fixtures","日程"))

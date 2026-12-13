@@ -66,11 +66,13 @@ export const readers={
     }
     return out}},
   fantacalcio:{url:'https://www.fantacalcio.it/indisponibili-serie-a',read:h=>{
+    // Each club is a card: <span class="team-name">, then an "Infortunati" link label, then
+    // "Squalificati" and "Diffidati" (one booking from a ban: still available) labels.
     const out=[];let club=null,kind='out';
-    for(const m of h.matchAll(/<(h[2-4])[^>]*>([\s\S]*?)<\/\1>|<strong class="label[^"]*">([^<]+)<|<strong class="item-name">([^<]+)</g)){
-      if(m[2]){const c=clubOf(strip(m[2]));if(c){club=c;kind='out'}}
-      else if(m[3])kind=/squalif/i.test(m[3])?'suspended':/diffid/i.test(m[3])?'warned':/in dubbio|dubbi/i.test(m[3])?'doubtful':'out';
-      else if(m[4]&&kind!=='warned')out.push({name:m[4],club,status:kind});
+    for(const m of h.matchAll(/<span class="team-name">([^<]+)<|<(?:strong|a) class="[^"]*\blabel\b[^"]*"[^>]*>([\s\S]*?)<\/(?:strong|a)>|<strong class="item-name">([^<]+)</g)){
+      if(m[1]){club=clubOf(m[1])??club;kind='out'}
+      else if(m[2]){const t=strip(m[2]);kind=/squalif/i.test(t)?'suspended':/diffid/i.test(t)?'warned':/dubbi/i.test(t)?'doubtful':'out'}
+      else if(m[3]&&kind!=='warned')out.push({name:m[3],club,status:kind});
     }
     return out}}
 };

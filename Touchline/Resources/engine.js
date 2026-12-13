@@ -881,7 +881,9 @@ function venuePlan(teams,fit){
 function strengthPlan(input,config){
   const goals=input?.goals;
   if(!config||!Array.isArray(goals)||goals.length!==2||!goals.every(v=>Number.isFinite(v)&&v>0))return null;
-  const ratio=goals.map(v=>clamp(v,.2,4.5)/config.reference);
+  // vary: this match's tempo and form draws (model.matchVariance); the forecast goals stay as published.
+  const vary=Array.isArray(input.vary)&&input.vary.length===2&&input.vary.every(v=>Number.isFinite(v)&&v>0)?input.vary:[1,1];
+  const ratio=goals.map((v,i)=>clamp(v*vary[i],.2,4.5)/config.reference);
   return {version:1,goals:goals.map(v=>clamp(v,.2,4.5)),probs:Array.isArray(input.probs)?input.probs.slice(0,3):null,asOf:input.asOf??null,
     shot:ratio.map(r=>config.shotScale*r**config.shotResponse),
     finish:ratio.map(r=>(config.finishScale??1)*r**config.finishResponse),
@@ -1125,6 +1127,17 @@ function make(input){
         }
       }
     }
+  }
+  // Match-day variance (model.matchVariance): real matches vary more than one fixed forecast.
+  // A shared tempo draw moves both sides' expected goals together (slow, cagey games; open ones)
+  // and a form draw moves each side alone; both are mean-preserving lognormals drawn from their
+  // own stream, so the action sequence of the match keeps its seed.
+  const mv=model.matchVariance;
+  if(mv?.version===1&&Array.isArray(strengthInput?.goals)&&strengthInput.goals.length===2){
+    const stream={rng:((s.seed^0x85ebca6b)>>>0)||1},normal=()=>Math.sqrt(-2*Math.log(1-random(stream)))*Math.cos(2*Math.PI*random(stream));
+    const tempo=mv.tempo??0,form=mv.form??0,zt=normal(),z=[normal(),normal()];
+    const vary=[0,1].map(i=>Math.exp(tempo*zt-tempo*tempo/2+form*z[i]-form*form/2));
+    strengthInput={...strengthInput,vary,variance:{tempo:+zt.toFixed(3),form:z.map(v=>+v.toFixed(3))}};
   }
   const strength=plan&&strengthPlan(strengthInput,model.strengthResponse);
   if(strength&&strengthInput.lineup)strength.lineup=strengthInput.lineup;

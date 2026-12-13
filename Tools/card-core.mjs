@@ -67,7 +67,7 @@ export function play(model,slots,SEED){
       const band=e.ownX<40?'deep':e.ownX>=60?'high':null,r=roleOf(e.a);if(band&&r in wins[band])wins[band][r]++}
     for(const t of g.teams){c.teams++;for(const p of Object.values(t.squad)){
       for(const k of counts)sum[k]+=p.stats[k]||0;clear.all+=p.stats.clearances||0;if(p.role==='DF')clear.DF+=p.stats.clearances||0;goalsBy[roles.includes(p.role)?p.role:'MF']+=p.stats.goals||0;crossBy[roles.includes(p.role)?p.role:'MF']+=p.stats.crosses||0}}
-    const [h,a]=g.score;c.goals+=h+a;c.expected+=fc.goals[0]+fc.goals[1];
+    const [h,a]=g.score;c.goals+=h+a;c.expected+=fc.goals[0]+fc.goals[1];c.homeGoals=(c.homeGoals||0)+h;c.homeExpected=(c.homeExpected||0)+fc.goals[0];
     // Seasons are slot blocks 0-379, 380-759, ...: only complete blocks count for the points spread.
     const sn='s'+Math.floor(n/league.fixtures.length),P=season.points[sn]??={};season.games[sn]=(season.games[sn]||0)+1;
     P[f.home]=(P[f.home]||0)+(h>a?3:h===a?1:0);P[f.away]=(P[f.away]||0)+(a>h?3:h===a?1:0);

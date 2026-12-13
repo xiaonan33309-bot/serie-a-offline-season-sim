@@ -12,7 +12,7 @@ import {PoliteClient} from './web-sources.mjs';
 
 const root=new URL('../',import.meta.url);
 const season=JSON.parse(fs.readFileSync(new URL('Touchline/Resources/season.json',root)));
-export const plain=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/ı/g,'i').replace(/[đð]/g,'d').replace(/æ/g,'ae').replace(/ß/g,'ss').replace(/ø/g,'o')
+export const plain=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/ı/g,'i').replace(/[đð]/g,'d').replace(/æ/g,'ae').replace(/ß/g,'ss').replace(/ø/g,'o')
   .toLowerCase().replace(/&#039;|&apos;|['’`]/g,'').replace(/&[a-z]+;/g,' ').replace(/[^a-z0-9 .-]/g,' ').replace(/\s+/g,' ').trim();
 const clubNames=season.clubs.map(c=>({id:c.id,names:[c.en,c.official,...(c.aliases||[])].map(plain).filter(Boolean)}));
 export function clubOf(text){
@@ -20,13 +20,15 @@ export function clubOf(text){
   for(const c of clubNames)for(const n of c.names)if(t===n||t.includes(n)&&(!best||n.length>best.n.length))best={id:c.id,n};
   return best?.id??null;
 }
-const tokens=s=>plain(s).replace(/\./g,' ').split(' ').filter(Boolean);
+// Tokens fold spelling variants: Østigård / Oestigard, Lindstrøm / Lindstroem, Thuram-Ulien.
+const fold=t=>t.replace(/oe/g,'o').replace(/ae/g,'a').replace(/ue/g,'u').replace(/aa/g,'a');
+const tokens=s=>plain(s).replace(/[.-]/g,' ').split(' ').filter(Boolean).map(fold);
 const people=season.players.map(p=>({id:p.id,club:p.club,tokens:new Set([...tokens(p.en),...tokens(p.original)])}));
 // "Khéphren Thuram", "Thuram K.", "Martinez L.": the surname tokens must all be in the player's
 // name; a trailing initial must start one of his other name tokens. The club breaks ties.
 export function match(name,club){
-  const raw=String(name).trim(),initial=raw.match(/\s([A-Za-zÀ-ž])\.?$/)?.[1];
-  const words=tokens(initial?raw.replace(/\s[A-Za-zÀ-ž]\.?$/,''):raw);
+  const raw=String(name).trim(),initial=(raw.match(/\s([A-Za-zÀ-ž])\.?$/)??raw.match(/^([A-Za-zÀ-ž])\.\s/))?.[1];
+  const words=tokens(initial?raw.replace(/\s[A-Za-zÀ-ž]\.?$/,'').replace(/^[A-Za-zÀ-ž]\.\s/,''):raw);
   if(!words.length)return null;
   const fits=p=>words.every(w=>p.tokens.has(w))&&(!initial||[...p.tokens].some(t=>!words.includes(t)&&t.startsWith(plain(initial))));
   let found=people.filter(fits);
@@ -34,6 +36,12 @@ export function match(name,club){
   if(!found.length&&words.length>1){// "Lautaro Martinez" vs a squad list spelling only one of the names
     found=people.filter(p=>p.tokens.has(words.at(-1))&&(!club||p.club===club));
     if(found.length>1)found=found.filter(p=>words.some(w=>w!==words.at(-1)&&p.tokens.has(w)));
+  }
+  if(!found.length&&words.length>2){// "David Neres Campos": all but one name token
+    found=people.filter(p=>words.filter(w=>p.tokens.has(w)).length>=words.length-1&&(!club||p.club===club));
+  }
+  if(!found.length&&initial&&club){// "K. Thuram-Ulien": a surname part plus the initial, within the club
+    found=people.filter(p=>p.club===club&&words.some(w=>p.tokens.has(w))&&[...p.tokens].some(t=>!words.includes(t)&&t.startsWith(plain(initial))));
   }
   return found.length===1?found[0]:null;
 }
@@ -87,6 +95,9 @@ if(import.meta.url===`file://${process.argv[1]}`){
     const r=await client.get(url);
     if(r.skipped||r.status!==200){report[key]={skipped:r.skipped??r.status};continue}
     const rows=read(r.text);lists[key]=rows;
+    // Layout check for the log: the markup in front of the first listed name, and how many names the page holds.
+    if(key==='fantacalcio'){const h=r.text,i=h.indexOf('item-name');console.log('fantacalcio item-name count',(h.match(/item-name/g)||[]).length,'labels',(h.match(/class="label[^"]*">[^<]+/g)||[]).slice(0,8).join(' | '));
+      if(i>0)console.log('fantacalcio before first name:',h.slice(Math.max(0,i-1500),i+100).replace(/\s+/g,' '))}
     report[key]={rows:rows.length,matched:rows.filter(x=>match(x.name,x.club)).length,unmatched:rows.filter(x=>!match(x.name,x.club)).slice(0,12).map(x=>x.name+' / '+(x.club??'?'))};
   }
   const now=new Date(),today=now.toISOString().slice(0,10),players=combine(lists,today);

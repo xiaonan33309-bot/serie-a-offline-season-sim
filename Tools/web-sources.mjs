@@ -76,6 +76,12 @@ export class PoliteClient{
 // Candidate pages for each site: one league-wide statistics page where the site
 // has one, otherwise a single player page (Lautaro Martínez) as a sample.
 export const probes={
+  // Injury and suspension lists (2026-12-13 round): real availability for every match.
+  fc_indisponibili:['https://www.fantacalcio.it/indisponibili-serie-a'],fc_cartella:['https://www.fantacalcio.it/cartella-medica'],
+  sportsgambler:['https://www.sportsgambler.com/injuries/football/italy-serie-a'],soccernews:['https://www.soccernews.com/soccer-stats/serie-a/injuries-suspensions/'],
+  sosfanta_tab:['https://www.sosfanta.com/indisponibili-e-squalificati/tabella-indisponibili-seriea-fantacalcio-asta-infortunati-tempi-recupero-squalificati-diffidati/'],
+  calciodangolo:['https://calciodangolo.com/indisponibili-serie-a-infortunati-squalificati-aggiornato/'],starting11:['https://starting11.com/injuries/serie-a'],
+  fc_probabili:['https://www.fantacalcio.it/probabili-formazioni-serie-a'],
   // Fan, fantasy and club-community sites (2026-12-09 round): ratings, pagelle, player data.
   fantamaster:['https://www.fantamaster.it/statistiche-fantacalcio/'],fantacalciopedia:['https://www.fantacalciopedia.com/lista-calciatori-serie-a/'],
   sosfanta:['https://www.sosfanta.com/'],fantacalcio_voti:['https://www.fantacalcio.it/voti-fantacalcio-serie-a'],
@@ -118,8 +124,9 @@ const textCells=row=>[...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(
 if(import.meta.url===`file://${process.argv[1]}`&&process.argv.includes('--inspect')){
   const client=new PoliteClient({minDelay:4000});
   // Fantacalcio match marks (voti) per round, FantaMaster statistics, FM Base.
-  for(const url of ['https://www.fantacalcio.it/voti-fantacalcio-serie-a','https://www.fantacalcio.it/voti-fantacalcio-serie-a/2026-27/1',
-    'https://www.fantamaster.it/statistiche-fantacalcio/','https://www.fm-base.co.uk/','https://www.fantacalciopedia.com/lista-calciatori-serie-a/']){
+  // Injury and suspension lists, and predicted line-ups (2026-12-13).
+  for(const url of ['https://www.fantacalcio.it/indisponibili-serie-a','https://www.sportsgambler.com/injuries/football/italy-serie-a',
+    'https://www.soccernews.com/soccer-stats/serie-a/injuries-suspensions/','https://www.fantacalcio.it/probabili-formazioni-serie-a']){
     const r=await client.get(url);if(r.skipped){console.log('SKIP',r.skipped,url);continue}
     const h=r.text;console.log('\n=== ',url,r.status,h.length);
     const tables=[...h.matchAll(/<table[\s\S]*?<\/table>/gi)].map(m=>m[0]);

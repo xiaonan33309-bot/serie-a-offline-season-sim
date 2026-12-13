@@ -61,9 +61,12 @@ export const knobs=[
   ['dom_pass',0,.6,false],['dom_advance',-.1,.3,false],['dom_long',-.5,.1,false],['dom_foul',-.3,.8,false],
   ['shotResponse',-.3,2.5,false],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];
 const strength=['shotResponse','finishResponse','finishScale'];
-// Report only: 1X2 against the forecast and the held-out fixtures. The scorer spread is trained on
-// the replayed 2017/18 season, which has the real lineups and rotation.
-const skip=new Set(['homeVsForecast','drawVsForecast','awayVsForecast','heldoutGoals','heldoutHome','heldoutDraw']);
+// Report only: the held-out fixtures (130 matches, too noisy to train on). The scorer spread is
+// trained on the replayed 2017/18 season, which has the real lineups and rotation.
+const skip=new Set(['heldoutGoals','heldoutHome','heldoutDraw']);
+// Results first (user rule 2026-12-13): rows about results count double, and a candidate is
+// accepted only if they pass on the test seeds; process rows are optimised within that.
+export const resultRows=new Set(['goalsVsForecast','forecastSlope','homeVsForecast','drawVsForecast','awayVsForecast','nilNil','pointsSD']);
 
 export function apply(model,values){
   const m=structuredClone(model);
@@ -82,7 +85,7 @@ export function current(model){
   return Object.fromEntries(knobs.map(([k])=>[k,strength.includes(k)?model.strengthResponse[k]:k.startsWith('tt_')?model.playTypes.tactics[k.slice(3)]
     :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]]?.[k.split('_')[2]]??0:k.startsWith('sp_')?model.setPieces.corner[k.slice(3)]:k.startsWith('ie_')?model.instructionEffects[k.slice(3)]:k.startsWith('dom_')?model.strengthResponse.dominance?.[k.slice(4)]??0:model.processModel.engine[k]]));
 }
-export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(r.source==='estimate'?.5:1)*r.dev**2,0);
+export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(resultRows.has(r.key)?2:r.source==='estimate'?.5:1)*r.dev**2,0);
 
 const toUnit=(v,[,lo,hi,log])=>log?Math.log(v/lo)/Math.log(hi/lo):(v-lo)/(hi-lo);
 const fromUnit=(u,[,lo,hi,log])=>{u=Math.min(1,Math.max(0,u));return log?lo*(hi/lo)**u:lo+(hi-lo)*u};
@@ -192,8 +195,10 @@ async function main(){
   const mean=f=>test.reduce((t,x)=>t+f(x),0)/test.length;
   const summary={matchesPerSeed:all.length,seeds:testSeeds,passBefore:+mean(x=>x.before.pass).toFixed(2),passAfter:+mean(x=>x.after.pass).toFixed(2),
     lossBefore:+mean(x=>x.before.loss).toFixed(3),lossAfter:+mean(x=>x.after.loss).toFixed(3),
-    passRangeAfter:[Math.min(...test.map(x=>x.after.pass)),Math.max(...test.map(x=>x.after.pass))]};
-  const accepted=summary.passAfter>summary.passBefore&&summary.lossAfter<summary.lossBefore;
+    passRangeAfter:[Math.min(...test.map(x=>x.after.pass)),Math.max(...test.map(x=>x.after.pass))],
+    resultFailsBefore:+mean(x=>x.before.failing.filter(k=>resultRows.has(k)).length).toFixed(2),resultFailsAfter:+mean(x=>x.after.failing.filter(k=>resultRows.has(k)).length).toFixed(2)};
+  // Results first: no more failing result rows than the start, whatever the process rows gain.
+  const accepted=summary.passAfter>summary.passBefore&&summary.lossAfter<summary.lossBefore&&summary.resultFailsAfter<=summary.resultFailsBefore;
   const report={generations:G,matchesPerGeneration:perGen,restarts,validation:{seed:valSeed,every:V,bestGeneration:best.generation,bestLoss:+best.loss.toFixed(3)},
     test:{...summary,accepted,seeds:test},heldOut:{seed:test[0].seed,matches:all.length,before:test[0].before,after:test[0].after},start,trained,log};
   fs.writeFileSync(new URL('./card-train-report.json',import.meta.url),JSON.stringify(report,null,1)+'\n');

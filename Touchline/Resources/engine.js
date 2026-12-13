@@ -182,7 +182,12 @@ function matchStyle(p){
     const rate=per90(count,minutes);
     return rate===null?1:1+weight*clamp((rate-baseline)/(1+baseline),-.40,.40);
   };
-  return {shoot:response(s.shots,typicalShots),challenge:response(s.fouls,1.2)};
+  // Level 8 (tactics.foulStyle): a player's own foul rate scales his challenges as a power of
+  // his rate against the average (shrunk towards it for short careers), so clubs keep their
+  // real foul habits; without it the older bounded response is used.
+  const fs=model?.playTypes?.tactics?.foulStyle,rate=per90(s.fouls,minutes);
+  const challenge=Number.isFinite(fs)&&rate!==null?clamp(((weight*rate+(1-weight)*1.2+.6)/1.8)**fs,.4,2.5):response(s.fouls,1.2);
+  return {shoot:response(s.shots,typicalShots),challenge};
 }
 const traitFields={
   shotVolume:'shots',passInvolvement:'completed',dribbleFrequency:'dribbleAttempts',
@@ -1047,6 +1052,21 @@ function ratedLineup(players,ids,shape){
   const mean=v=>v.reduce((a,b)=>a+b,0)/v.length,m=mean(outfield),sd=Math.sqrt(mean(outfield.map(v=>(v-m)**2)));
   return sd>0?(mean(xi)-mean(best))/sd:null;
 }
+// Missing regulars (model.availabilityModel): the club's regular eleven are its eleven players
+// with the most real league minutes this season; each carries his share of the club's minutes
+// (x 11, so an ever-present player counts 1). The share of regulars not in the starting eleven,
+// whether injured, suspended or rested, lowers the side's goals and raises its opponent's,
+// measured from the typical real side (centre: about 1.9 regulars' worth missing per match).
+// Fitted on the five 2017/18 Wyscout leagues with leave-one-league-out validation
+// (Tools/fit-availability.py): 1X2 log loss .966 -> .952; Serie A replay agrees.
+function missingRegulars(players,ids){
+  const minutes=p=>Math.max(0,(p.pregameStats??p.stats)?.minutes??0);
+  const total=players.reduce((a,p)=>a+minutes(p),0);
+  if(total<=0)return null;
+  const chosen=new Set(ids);
+  return [...players].sort((a,b)=>minutes(b)-minutes(a)).slice(0,11)
+    .reduce((a,p)=>a+(chosen.has(p.id)?0:11*minutes(p)/total),0);
+}
 function make(input){
   const {f,clubs,players,drafts,now,seed,kits}=input;
   if(windowReason(f,now,false)!=='open')throw Error('window');
@@ -1093,6 +1113,16 @@ function make(input){
         const k=model.lineupModel.k??0,cap=model.lineupModel.cap??.3;
         const goals=strengthInput.goals.map((g,i)=>g*Math.exp(clamp(k*(dev[i]-dev[1-i]),-cap,cap)));
         strengthInput={...strengthInput,goals,lineup:dev.map(d=>({rated:+d.toFixed(3)}))};
+      }
+      const am=model.availabilityModel;
+      if(am?.version===1){
+        const miss=teams.map(t=>missingRegulars(Object.values(t.squad),t.ids));
+        if(miss.every(Number.isFinite)&&miss.some(m=>m>1e-9)){
+          const cap=am.cap??.35,c=am.centre??0;
+          const goals=strengthInput.goals.map((g,i)=>g*Math.exp(clamp(am.own*(miss[i]-c)+am.opponent*(miss[1-i]-c),-cap,cap)));
+          const lineup=(strengthInput.lineup??[{},{}]).map((x,i)=>({...x,missing:+miss[i].toFixed(3)}));
+          strengthInput={...strengthInput,goals,lineup};
+        }
       }
     }
   }
@@ -1990,7 +2020,7 @@ const dominanceBounds={pass:[-.2,.8],advance:[-.2,.4],long:[-.6,.3],carry:[-.5,.
 // long shots, headers, how won balls are counted), tuned with the learned network.
 const tacticsBounds={parry:[0,1],blockSpill:[0,1],boxForward:[-2,2],boxMidfield:[-2,2],lateRuns:[0,2],outsideShot:[.3,3],
   receiverDuel:[0,15],straightRed:[0,.01],highHeader:[.3,4],lowHeader:[0,3],landingRecovery:[0,1],
-  longShotAppetite:[0,.5],boxFree:[0,1.5],penaltyBase:[.6,.85],freeKickOdds:[.3,2],lateOpen:[0,1],lateShots:[0,1],overlap:[0,1],wideInside:[0,.8],crossTrait:[0,6],overlapTrait:[0,4],insideTrait:[0,4]};
+  longShotAppetite:[0,.5],boxFree:[0,1.5],penaltyBase:[.6,.85],freeKickOdds:[.3,2],lateOpen:[0,1],lateShots:[0,1],overlap:[0,1],wideInside:[0,.8],crossTrait:[0,6],overlapTrait:[0,4],insideTrait:[0,4],foulStyle:[0,2.5]};
 // A downloaded network must have exactly the shapes netInput/netTrunk/netDest read
 // (37 inputs, or 37 plus event history; 12 pass features), finite weights, and stay small enough for the phone.
 function validNet(N){

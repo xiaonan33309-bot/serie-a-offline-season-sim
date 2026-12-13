@@ -2055,7 +2055,14 @@ function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.
 // the box (block.screen) and wide players tracking back (block.track).
 // Level 8: the stronger side controls the game (strengthResponse.dominance) and shot
 // response may go below .3 (territory now carries part of the edge).
-const policyLevel=8;
+const policyLevel=9;
+// Level 9: forecast and match-day models travel with the policy (bounds for each number).
+const level9Bounds={
+  variance:{tempo:[0,.5],form:[0,.5]},
+  selection:{share:[0,.3],load:[0,.5]},
+  availability:{own:[-.25,0],opponent:[0,.25],centre:[0,5],cap:[0,.6]},
+  lineup:{k:[0,.6],cap:[0,.6]},
+  mood:{crowdMood:[0,.2]}};
 const policyBounds={tempoOffset:[0,6],shotScale:[.1,2],boxShotScale:[.2,3],carryScale:[.3,4],riskWeight:[.2,8],
   successSkill:[0,10],successRisk:[0,5],lengthBias:[-2,3],crossBias:[-2,4],offsideWeight:[.01,1.5],successShift:[-2,2],
   boxBias:[-4,2],valueWeight:[-2,4],valueSkill:[0,10],foulRate:[.005,.1],foulBoxRate:[.0002,.08],cardRate:[.03,.4],
@@ -2142,11 +2149,24 @@ function withPolicy(base,policy){
     if(!base.instructionEffects||!ie||typeof ie!=='object')return null;
     for(const [k,v] of Object.entries(ie)){const b=instructionBounds[k];if(!b||typeof v!=='number'||!Number.isFinite(v)||v<b[0]||v>b[1])return null}
   }
+  const l9={};
+  for(const [section,bounds] of Object.entries(level9Bounds)){
+    const v=policy[section];if(v===undefined)continue;
+    if(!v||typeof v!=='object'||!Object.keys(v).length)return null;
+    for(const [k,x] of Object.entries(v)){const b=bounds[k];if(!b||typeof x!=='number'||!Number.isFinite(x)||x<b[0]||x>b[1])return null}
+    l9[section]={...v};
+  }
+  if(sp?.corner&&['cross','wide'].some(k=>sp.corner[k]!==undefined&&!(sp.corner[k]>=0&&sp.corner[k]<=.9)))return null;
   const playTypes=Object.keys(tactics).length?{...base.playTypes,tactics:{...base.playTypes.tactics,...tactics}}:base.playTypes;
   const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
   return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{}),...(block.push?{push:{...block.push}}:{}),...(block.box?{box:{...block.box}}:{}),...(block.track?{track:{...block.track}}:{}),...(block.screen?{screen:{...block.screen}}:{})}}}:{}),
     ...(ab?{abilityModel:{...base.abilityModel,...(ab.centre!==undefined?{centre:ab.centre}:{}),...(ab.centreSkill!==undefined?{centreSkill:ab.centreSkill}:{}),...(ab.skill?{skill:structuredCloneSkill(ab.skill)}:{})}}:{}),
     ...(ie?{instructionEffects:{...base.instructionEffects,...ie}}:{}),
+    ...(l9.variance?{matchVariance:{version:1,...l9.variance}}:{}),
+    ...(l9.selection?{selectionModel:{version:1,...l9.selection}}:{}),
+    ...(l9.availability?{availabilityModel:{version:1,...l9.availability}}:{}),
+    ...(l9.lineup&&base.lineupModel?{lineupModel:{...base.lineupModel,...l9.lineup}}:{}),
+    ...(l9.mood&&base.personality?{personality:{...base.personality,...l9.mood}}:{}),
     strengthResponse:{...base.strengthResponse,...strength,...(strength.dominance?{dominance:{...strength.dominance}}:{})},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }
 g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:(shape,layout)=>(layout?customSlots(layout):slots(shape)).map(slot=>({...slot})),normalizeLayout,reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,seasonConsequences,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,positionFit,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};

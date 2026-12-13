@@ -128,3 +128,18 @@ test('a level-4 policy can carry the network, the defensive block and play-type 
   assert.equal(Engine.withPolicy(model,{...ok,tactics:{teleport:1}}),null);
   assert.equal(Engine.withPolicy(model,{...ok,requires:Engine.policyLevel+1}),null,'needs a newer engine');
 });
+
+test('a level-9 policy carries match-day variance, line-up selection, missing regulars and crowd mood',()=>{
+  const v=model.processModel.selfPlay?.version??0;
+  const ok={format:1,version:v+1,requires:9,engine:{shotScale:.6},variance:{tempo:.15,form:.2},selection:{share:.05,load:.07},
+    availability:{own:-.06,opponent:.09,centre:1.9,cap:.35},lineup:{k:.17,cap:.3},mood:{crowdMood:0}};
+  const merged=Engine.withPolicy(model,ok);
+  assert.ok(merged);
+  assert.deepEqual(merged.matchVariance,{version:1,tempo:.15,form:.2});
+  assert.equal(merged.selectionModel.load,.07);
+  assert.equal(merged.availabilityModel.opponent,.09);
+  assert.equal(merged.lineupModel.k,.17);
+  assert.equal(merged.personality.crowdMood,0);
+  for(const bad of [{...ok,variance:{tempo:.9}},{...ok,selection:{share:.05,extra:1}},{...ok,availability:{own:.1}},{...ok,mood:{}}])
+    assert.equal(Engine.withPolicy(model,bad),null,JSON.stringify(bad));
+});

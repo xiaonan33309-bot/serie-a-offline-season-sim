@@ -930,7 +930,9 @@ extension DeviceTests {
             <a id="app" href="touchline-test-app://story/2">Publisher app</a>
             </body></html>
             """, baseURL: origin)
-        await fulfillment(of: [loaded], timeout: 15)
+        // Rendering needs a WebKit content process; on a busy CI simulator starting it has
+        // taken longer than 15 s (the same tree passed and failed on main on 2026-12-13).
+        await fulfillment(of: [loaded], timeout: 60)
         probe.finished = nil
         let originalPage = web.url
 

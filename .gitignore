@@ -27,3 +27,14 @@ output/
 *.log
 xcshareddata/xcschememanagement.plist
 
+# Signing keys and credentials must never be committed
+AuthKey_*
+*.provisionprofile
+*.keystore
+*.jks
+*.ppk
+id_rsa*
+id_ed25519*
+credentials*.json
+service-account*.json
+secrets.*

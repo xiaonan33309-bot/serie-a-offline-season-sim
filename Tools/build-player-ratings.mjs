@@ -169,7 +169,9 @@ export function profiles(input){
 export const percentileConcepts=['goals','xg','shots','shotsOnTarget','headedShots','assists','xa','chances','bigChances','passes','passAccuracy',
   'longBalls','longAccuracy','lineBreaking','crosses','crossAccuracy','dribbles','dribbleRate','touches','touchesInBox','fouled','dispossessed',
   'duels','duelRate','aerials','aerialRate','tackles','interceptions','recoveries','clearances','blocks','defensiveActions','possessionWonFinalThird',
-  'dribbledPast','errors','saves','saveRate','goalsPrevented','conceded','claims','sweeper'];
+  'dribbledPast','errors','saves','saveRate','goalsPrevented','conceded','claims','sweeper',
+  // Not shown on the player page: a habit the match engine reads (higher = fouls more often).
+  'fouls'];
 const reversed=new Set(['dispossessed','dribbledPast','errors','conceded']);
 const keeperConcepts=new Set(['saves','saveRate','goalsPrevented','conceded','claims','sweeper','errors','passes','passAccuracy','longBalls','longAccuracy']);
 const keeperOnly=new Set(['saves','saveRate','goalsPrevented','conceded','claims','sweeper']);

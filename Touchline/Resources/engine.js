@@ -185,9 +185,23 @@ function matchStyle(p){
   // Level 8 (tactics.foulStyle): a player's own foul rate scales his challenges as a power of
   // his rate against the average (shrunk towards it for short careers), so clubs keep their
   // real foul habits; without it the older bounded response is used.
-  const fs=model?.playTypes?.tactics?.foulStyle,rate=per90(s.fouls,minutes);
-  const challenge=Number.isFinite(fs)&&rate!==null?clamp(((weight*rate+(1-weight)*1.2+.6)/1.8)**fs,.4,2.5):response(s.fouls,1.2);
+  // Without counted fouls (current players: the free statistics have none), the same-line
+  // percentile of the averaged web evidence stands in (tactics.percentileFouls = its weight): the median
+  // fouls at the 1.2 per 90 average, the 84th percentile about 1.65 times as often.
+  const T=model?.playTypes?.tactics,fs=T?.foulStyle;let rate=per90(s.fouls,minutes),w=weight;
+  const pf=p.ratings?.profile?.percentiles?.fouls;
+  if(rate===null&&T?.percentileFouls>0&&Number.isFinite(pf)){rate=1.2*Math.exp(.5*probit(clamp(pf,2,98)/100));w=clamp(T.percentileFouls,0,1)}
+  const challenge=Number.isFinite(fs)&&rate!==null?clamp(((w*rate+(1-w)*1.2+.6)/1.8)**fs,.4,2.5):response(s.fouls,1.2);
   return {shoot:response(s.shots,typicalShots),challenge};
+}
+// Inverse standard normal (Acklam's rational approximation; |error| < 5e-4 for 2-98%).
+function probit(q){
+  const a=[-39.696830,220.946098,-275.928510,138.357751,-30.664798,2.506628],b=[-54.476098,161.585836,-155.698979,66.801311,-13.280681];
+  const r=q-.5,t=r*r;
+  if(Math.abs(r)<=.425)return r*(((((a[0]*t+a[1])*t+a[2])*t+a[3])*t+a[4])*t+a[5])/(((((b[0]*t+b[1])*t+b[2])*t+b[3])*t+b[4])*t+1);
+  const u=Math.sqrt(-2*Math.log(r<0?q:1-q)),c=[-.007784894,-.322396458,-2.400758277,-2.549732539,4.374664141,2.938163982],d=[.007784695,.322467129,2.445134137,3.754408661];
+  const x=(((((c[0]*u+c[1])*u+c[2])*u+c[3])*u+c[4])*u+c[5])/((((d[0]*u+d[1])*u+d[2])*u+d[3])*u+1);
+  return r<0?x:-x;
 }
 const traitFields={
   shotVolume:'shots',passInvolvement:'completed',dribbleFrequency:'dribbleAttempts',
@@ -1184,6 +1198,9 @@ function make(input){
     for(const team of teams)for(const p of Object.values(team.squad)){
       const traits=playingTraits(p.role,p.pregameStats,p.traitReference);
       if(traits.length)p.playingTraits=Object.fromEntries(traits.map(t=>[t.kind,t.strength]));
+      // Crossing habit from the same-line percentile when no crosses were counted (current players).
+      const ph=model.playTypes?.tactics?.percentileHabit,pc=p.ratings?.profile?.percentiles?.crosses;
+      if(ph>0&&p.role!=='GK'&&p.playingTraits?.crossing===undefined&&Number.isFinite(pc))(p.playingTraits??={}).crossing=ph*(pc-50)/50;
       if(p.matchStyle)p.matchStyle.shoot=1+.36*(p.playingTraits?.shotVolume??0);
       Object.assign(p.stats,{dribbleAttempts:0,longPasses:0,crosses:0,keyPasses:0});
     }
@@ -2044,7 +2061,7 @@ const dominanceBounds={pass:[-.2,.8],advance:[-.2,.4],long:[-.6,.3],carry:[-.5,.
 // long shots, headers, how won balls are counted), tuned with the learned network.
 const tacticsBounds={parry:[0,1],blockSpill:[0,1],boxForward:[-2,2],boxMidfield:[-2,2],lateRuns:[0,2],outsideShot:[.3,3],
   receiverDuel:[0,15],straightRed:[0,.01],highHeader:[.3,4],lowHeader:[0,3],landingRecovery:[0,1],
-  longShotAppetite:[0,.5],boxFree:[0,1.5],penaltyBase:[.6,.85],freeKickOdds:[.3,2],lateOpen:[0,1],lateShots:[0,1],overlap:[0,1],wideInside:[0,.8],crossTrait:[0,6],overlapTrait:[0,4],insideTrait:[0,4],foulStyle:[0,2.5]};
+  longShotAppetite:[0,.5],boxFree:[0,1.5],penaltyBase:[.6,.85],freeKickOdds:[.3,2],lateOpen:[0,1],lateShots:[0,1],overlap:[0,1],wideInside:[0,.8],crossTrait:[0,6],overlapTrait:[0,4],insideTrait:[0,4],foulStyle:[0,2.5],percentileHabit:[0,1],percentileFouls:[0,1]};
 // A downloaded network must have exactly the shapes netInput/netTrunk/netDest read
 // (37 inputs, or 37 plus event history; 12 pass features), finite weights, and stay small enough for the phone.
 function validNet(N){

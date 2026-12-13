@@ -91,7 +91,7 @@ export function apply(model,values){
 }
 export function current(model){
   return Object.fromEntries(knobs.map(([k])=>[k,strength.includes(k)?model.strengthResponse[k]:k.startsWith('tt_')?model.playTypes.tactics[k.slice(3)]
-    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]]?.[k.split('_')[2]]??0:k.startsWith('sp_')?model.setPieces.corner[k.slice(3)]:k.startsWith('ie_')?model.instructionEffects[k.slice(3)]:k.startsWith('dom_')?model.strengthResponse.dominance?.[k.slice(4)]??0:k.startsWith('mv_')?model.matchVariance?.[k.slice(3)]??0:k==='tt_foulStyle'?model.playTypes.tactics.foulStyle??0:model.processModel.engine[k]]));
+    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]]?.[k.split('_')[2]]??0:k.startsWith('sp_')?model.setPieces.corner[k.slice(3)]??0:k.startsWith('ie_')?model.instructionEffects[k.slice(3)]??0:k.startsWith('dom_')?model.strengthResponse.dominance?.[k.slice(4)]??0:k.startsWith('mv_')?model.matchVariance?.[k.slice(3)]??0:k==='tt_foulStyle'?model.playTypes.tactics.foulStyle??0:model.processModel.engine[k]]));
 }
 export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(resultRows.has(r.key)?2:r.source==='estimate'?.5:1)*r.dev**2,0);
 

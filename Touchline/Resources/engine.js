@@ -1825,7 +1825,11 @@ function action(s){
       // In front of the box (15-40 m from goal) the screen decides who steps in: midfielders
       // press the carrier while the back line holds (block.screen, seconds per line).
       const SC=s.defence?.block?.screen,winner=SC&&o.x>=65&&o.x<88.5?opponents.reduce((b,p)=>{const v=dist(p,ball)/(p.speed||6.2)+(p.screenShift||0);return v<b.v?{p,v}:b},{p:near,v:Infinity}).p:near;
-      op.squad[winner.id].stats.tackles++;s.side=other;s.owner=winner.id;s.assist=null;addEvent(s,'tackle',other,winner.id,last);if(s.defence)s.events.at(-1).ownX=Math.round(105-o.x)}
+      op.squad[winner.id].stats.tackles++;s.side=other;s.owner=winner.id;s.assist=null;addEvent(s,'tackle',other,winner.id,last);if(s.defence)s.events.at(-1).ownX=Math.round(105-o.x);
+      // A duel lost by the goal line often goes behind (setPieces.corner.tackle; real corners: about a
+      // fifth follow a duel). Only in the final 16.5 m, so corners follow time spent in the box area.
+      const TK=s.setPieces?.corner?.tackle;
+      if(TK>0&&o.x>=88.5&&random(s)<TK){awardCorner(s,side,o.y);dead=true}}
     else {addEvent(s,'carry',side,last);if(contested)s.events.at(-1).move='takeOn'}
     travel=dt;
   }else{netRecord(s,side,'pass',o);
@@ -2191,7 +2195,7 @@ function withPolicy(base,policy){
     for(const [k,x] of Object.entries(v)){const b=bounds[k];if(!b||typeof x!=='number'||!Number.isFinite(x)||x<b[0]||x>b[1])return null}
     l9[section]={...v};
   }
-  if(sp?.corner&&['cross','wide'].some(k=>sp.corner[k]!==undefined&&!(sp.corner[k]>=0&&sp.corner[k]<=.9)))return null;
+  if(sp?.corner&&['cross','wide','tackle'].some(k=>sp.corner[k]!==undefined&&!(sp.corner[k]>=0&&sp.corner[k]<=.9)))return null;
   const playTypes=Object.keys(tactics).length?{...base.playTypes,tactics:{...base.playTypes.tactics,...tactics}}:base.playTypes;
   const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
   return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{}),...(block.push?{push:{...block.push}}:{}),...(block.box?{box:{...block.box}}:{}),...(block.track?{track:{...block.track}}:{}),...(block.screen?{screen:{...block.screen}}:{})}}}:{}),

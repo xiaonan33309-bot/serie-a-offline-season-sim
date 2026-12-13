@@ -64,7 +64,7 @@ export const knobs=[
   // Current players have no counted crosses or fouls: their same-line web-evidence percentiles stand in.
   ['tt_percentileHabit',0,.6,false],['tt_percentileFouls',0,1,false],
   // Corners from cut-out crosses and from balls won wide by the defenders' goal line.
-  ['sp_cross',0,.5,false],['sp_wide',0,.4,false],
+  ['sp_cross',0,.5,false],['sp_wide',0,.4,false],['sp_tackle',0,.4,false],
   ['dom_pass',0,.6,false],['dom_advance',-.1,.3,false],['dom_long',-.5,.1,false],['dom_foul',-.3,.8,false],
   ['shotResponse',-.3,2.5,false],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];
 const strength=['shotResponse','finishResponse','finishScale'];

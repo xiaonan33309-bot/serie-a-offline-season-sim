@@ -5,8 +5,8 @@
  "path": "Models/policy-12.json",
  "sha256": "f45d9dc58eada60e17871dd9042751f0b692056973dc41298743aec632da57e3",
  "players": {
-  "version": 20261212,
+  "version": 20261214,
   "path": "Models/player-ratings.json",
-  "sha256": "68bd6dd4c1355a5994d74de572fe0ba0a06354bf894ffe96e8f4f2dd53762839"
+  "sha256": "45fed2f3fb670c830af4b8a2fc83bd0814145f4c8d377f435c2c223fc6a48938"
  }
 }

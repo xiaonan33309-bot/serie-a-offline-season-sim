@@ -30,6 +30,10 @@ export async function wikiItems(titles){
   }
   return out;
 }
+const general={Q201330:'GK',Q336286:'DF',Q193592:'MF',Q280658:'FW'};
+const slotLines={GK:'GK',CB:'DF',LB:'DF',RB:'DF',LWB:'DF',RWB:'DF',FB:'DF',SW:'DF',DM:'MF',CM:'MF',LM:'MF',RM:'MF',WM:'MF',AM:'MF',
+  LW:'FW',RW:'FW',W:'FW',ST:'FW',CF:'FW',SS:'FW',FW:'FW'};
+export const lineOf=(id,catalog)=>general[id]||slotLines[catalog[id]?.slot]||null;
 export async function supplementRoster(season){
   const titles=[...new Set(season.players.map(p=>p.source).filter(t=>t?.endsWith(' 2026-2027')))];
   const pages={query:{pages:[]}};
@@ -41,8 +45,17 @@ export async function supplementRoster(season){
   const ids=[...new Set(players.filter(p=>p.listedBy==='wikipedia'&&p.qid).map(p=>p.qid))];
   if(ids.length){
     const u=new URL('https://www.wikidata.org/w/api.php');
-    u.search=new URLSearchParams({action:'wbgetentities',format:'json',props:'labels',languages:'zh-hans|zh-cn|zh-hant|zh-tw|zh-hk|zh|en|ja',ids:ids.join('|')});
-    const added=Feeds.localized(players.filter(p=>p.listedBy==='wikipedia'),(await get(u)).entities||{});
+    u.search=new URLSearchParams({action:'wbgetentities',format:'json',props:'labels|claims',languages:'zh-hans|zh-cn|zh-hant|zh-tw|zh-hk|zh|en|ja',ids:ids.join('|')});
+    const entities=(await get(u)).entities||{};
+    // A player only the appearance table lists has no squad role: take it from the
+    // Wikidata playing position, as the app does (LeagueStore.mergeBiographies).
+    const catalog=JSON.parse(await fs.readFile(new URL('../Touchline/Resources/player-positions.json',import.meta.url),'utf8')).catalog;
+    const added=Feeds.localized(players.filter(p=>p.listedBy==='wikipedia'),entities).map(p=>{
+      if(p.role!=='UNK'||!p.qid)return p;
+      const positions=(entities[p.qid]?.claims?.P413||[]).map(c=>c.mainsnak?.datavalue?.value?.id);
+      const role=positions.map(id=>lineOf(id,catalog)).find(Boolean);
+      return role?{...p,role}:p;
+    });
     players=[...players.filter(p=>p.listedBy!=='wikipedia'),...added];
   }
   return {...season,players};

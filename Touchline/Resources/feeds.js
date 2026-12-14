@@ -706,11 +706,13 @@ function wikiSquadRows(clubs,players,italian){
     const club=sourceClubs.get(page.title),official=clubs.find(c=>c.id===club);
     if(!club||!official)continue;
     const gone=transferStates(page.text),seen=new Set();
-    const add=(name,title,number,role,apps)=>{
-      const key=nameTokens(name).join('');
-      if(!key||seen.has(key)||gone.get(key)==='out')return;
-      seen.add(key);
-      if(matchPlayer(name,listed.get(club)||[]))return;
+    // aliases: other spellings of the same player on the page (the appearance table's shown
+    // name, "P. Esteban", beside its link, "Francisco Esteban Sánchez").
+    const add=(name,title,number,role,apps,aliases=[])=>{
+      const keys=[name,...aliases].map(n=>nameTokens(n).join('')).filter(Boolean);
+      if(!keys.length||keys.some(k=>seen.has(k)||gone.get(k)==='out'))return;
+      keys.forEach(k=>seen.add(k));
+      if([name,...aliases].some(n=>matchPlayer(n,listed.get(club)||[])))return;
       rows.push({club:official.en,name,title,number,role,apps:apps??null,source:page.title,revision:String(page.revision??'')});
     };
     // Serie A appearances by player; a keeper's goals column holds goals conceded (negative).
@@ -721,10 +723,11 @@ function wikiSquadRows(clubs,players,italian){
       const m=/^\s*\|?\s*(''+)?\s*\{\{\s*Sortname\s*\|([^}]*)\}\}\s*(''+)?\s*\{\{\s*Sommastat\s*\|([^}]*)\}\}/i.exec(line);
       if(!m)continue;
       const parts=m[2].split('|').map(x=>x.trim()).filter(x=>!/^nolink\s*=/.test(x));
-      const name=plainName(parts[2]||[parts[0],parts[1]].filter(Boolean).join(' ')).replace(/\s*\([^)]*\)$/,'');
+      const shown=plainName([parts[0],parts[1]].filter(Boolean).join(' '));
+      const name=plainName(parts[2]||shown).replace(/\s*\([^)]*\)$/,'');
       const nums=m[4].split('|').map(x=>Number(x.trim())),at=(Number(league[1])-1)*4;
       appearances.set(nameTokens(name).join(''),{name,apps:Number.isFinite(nums[at])?nums[at]:0,keeper:nums[at+1]<0,
-        italic:!!(m[1]||m[3]),title:parts[2]||null});
+        italic:!!(m[1]||m[3]),title:parts[2]||null,shown});
     }
     const text=page.text.replace(/<ref[^>]*\/>/g,'').replace(/<ref[\s\S]*?<\/ref>/g,'');
     for(const m of text.matchAll(/\{\{\s*Calciatore in rosa\s*\|/gi)){
@@ -738,7 +741,7 @@ function wikiSquadRows(clubs,players,italian){
     }
     for(const a of appearances.values()){
       if(a.italic||!(a.apps>0))continue;
-      add(a.name,a.title,null,a.keeper?'GK':null,a.apps);
+      add(a.name,a.title,null,a.keeper?'GK':null,a.apps,[a.shown]);
     }
   }
   return rows;

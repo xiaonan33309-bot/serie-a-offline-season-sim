@@ -775,9 +775,12 @@ final class LeagueStore: ObservableObject {
         }
         return changed ? updated : nil
     }
-    /// The squad line (GK, DF, MF, FW) of a lineup slot code.
-    static func line(_ slot:String?)->String? {
-        switch slot {
+    /// The squad line (GK, DF, MF, FW) of a Wikidata playing position, for a player whose
+    /// squad listing names none (Tools/supplement-roster.mjs does the same).
+    static func line(_ position:PlayerPosition)->String? {
+        let general=["Q201330":"GK","Q336286":"DF","Q193592":"MF","Q280658":"FW"]
+        if let line=general[position.id] {return line}
+        switch position.slot {
         case "GK": return "GK"
         case "CB","LB","RB","LWB","RWB","FB","SW": return "DF"
         case "DM","CM","LM","RM","WM","AM": return "MF"
@@ -794,7 +797,7 @@ final class LeagueStore: ObservableObject {
             if let positions=PositionCatalog.bundled {
                 updated.positionEvidence=positions.evidence(evidence.positions[id] ?? [])
             }
-            if updated.role=="UNK",let line=updated.positionEvidence?.compactMap({Self.line($0.slot)}).first {updated.role=line}
+            if updated.role=="UNK",let line=updated.positionEvidence?.compactMap(Self.line).first {updated.role=line}
             updated.wikidataBirthDate=evidence.birthDates[id]
             updated.birthDate=updated.providerBirthDate ?? updated.wikidataBirthDate
             return updated

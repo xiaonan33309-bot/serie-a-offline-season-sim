@@ -110,7 +110,7 @@ for(const m of D.matches){
     const [x,y]=g.score;sim.w[res([x,y])]++;sim.g[0]+=x;sim.g[1]+=y;sim.sc[x+'-'+y]=(sim.sc[x+'-'+y]||0)+1;
   }
   const p=sim.w.map(v=>v/seeds),r=res(m.score),fp=fc.probs;
-  rows.push({id:m.id,round:m.round,score:m.score,forecast:fp,goals:fc.goals,plan:planned,shapes:drafts?.map(d=>d.shape),sim:p,simGoals:sim.g.map(v=>v/seeds),
+  rows.push({id:m.id,round:m.round,score:m.score,forecast:fp,goals:fc.goals,plan:planned,shapes:drafts?.map(d=>d.shape),scores:sim.sc,sim:p,simGoals:sim.g.map(v=>v/seeds),
     rpsF:Ratings.rps(fp,r),rpsS:Ratings.rps(p.map(v=>v*.98+.02/3),r),llF:-Math.log(fp[r]),llS:-Math.log(p[r]*.98+.02/3)});
   const H=row(m.home),A=row(m.away),[hg,ag]=m.score;
   H.n++;A.n++;H.gf+=hg;H.ga+=ag;A.gf+=ag;A.ga+=hg;H.pts+=r===0?3:r===1?1:0;A.pts+=r===2?3:r===1?1:0;

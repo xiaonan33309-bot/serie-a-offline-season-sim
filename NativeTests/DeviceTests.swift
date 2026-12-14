@@ -45,6 +45,31 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(SeasonObjective(target:17,expected:16,projected:20,projectedPoints:25).status,.behind)
     }
 
+    func testLeagueZonesMarkEuropeanAndRelegationPlaces() {
+        XCTAssertEqual((1...20).map { LeagueZone(rank: $0) }.map { zone -> String in
+            switch zone {
+            case .championsLeague?: return "C"
+            case .europaLeague?: return "E"
+            case .conferenceLeague?: return "K"
+            case .relegation?: return "R"
+            case nil: return "-"
+            }
+        }.joined(), "CCCCEK-----------RRR")
+    }
+
+    func testFixtureListGroupsAMatchdayByLocalDayAndKickoff() throws {
+        let season = try JSONDecoder().decode(Season.self, from: Data(Runtime.resource("season", "json").utf8))
+        let round = season.fixtures.filter { $0.round == 1 }
+        let groups = SimulationCenter.days(round)
+        XCTAssertEqual(groups.flatMap(\.fixtures).map(\.id).sorted(), round.map(\.id).sorted())
+        XCTAssertEqual(groups.map(\.day), groups.map(\.day).sorted())
+        XCTAssertEqual(Set(groups.map(\.day)).count, groups.count)
+        for group in groups {
+            let times = group.fixtures.compactMap(\.kickoff)
+            XCTAssertEqual(times, times.sorted())
+        }
+    }
+
     func testSeasonStatLeadersCountCleanSheetsAndLetSimulationsReplaceRealReports() throws {
         func row(_ id:String,_ role:String,_ stats:[String:Double],started:Bool=true) throws -> ReportPlayer {
             let json:[String:Any]=["id":id,"en":id,"club":"MIL","role":role,"stats":stats,"started":started,"appeared":true]

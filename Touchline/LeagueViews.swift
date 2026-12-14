@@ -46,9 +46,16 @@ struct TablesView: View {
                     TipCard(.tablesExpand, text: l.tr("点任意球队展开胜平负、进失球和近五场；左上角切换真实/模拟和其他榜单。","Tap a club for W/D/L, goals and the last five. Use the filter at the top left for simulated results and other tables.","クラブをタップすると勝敗・得失点・直近5試合を表示。左上で実際/シミュレーションや他の表に切り替えます。"))
                         .listRowSeparator(.hidden)
                     Section {
-                        ForEach(l.standings(sim)) { row in standing(row) }
+                        let rows = l.standings(sim)
+                        ForEach(rows) { row in
+                            standing(row, zone: rows.count == 20 ? LeagueZone(rank: row.rank) : nil)
+                            if expanded == row.club { standingDetail(row) }
+                        }
                     } footer: {
-                        Text(sim ? l.tr("已完成模拟的场次使用模拟比分，其余已完场比赛使用真实比分。","Completed simulations replace the real score for those fixtures. Other finished matches use their real scores.","シミュレーションが完了した試合はそのスコアを、ほかの終了済み試合は実際のスコアを使用します。") : l.usesOfficialTable ? l.tr("数据供应方公布的联赛排名。","League standings supplied by the data provider.","データ提供元のリーグ順位です。"):l.tr("按已收录的实际赛果计算，可能晚于官方榜。","Calculated from recorded results. Official standings may be newer.","収録済みの試合結果から集計。公式順位と異なる場合があります。"))
+                        VStack(alignment: .leading, spacing: 8) {
+                            if l.standings(sim).count == 20 { LeagueZoneLegend() }
+                            Text(sim ? l.tr("已完成模拟的场次使用模拟比分，其余已完场比赛使用真实比分。","Completed simulations replace the real score for those fixtures. Other finished matches use their real scores.","シミュレーションが完了した試合はそのスコアを、ほかの終了済み試合は実際のスコアを使用します。") : l.usesOfficialTable ? l.tr("数据供应方公布的联赛排名。","League standings supplied by the data provider.","データ提供元のリーグ順位です。"):l.tr("按已收录的实际赛果计算，可能晚于官方榜。","Calculated from recorded results. Official standings may be newer.","収録済みの試合結果から集計。公式順位と異なる場合があります。"))
+                        }
                     }
                 } else if mode <= 2 {
                     Leaders(sim:sim,stat:mode == 1 ? "goals":"assists")
@@ -57,12 +64,15 @@ struct TablesView: View {
                 }
             }
             .listStyle(.plain)
+            .refreshable { await l.pullToRefresh() }
         }
+        .sensoryFeedback(.selection, trigger: expanded)
+        .sensoryFeedback(.selection, trigger: mode)
         .onChange(of:sim) { _,_ in expanded=nil }
         .onChange(of:mode) { _,_ in expanded=nil }
     }
 
-    private func standing(_ row: Standing) -> some View {
+    private func standing(_ row: Standing, zone: LeagueZone?) -> some View {
         let mine = row.club == l.clubID
         let club = l.club(row.club)
         let name = club?.name(l.language) ?? row.club
@@ -71,6 +81,8 @@ struct TablesView: View {
         } label: {
             VStack(alignment:.leading,spacing:6) {
                 HStack(spacing:6) {
+                    // Coloured edge for the European and relegation places, as league tables show them.
+                    Capsule().fill(zone?.color ?? .clear).frame(width:3,height:22).accessibilityHidden(true)
                     Text(String(row.rank)).font(.caption.weight(.bold)).frame(minWidth:22,alignment:.leading)
                     if let club { Crest(club:club,size:22).accessibilityHidden(true) }
                     Text(name).fontWeight(mine ? .bold : .medium)
@@ -85,16 +97,8 @@ struct TablesView: View {
                         .accessibilityHidden(true)
                 }
                 .accessibilityElement(children:.ignore)
-                .accessibilityLabel(l.tr("第 \(row.rank) 名，\(name)","Rank \(row.rank), \(name)","\(row.rank)位、\(name)"))
+                .accessibilityLabel(l.tr("第 \(row.rank) 名，\(name)","Rank \(row.rank), \(name)","\(row.rank)位、\(name)") + (zone.map { " · " + $0.title(l) } ?? ""))
                 .accessibilityValue(l.tr("\(value(row.pts)) 积分","\(value(row.pts)) points","勝点\(value(row.pts))"))
-                if expanded == row.club {
-                    if typeSize.isAccessibilitySize {
-                        Text(l.tr("场次 / 净胜球","Played / goal difference","試合 / 得失点差") + "   \(value(row.gp)) / \(value(row.gd))")
-                    }
-                    Text(l.tr("胜 / 平 / 负","W / D / L","勝 / 分 / 敗") + "   \(value(row.w)) / \(value(row.d)) / \(value(row.l))")
-                    Text(l.tr("进球 / 失球","Goals for / against","得点 / 失点") + "   \(value(row.gf)) / \(value(row.ga))")
-                    Text(l.tr("近五场","Last five","直近5試合") + "   " + (row.form.isEmpty ? "—" : row.form))
-                }
             }
             .font(.subheadline.monospacedDigit())
             .foregroundStyle(mine ? Ink.green : Ink.black)
@@ -103,11 +107,125 @@ struct TablesView: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(l.tr("展开或收起详细统计","Show or hide team statistics","詳細成績を開閉"))
-        .listRowInsets(EdgeInsets(top:2,leading:16,bottom:2,trailing:16))
+        .listRowInsets(EdgeInsets(top:2,leading:10,bottom:2,trailing:16))
         .listRowBackground(mine ? Ink.paper : Color.white)
     }
 
+    /// The opened club: a compact stat strip, coloured form, the next fixture and a
+    /// way into its squad, in place of plain text lines.
+    @ViewBuilder private func standingDetail(_ row: Standing) -> some View {
+        let next = l.upcomingFixtures(for: row.club, at: l.now).first
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 0) {
+                detailCell(l.tr("赛","P","試"), value(row.gp))
+                detailCell(l.tr("胜","W","勝"), value(row.w))
+                detailCell(l.tr("平","D","分"), value(row.d))
+                detailCell(l.tr("负","L","敗"), value(row.l))
+                detailCell(l.tr("进/失","GF/GA","得/失"), "\(value(row.gf))/\(value(row.ga))")
+                detailCell(l.tr("净胜","GD","差"), value(row.gd))
+            }
+            HStack(spacing: 8) {
+                Text(l.tr("近五场","Last five","直近5試合")).font(.caption).foregroundStyle(Ink.quiet)
+                if row.form.isEmpty { Text(verbatim: "—").font(.caption) } else { FormLetters(form: row.form, size: 18) }
+                Spacer(minLength: 0)
+            }
+            if let next {
+                let home = next.home == row.club
+                let opponent = home ? next.away : next.home
+                NavigationLink { FixtureView(id: next.id) } label: {
+                    HStack(spacing: 8) {
+                        Text(l.tr("下一场","Next","次戦")).font(.caption).foregroundStyle(Ink.quiet)
+                        if let c = l.club(opponent) { Crest(club: c, size: 20) }
+                        Text((home ? l.tr("主 · ","H · ","H · ") : l.tr("客 · ","A · ","A · ")) + (l.club(opponent)?.name(l.language) ?? opponent))
+                            .font(.caption.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 4)
+                        ForecastChip(fixture: next)
+                        Image(systemName: "chevron.forward").font(.caption2.bold()).foregroundStyle(Ink.quiet)
+                    }.frame(minHeight: 40).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+            if let club = l.club(row.club) {
+                NavigationLink { RosterView(club: club) } label: {
+                    HStack {
+                        Label(l.tr("查看球队阵容","View squad","スカッドを見る"), systemImage: "person.3")
+                        Spacer()
+                        Image(systemName: "chevron.forward").font(.caption2.bold()).foregroundStyle(Ink.quiet)
+                    }.font(.subheadline.weight(.semibold)).foregroundStyle(Ink.green)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }
+        .foregroundStyle(Ink.black)
+        .padding(.vertical, 6)
+        .listRowInsets(EdgeInsets(top: 0, leading: 40, bottom: 4, trailing: 16))
+        .listRowBackground(Ink.paper)
+        .listRowSeparator(.hidden, edges: .top)
+    }
+
+    private func detailCell(_ title: String, _ text: String) -> some View {
+        VStack(spacing: 2) {
+            Text(text).font(.subheadline.weight(.bold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(title).font(.caption2).foregroundStyle(Ink.quiet).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
     private func value(_ n:Int?) -> String { n.map(String.init) ?? "—" }
+}
+
+/// The places a Serie A finish usually earns. Cup winners and extra UEFA places can
+/// move the cut-offs, so the legend calls them the usual places.
+enum LeagueZone: CaseIterable {
+    case championsLeague, europaLeague, conferenceLeague, relegation
+    init?(rank: Int) {
+        switch rank {
+        case 1...4: self = .championsLeague
+        case 5: self = .europaLeague
+        case 6: self = .conferenceLeague
+        case 18...20: self = .relegation
+        default: return nil
+        }
+    }
+    var color: Color {
+        switch self {
+        case .championsLeague: return Color(hex: "2D5B8A")
+        case .europaLeague: return Color(hex: "D9822B")
+        case .conferenceLeague: return Color(hex: "2E9E7A")
+        case .relegation: return Color(hex: "B23B3B")
+        }
+    }
+    func title(_ l: LeagueStore) -> String {
+        switch self {
+        case .championsLeague: return l.tr("欧冠","Champions League","CL")
+        case .europaLeague: return l.tr("欧联","Europa League","EL")
+        case .conferenceLeague: return l.tr("欧协联","Conference League","ECL")
+        case .relegation: return l.tr("降级","Relegation","降格")
+        }
+    }
+}
+
+/// Key to the coloured edges of the league table.
+struct LeagueZoneLegend: View {
+    @EnvironmentObject private var l: LeagueStore
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { items }
+                VStack(alignment: .leading, spacing: 4) { items }
+            }
+            Text(l.tr("按常规名额标注；杯赛冠军和欧足联额外名额可能改变分界。","Usual places. Cup winners and extra UEFA places can move the cut-offs.","通常の出場枠です。カップ優勝や追加枠で変わることがあります。"))
+        }
+        .font(.caption).foregroundStyle(Ink.quiet)
+    }
+    @ViewBuilder private var items: some View {
+        ForEach(LeagueZone.allCases, id: \.self) { zone in
+            HStack(spacing: 5) {
+                Capsule().fill(zone.color).frame(width: 3, height: 12)
+                Text(zone.title(l))
+            }
+        }
+    }
 }
 
 private struct FilterLabel: View {

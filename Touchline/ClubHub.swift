@@ -452,3 +452,130 @@ struct OpponentScoutCard: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// Side-by-side preview of a fixture's two clubs, as match pages in football apps
+/// show before kickoff: table place, points, scoring and conceding rates, goal
+/// difference and form, then this season's other meeting of the pair.
+struct FixturePreviewCard: View {
+    @EnvironmentObject private var l: LeagueStore
+    let fixture: Fixture
+    var body: some View {
+        let table = l.standings(false)
+        let home = table.first { $0.club == fixture.home }
+        let away = table.first { $0.club == fixture.away }
+        if let home, let away, (home.gp ?? 0) + (away.gp ?? 0) > 0 {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle(title: l.tr("赛前对比", "Head to head", "直接比較"),
+                             detail: l.tr("真实积分榜", "Real table", "実際の順位"), systemImage: "chart.bar.xaxis")
+                HStack {
+                    side(fixture.home, alignment: .leading)
+                    Spacer(minLength: 8)
+                    side(fixture.away, alignment: .trailing)
+                }
+                VStack(spacing: 7) {
+                    row(l.tr("排名", "Position", "順位"), Double(home.rank), Double(away.rank), digits: 0, higherIsBetter: false)
+                    row(l.tr("积分", "Points", "勝点"), home.pts.map(Double.init), away.pts.map(Double.init), digits: 0)
+                    row(l.tr("场均进球", "Scored per game", "1試合平均得点"), perGame(home.gf, home.gp), perGame(away.gf, away.gp), digits: 2)
+                    row(l.tr("场均失球", "Conceded per game", "1試合平均失点"), perGame(home.ga, home.gp), perGame(away.ga, away.gp), digits: 2, higherIsBetter: false)
+                    row(l.tr("净胜球", "Goal difference", "得失点差"), home.gd.map(Double.init), away.gd.map(Double.init), digits: 0)
+                    HStack {
+                        form(home.form)
+                        Spacer(minLength: 4)
+                        Text(l.tr("近五场", "Last five", "直近5試合")).font(.caption).foregroundStyle(Ink.quiet)
+                        Spacer(minLength: 4)
+                        form(away.form)
+                    }
+                }
+                if let meeting = otherMeeting {
+                    Divider()
+                    meetingRow(meeting)
+                }
+            }
+            .card()
+            .accessibilityIdentifier("fixture.preview")
+        }
+    }
+
+    /// The pair's other league fixture this season (the reverse fixture).
+    private var otherMeeting: Fixture? {
+        (l.book?.fixtures ?? []).first { $0.id != fixture.id && $0.home == fixture.away && $0.away == fixture.home }
+    }
+
+    private func perGame(_ goals: Int?, _ played: Int?) -> Double? {
+        guard let goals, let played, played > 0 else { return nil }
+        return Double(goals) / Double(played)
+    }
+
+    private func side(_ id: String, alignment: HorizontalAlignment) -> some View {
+        HStack(spacing: 6) {
+            if alignment == .leading, let c = l.club(id) { Crest(club: c, size: 26) }
+            Text(l.club(id)?.name(l.language) ?? id).font(.subheadline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.8)
+            if alignment == .trailing, let c = l.club(id) { Crest(club: c, size: 26) }
+        }
+    }
+
+    @ViewBuilder private func form(_ letters: String) -> some View {
+        if letters.isEmpty { Text(verbatim: "—").font(.caption).foregroundStyle(Ink.quiet) }
+        else { FormLetters(form: letters, size: 16) }
+    }
+
+    /// Values on both sides of a centred label; the better side is green.
+    private func row(_ title: String, _ a: Double?, _ b: Double?, digits: Int, higherIsBetter: Bool = true) -> some View {
+        let text = { (v: Double?) in v.map { String(format: "%.\(digits)f", $0) } ?? "—" }
+        let better: Int? = {
+            guard let a, let b, a != b else { return nil }
+            return (a > b) == higherIsBetter ? 0 : 1
+        }()
+        let share: Double? = {
+            guard let a, let b, a >= 0, b >= 0, a + b > 0, higherIsBetter else { return nil }
+            return a / (a + b)
+        }()
+        return VStack(spacing: 3) {
+            HStack {
+                Text(text(a)).font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(better == 0 ? Ink.green : Ink.black).frame(minWidth: 44, alignment: .leading)
+                Text(title).font(.caption).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity)
+                Text(text(b)).font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(better == 1 ? Color(hex: "2D5B8A") : Ink.black).frame(minWidth: 44, alignment: .trailing)
+            }
+            if let share {
+                GeometryReader { g in
+                    HStack(spacing: 2) {
+                        Capsule().fill(Ink.green.opacity(better == 1 ? 0.35 : 1)).frame(width: max(2, (g.size.width - 2) * share))
+                        Capsule().fill(Color(hex: "2D5B8A").opacity(better == 0 ? 0.35 : 1))
+                    }
+                }.frame(height: 4).accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func meetingRow(_ f: Fixture) -> some View {
+        let simulated = l.saved.first { $0.id == f.id }?.score
+        let real = f.status == "final" ? f.score.flatMap { $0.count == 2 ? $0 : nil } : nil
+        return NavigationLink { FixtureView(id: f.id) } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(real == nil ? l.tr("本赛季另一回合", "Reverse fixture", "もう一方の対戦") : l.tr("本赛季交手", "Earlier this season", "今季の対戦"))
+                        .font(.caption).foregroundStyle(Ink.quiet)
+                    Text((l.club(f.home)?.name(l.language) ?? f.home) + " – " + (l.club(f.away)?.name(l.language) ?? f.away))
+                        .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(l.tr("第 \(f.round) 轮", "Matchday \(f.round)", "第\(f.round)節") + (f.kickoff.map { " · " + l.language.kickoffLabel($0) } ?? ""))
+                        .font(.caption2).foregroundStyle(Ink.quiet)
+                }
+                Spacer(minLength: 6)
+                VStack(alignment: .trailing, spacing: 3) {
+                    if let real {
+                        Text(verbatim: "\(real[0]) – \(real[1])").font(.headline.monospacedDigit())
+                    }
+                    if let simulated, simulated.count == 2 {
+                        Text(l.tr("模拟", "Sim", "シム") + " \(simulated[0])–\(simulated[1])")
+                            .font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(Ink.green)
+                    }
+                }
+                Image(systemName: "chevron.forward").font(.caption2.bold()).foregroundStyle(Ink.quiet)
+            }
+            .foregroundStyle(Ink.black).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}

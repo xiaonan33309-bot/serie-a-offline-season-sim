@@ -655,6 +655,14 @@ final class LeagueStore: ObservableObject {
         syncStep(0.97,"ratings")
         recomputeOutlook()
     }
+    /// Pull to refresh on the matchday, fixture list and table: the quick part of the
+    /// open sync (scores, kickoff times and leaders), without the full-screen cover.
+    func pullToRefresh() async {
+        guard book != nil,!syncing,!autoUpdating else{return}
+        await refresh(channel:.openfootball)
+        guard !Task.isCancelled else{return}
+        await refresh(channel:.calendar)
+    }
     /// Opening the app syncs first, on screen, with progress and a cancel button.
     /// The first sync after launch always runs; returning to the app later follows
     /// the usual interval. Simulations never wait for it: they run on saved data.

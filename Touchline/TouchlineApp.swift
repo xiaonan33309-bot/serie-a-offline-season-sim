@@ -375,6 +375,7 @@ struct Matchday:View {
                 }
             }
         }.background(Ink.paper)
+        .refreshable { await l.pullToRefresh() }
         .navigationTitle(l.club(l.clubID)?.name(l.language) ?? l.tr("比赛日","Matchday","マッチデー")).navigationBarTitleDisplayMode(.inline)
     }
 
@@ -839,6 +840,7 @@ private struct SeasonView:View {
         .navigationTitle(l.tr("联赛","League","リーグ"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden,for:.navigationBar)
+        .sensoryFeedback(.selection,trigger:section)
     }
 
     private func sectionTab(_ destination:SeasonSection,title:String)->some View {
@@ -884,6 +886,7 @@ struct FixtureView:View{
                     if l.forecast(f.id) != nil {
                         ForecastPanel(fixture:f).card()
                     }
+                    FixturePreviewCard(fixture:f)
                     VStack(alignment:.leading,spacing:10){
                         SectionTitle(title:l.tr("模拟比赛","Simulation","シミュレーション"),detail:managed ? l.tr("你执教","You manage","あなたが指揮") : l.tr("观战","Watch","観戦"),systemImage:"play.circle")
                         FixtureActionButton(f:f,action:action).buttonStyle(.borderedProminent).tint(Ink.green)

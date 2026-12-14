@@ -235,6 +235,7 @@ struct SimulationCenter: View {
         }
         .navigationTitle(l.tr("赛程","Fixtures","日程"))
         .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(.selection, trigger: mode)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { HelpButton(topic: .fixtures) } }
     }
 
@@ -273,20 +274,71 @@ struct SimulationCenter: View {
     }
 
     private var fixtures: some View {
-        List {
+        let shown = (l.book?.fixtures ?? []).filter { $0.round == round && (!clubOnly || [$0.home, $0.away].contains(l.clubID)) }
+        return List {
             Section {
-                ForEach((l.book?.fixtures ?? []).filter { $0.round == round && (!clubOnly || [$0.home, $0.away].contains(l.clubID)) }) { f in
-                    NavigationLink { FixtureView(id: f.id) } label: { SimulationRow(fixture: f) }
-                }
+                TipCard(.fixturesAny, text: l.tr("任何一场都可以随时模拟一次，包括已经踢完的比赛。绿色 ▶ 表示可以开始，点比赛进入详情。",
+                                                 "Any fixture can be simulated once, at any time, even if it has been played. A green ▶ means it is ready: tap the fixture to open it.",
+                                                 "終了済みを含むどの試合もいつでも1回シミュレーションできます。緑の▶が開始可能、試合をタップで詳細へ。"))
+                    .listRowSeparator(.hidden)
             } header: {
-                VStack(alignment: .leading, spacing: 6) {
-                    roundBar
-                    TipCard(.fixturesAny, text: l.tr("任何一场都可以随时模拟一次，包括已经踢完的比赛。绿色 ▶ 表示可以开始，点比赛进入详情。",
-                                                     "Any fixture can be simulated once, at any time, even if it has been played. A green ▶ means it is ready: tap the fixture to open it.",
-                                                     "終了済みを含むどの試合もいつでも1回シミュレーションできます。緑の▶が開始可能、試合をタップで詳細へ。"))
-                }.textCase(nil).padding(.bottom, 4)
+                roundBar.textCase(nil)
             }
-        }.listStyle(.plain)
+            // Grouped by the day they are played, with sticky date headers, the way
+            // football apps lay out a matchday that spreads over a weekend.
+            ForEach(Self.days(shown)) { group in
+                Section {
+                    ForEach(group.fixtures) { f in
+                        NavigationLink { FixtureView(id: f.id) } label: { SimulationRow(fixture: f, showsDate: false) }
+                    }
+                } header: {
+                    dayHeader(group.day)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .refreshable { await l.pullToRefresh() }
+        .sensoryFeedback(.selection, trigger: round)
+        .sensoryFeedback(.selection, trigger: clubOnly)
+    }
+
+    /// Fixtures by local calendar day of their kickoff; a date-only fixture uses its
+    /// published day. Within a day, by kickoff time.
+    struct DayGroup: Identifiable {
+        let day: String
+        let fixtures: [Fixture]
+        var id: String { day }
+    }
+    static func days(_ fixtures: [Fixture]) -> [DayGroup] {
+        let local = DateFormatter()
+        local.calendar = Calendar(identifier: .gregorian)
+        local.locale = Locale(identifier: "en_US_POSIX")
+        local.dateFormat = "yyyy-MM-dd"
+        let keyed = fixtures.map { f in (f.kickoff.map { local.string(from: Date(timeIntervalSince1970: $0)) } ?? f.day, f) }
+        let grouped = Dictionary(grouping: keyed, by: { $0.0 })
+        return grouped.keys.sorted().map { day in
+            DayGroup(day: day, fixtures: grouped[day]!.map { $0.1 }.sorted { ($0.kickoff ?? .infinity, $0.id) < ($1.kickoff ?? .infinity, $1.id) })
+        }
+    }
+
+    private func dayHeader(_ day: String) -> some View {
+        let parser = DateFormatter()
+        parser.calendar = Calendar(identifier: .gregorian)
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.dateFormat = "yyyy-MM-dd"
+        let date = parser.date(from: day)
+        let today = parser.string(from: Date(timeIntervalSince1970: l.now))
+        let label = date.map { $0.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().locale(l.language.locale)) } ?? day
+        return HStack(spacing: 6) {
+            if day == today {
+                Text(l.tr("今天","Today","今日")).font(.caption.weight(.heavy)).foregroundStyle(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(Ink.green, in: Capsule())
+            }
+            Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(day == today ? Ink.green : Ink.black)
+            Spacer(minLength: 0)
+        }
+        .textCase(nil)
+        .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder private var running: some View {
@@ -321,6 +373,8 @@ struct SimulationCenter: View {
 struct SimulationRow: View {
     @EnvironmentObject private var l: LeagueStore
     let fixture: Fixture
+    /// Under a date header the row only needs the kickoff time.
+    var showsDate = true
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
@@ -351,8 +405,8 @@ struct SimulationRow: View {
                 if fixture.status == "final", let score = fixture.score, score.count == 2 {
                     tag(l.tr("真实","Real","実際") + " \(score[0])–\(score[1])", color: Ink.quiet)
                 } else {
-                    Text(fixture.kickoff.map(l.language.kickoffLabel) ?? l.tr("时间待定","TBC","時刻未定"))
-                        .font(.caption2).foregroundStyle(Ink.quiet)
+                    Text(fixture.kickoff.map(kickoff) ?? l.tr("时间待定","TBC","時刻未定"))
+                        .font(showsDate ? .caption2 : .caption.weight(.semibold).monospacedDigit()).foregroundStyle(Ink.quiet)
                 }
                 // Not simulated yet: say so plainly, so the start is easy to find.
                 if l.gate(fixture) == "open" {
@@ -361,6 +415,10 @@ struct SimulationRow: View {
                 }
             }
         }
+    }
+    private func kickoff(_ time: Double) -> String {
+        showsDate ? l.language.kickoffLabel(time)
+            : Date(timeIntervalSince1970: time).formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(l.language.locale))
     }
     private func tag(_ text: String, color: Color) -> some View {
         Text(text).font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(color)

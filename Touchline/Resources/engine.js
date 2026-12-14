@@ -1194,8 +1194,24 @@ function make(input){
     const vary=(strengthInput.vary??[1,1]).map((v,i)=>v*comp[i]);
     strengthInput={...strengthInput,vary,style:styles.map(x=>x&&{...x})};
   }
+  // Shape offsets (model.shapeModel.goals, Tools/fit-shape-offsets.mjs). Real sides score and
+  // concede about the same whatever their board (Serie A 2017/18 replayed: every common shape
+  // within 7% of the forecast), but the simulated boards did not: against a 4-3-3, a 4-2-3-1
+  // scored two thirds of its forecast and a 3-4-2-1 two fifths more. Each board's measured log
+  // effect on its own goals (own) and on its opponent's (opponent), against a 4-3-3, is divided
+  // back out of the plan. A hand-made layout counts as the board it was made from.
+  const shapeGoals=model.shapeModel?.version===1?model.shapeModel.goals:null;
+  if(shapeGoals&&Array.isArray(strengthInput?.goals)&&strengthInput.goals.length===2){
+    const off=(t,k)=>Number.isFinite(shapeGoals[t.shape]?.[k])?shapeGoals[t.shape][k]:0;
+    const comp=[0,1].map(i=>Math.exp(-clamp(off(teams[i],'own')+off(teams[1-i],'opponent'),-1.6,1.6)));
+    if(comp.some(c=>c!==1)){
+      const vary=(strengthInput.vary??[1,1]).map((v,i)=>v*comp[i]);
+      strengthInput={...strengthInput,vary,shapeOffset:comp.map(c=>+c.toFixed(3))};
+    }
+  }
   const strength=plan&&strengthPlan(strengthInput,model.strengthResponse);
   if(strength&&strengthInput.lineup)strength.lineup=strengthInput.lineup;
+  if(strength&&strengthInput.shapeOffset)strength.shapeOffset=strengthInput.shapeOffset;
   if(strength)s.strengthPlan=strength;
   if(strength&&model.instructionEffects){
     s.instructionVersion=1;s.instructionEffects={...model.instructionEffects};delete s.instructionEffects.calibration;

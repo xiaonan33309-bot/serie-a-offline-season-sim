@@ -109,3 +109,20 @@ test('the device sends the board with the team and keeps it through save and res
   const picked=Device.draft(players[0],'4-3-3',[],board());
   assert.equal(new Set(picked).size,11);
 });
+
+test('every board has goal offsets and they reach the strength plan (model.shapeModel)',()=>{
+  const model=read('model'),goals=model.shapeModel?.goals;
+  assert.equal(model.shapeModel?.version,1);
+  for(const shape of Engine.formations){
+    assert.ok(goals[shape],shape);
+    assert.ok(Math.abs(goals[shape].own)<=2.5&&Math.abs(goals[shape].opponent)<=1,shape);
+  }
+  assert.deepEqual(goals['4-3-3'],{own:0,opponent:0});
+  const strength={goals:[1.4,1.2],probs:[.45,.27,.28]};
+  const plain=Engine.make({f:fixture,clubs,players,seed:9,verified:true,now:99800,strength,drafts:[{shape:'4-3-3'},{shape:'4-3-3'}]});
+  assert.equal(plain.strengthPlan.shapeOffset,undefined);
+  const g=Engine.make({f:fixture,clubs,players,seed:9,verified:true,now:99800,strength,drafts:[{shape:'4-2-3-1'},{shape:'3-4-3'}]});
+  const off=(s,k)=>goals[s][k],want=[Math.exp(-(off('4-2-3-1','own')+off('3-4-3','opponent'))),Math.exp(-(off('3-4-3','own')+off('4-2-3-1','opponent')))];
+  assert.ok(g.strengthPlan.shot[0]>plain.strengthPlan.shot[0]&&g.strengthPlan.shot[1]<plain.strengthPlan.shot[1]);
+  assert.ok(want[0]>1&&want[1]<1);
+});

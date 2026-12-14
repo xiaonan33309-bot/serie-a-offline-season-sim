@@ -195,7 +195,7 @@ enum LeagueZone: CaseIterable {
         case .relegation: return Color(hex: "B23B3B")
         }
     }
-    func title(_ l: LeagueStore) -> String {
+    @MainActor func title(_ l: LeagueStore) -> String {
         switch self {
         case .championsLeague: return l.tr("欧冠","Champions League","CL")
         case .europaLeague: return l.tr("欧联","Europa League","EL")

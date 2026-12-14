@@ -33,19 +33,57 @@ const minutesBefore=new Map();{const run=new Map();
     }}}
 const formations=['4-3-3','4-4-2','3-5-2','4-2-3-1','3-4-3','5-3-2','4-1-4-1','4-3-1-2','4-4-1-1','4-5-1','4-2-4','3-4-1-2','3-4-2-1','5-4-1','5-2-3'];
 const counts=s=>s.split('-').map(Number).reduce((a,v,i,arr)=>{const k=arr.length===3?['DF','MF','FW'][i]:i===0?'DF':i===arr.length-1?'FW':'MF';a[k]+=v;return a},{DF:0,MF:0,FW:0});
+// The board of a real eleven, read from its players' roles and rating groups (player-ratings.json):
+// two or four centre-backs make a back four (full-backs on its ends), three make a back three whose
+// wide defenders play as wing-backs in midfield; strikers (ST) make the forward line, with wide or
+// attacking forwards beside a lone striker; two defensive midfielders behind three attackers make a
+// 4-2-3-1. Each line is ordered left to right as well as the data allows (full-backs and wingers on
+// the ends). --shape forces one board with the same players in role order.
+const group=p=>PR[p.id]?.group??p.role;
 function draftFor(side,minutes){
-  const ps=side.start.filter(Boolean).map(id=>base.get(id)),by=r=>ps.filter(p=>p.role===r);
-  const n={DF:by('DF').length,MF:by('MF').length,FW:by('FW').length};
-  const shape=arg('shape')||formations.find(s=>{const c=counts(s);return c.DF===n.DF&&c.MF===n.MF&&c.FW===n.FW})
-    ||formations.map(s=>[s,Object.entries(counts(s)).reduce((t,[k,v])=>t+Math.abs(v-n[k]),0)]).sort((a,b)=>a[1]-b[1])[0][0];
-  const want=counts(shape),pool=[...by('DF'),...by('MF'),...by('FW')];
   // A starter missing from our roster is replaced by the club's most used player in that role.
   const used=new Set([...side.start,...side.on]),fill=r=>league.players.filter(p=>p.club===side.club&&p.role===r&&!used.has(p.id)).sort((a,b)=>(minutes.get(b.id)||0)-(minutes.get(a.id)||0))[0];
-  const take=p=>{if(p)used.add(p.id);return p};
-  const ids=[by('GK')[0]||take(fill('GK'))];
-  for(const r of ['DF','MF','FW']){const own=pool.filter(p=>p.role===r&&!ids.includes(p));for(let i=0;i<want[r];i++)ids.push(own.shift()||pool.find(q=>!ids.includes(q))||take(fill(r)))}
-  const bench=side.on.filter(Boolean);
-  return {shape,ids:ids.map(p=>p?.id??null),bench};
+  const ps=side.start.filter(Boolean).map(id=>base.get(id));
+  for(const r of ['GK','DF','MF']){if(ps.length<11&&(r!=='GK'||!ps.some(p=>p.role==='GK'))){const p=fill(r);if(p){used.add(p.id);ps.push(p)}}}
+  while(ps.length<11){const p=fill('MF')||fill('FW')||fill('DF');if(!p)break;used.add(p.id);ps.push(p)}
+  const gk=ps.find(p=>p.role==='GK'),out=ps.filter(p=>p!==gk);
+  const wide=p=>['FB','W'].includes(group(p)),centreBack=p=>p.role==='DF'&&!wide(p);
+  const cbs=out.filter(centreBack),fbs=out.filter(p=>p.role==='DF'&&wide(p));
+  const strikers=out.filter(p=>p.role==='FW'&&['ST','FW'].includes(group(p)));
+  const attackers=out.filter(p=>p.role==='FW'&&!strikers.includes(p));
+  const mids=out.filter(p=>p.role==='MF');
+  let shape,lines;
+  if(cbs.length===3||cbs.length>=5){
+    // Back three: wide defenders become wing-backs on the ends of the midfield.
+    const back=cbs.slice(0,3),extra=cbs.slice(3),wbs=[...fbs,...extra];
+    const fw=strikers.length>=2?strikers.slice(0,strikers.length>=3?3:2):strikers.length===1&&attackers.length>=2?[attackers[0],strikers[0],attackers[1]]:[...strikers,...attackers].slice(0,3);
+    const rest=out.filter(p=>!back.includes(p)&&!wbs.includes(p)&&!fw.includes(p));
+    const mid=[wbs[0],...rest,wbs[1],...wbs.slice(2)].filter(Boolean);
+    if(strikers.length===1&&attackers.length>=2&&mid.length===4){shape='3-4-2-1';lines=[back,[...mid,fw[0],fw[2]],[fw[1]]]}
+    else{shape=fw.length===2?'3-5-2':'3-4-3';lines=[back,mid,fw]}
+  }else{
+    const back=[fbs[0],...cbs.slice(0,4-Math.min(2,fbs.length)),fbs[1]].filter(Boolean).slice(0,4);
+    const leftover=out.filter(p=>!back.includes(p));
+    const st=strikers.filter(p=>leftover.includes(p)),at=attackers.filter(p=>leftover.includes(p));
+    const dms=leftover.filter(p=>p.role==='MF'&&group(p)==='DM');
+    let fw;
+    if(st.length>=2){fw=st.slice(0,2);shape='4-4-2'}
+    else if(st.length===1&&at.length>=2){fw=[at[0],st[0],at[1]];shape='4-3-3'}
+    else if(st.length===1&&dms.length>=2){fw=[st[0]];shape='4-2-3-1'}
+    else{fw=[...st,...at].slice(0,3);shape=fw.length===3?'4-3-3':fw.length===2?'4-4-2':'4-5-1'}
+    let mid=leftover.filter(p=>!fw.includes(p)).sort((a,b)=>Number(wide(a))-Number(wide(b)));
+    if(mid.length>=2&&wide(mid.at(-1)))mid.unshift(mid.pop());
+    if(shape==='4-2-3-1'){const two=dms.slice(0,2),three=mid.filter(p=>!two.includes(p));if(three.length>=2&&!wide(three[0])){const w=three.findIndex(wide);if(w>0)three.unshift(three.splice(w,1)[0])}mid=[...two,...three]}
+    lines=[back,mid,fw];
+  }
+  // Fit the lines to the board (spill-over keeps every player): 4-2-3-1 splits midfield 2+3.
+  let ordered=[gk,...lines.flat()].filter(Boolean);
+  if(arg('shape'))shape=arg('shape');
+  else{const c=counts(shape);const n=[lines[0].length,lines[1].length,lines[2].length];
+    if(n[0]!==c.DF||n[1]!==c.MF||n[2]!==c.FW){const k=formations.find(s=>{const d=counts(s);return d.DF===n[0]&&d.MF===n[1]&&d.FW===n[2]});if(k)shape=k}}
+  if(arg('shape')){const by=r=>ordered.filter(p=>p.role===r);ordered=[gk,...by('DF'),...by('MF'),...by('FW')].filter(Boolean)}
+  while(ordered.length<11)ordered.push(null);
+  return {shape,ids:ordered.slice(0,11).map(p=>p?.id??null),bench:side.on.filter(Boolean)};
 }
 function squad(side,other,minutes){
   const taken=new Set([...other.start,...other.on,...other.draft?.ids??[]]),ids=[...new Set([...side.draft?.ids??[],...side.start,...side.on])].filter(Boolean);
@@ -72,7 +110,7 @@ for(const m of D.matches){
     const [x,y]=g.score;sim.w[res([x,y])]++;sim.g[0]+=x;sim.g[1]+=y;sim.sc[x+'-'+y]=(sim.sc[x+'-'+y]||0)+1;
   }
   const p=sim.w.map(v=>v/seeds),r=res(m.score),fp=fc.probs;
-  rows.push({id:m.id,round:m.round,score:m.score,forecast:fp,goals:fc.goals,plan:planned,sim:p,simGoals:sim.g.map(v=>v/seeds),
+  rows.push({id:m.id,round:m.round,score:m.score,forecast:fp,goals:fc.goals,plan:planned,shapes:drafts?.map(d=>d.shape),sim:p,simGoals:sim.g.map(v=>v/seeds),
     rpsF:Ratings.rps(fp,r),rpsS:Ratings.rps(p.map(v=>v*.98+.02/3),r),llF:-Math.log(fp[r]),llS:-Math.log(p[r]*.98+.02/3)});
   const H=row(m.home),A=row(m.away),[hg,ag]=m.score;
   H.n++;A.n++;H.gf+=hg;H.ga+=ag;A.gf+=ag;A.ga+=hg;H.pts+=r===0?3:r===1?1:0;A.pts+=r===2?3:r===1?1:0;

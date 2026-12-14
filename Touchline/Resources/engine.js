@@ -1200,10 +1200,14 @@ function make(input){
   // scored two thirds of its forecast and a 3-4-2-1 two fifths more. Each board's measured log
   // effect on its own goals (own) and on its opponent's (opponent), against a 4-3-3, is divided
   // back out of the plan. A hand-made layout counts as the board it was made from.
+  // Fitted over random pairs of boards (half against 4-3-3), not only against 4-3-3.
   const shapeGoals=model.shapeModel?.version===1?model.shapeModel.goals:null;
   if(shapeGoals&&Array.isArray(strengthInput?.goals)&&strengthInput.goals.length===2){
     const off=(t,k)=>Number.isFinite(shapeGoals[t.shape]?.[k])?shapeGoals[t.shape][k]:0;
-    const comp=[0,1].map(i=>Math.exp(-clamp(off(teams[i],'own')+off(teams[1-i],'opponent'),-1.6,1.6)));
+    // pair: when neither side plays 4-3-3 the offsets, measured with a 4-3-3 opponent, leave games a
+    // little high; both sides share one further offset.
+    const pair=teams.every(t=>t.shape!=='4-3-3')&&Number.isFinite(model.shapeModel.pair)?model.shapeModel.pair:0;
+    const comp=[0,1].map(i=>Math.exp(-clamp(off(teams[i],'own')+off(teams[1-i],'opponent')+pair,-1.6,1.6)));
     if(comp.some(c=>c!==1)){
       const vary=(strengthInput.vary??[1,1]).map((v,i)=>v*comp[i]);
       strengthInput={...strengthInput,vary,shapeOffset:comp.map(c=>+c.toFixed(3))};

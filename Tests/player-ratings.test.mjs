@@ -8,7 +8,9 @@ const file=p=>JSON.parse(readFileSync(new URL(p,import.meta.url)));
 const league=file('../Touchline/Resources/season.json');
 function sample(){
   let seed=7;const r=()=>(seed=(seed*16807)%2147483647)/2147483647;
-  const players=league.players.map(p=>({id:p.id,qid:p.qid,club:p.club,role:p.role,positions:[],heightCm:170+Math.floor(r()*25),birthDate:`${1992+Math.floor(r()*14)}-05-01`}));
+  // The open squad file's players only: the algorithm checks below don't move when the club
+  // pages add a player (Feeds.wikiSquadRows).
+  const players=league.players.filter(p=>p.listedBy!=='wikipedia').map(p=>({id:p.id,qid:p.qid,club:p.club,role:p.role,positions:[],heightCm:170+Math.floor(r()*25),birthDate:`${1992+Math.floor(r()*14)}-05-01`}));
   const stats={};
   for(const p of players){const g=Math.floor(r()*15),st=Math.floor(g*r());stats[p.id]={games:g,starts:st,minutes:st*84+(g-st)*22,
     goals:p.role==='FW'?Math.floor(r()*7):Math.floor(r()*2),assists:Math.floor(r()*3),yellow:Math.floor(r()*4),red:0,conceded:p.role==='GK'?Math.floor(r()*22):null}}
@@ -18,8 +20,8 @@ function sample(){
 }
 
 test('every player gets an overall out of 100 and the attributes of his position',()=>{
-  const out=buildRatings(sample()),list=Object.values(out);
-  assert.equal(list.length,league.players.length);
+  const input=sample(),out=buildRatings(input),list=Object.values(out);
+  assert.equal(list.length,input.players.length);
   for(const o of list){
     assert.ok(o.overall>=1&&o.overall<=100);
     assert.deepEqual(Object.keys(o.attrs).sort(),[...(o.group==='GK'?keeperAttributes:outfieldAttributes)].sort());

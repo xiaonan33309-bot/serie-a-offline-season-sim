@@ -58,6 +58,12 @@ export async function supplementRoster(season){
     });
     players=[...players.filter(p=>p.listedBy!=='wikipedia'),...added];
   }
+  // Editorial readings where Wikidata has no localized label (as Tools/season.mjs).
+  const readings=new Map((await fs.readFile(new URL('name-readings.tsv',import.meta.url),'utf8')).trim().split(/\r?\n/).slice(1).map(l=>{const [en,zh,ja]=l.split('|');return [en,{zh,ja}]}));
+  players=players.map(p=>{
+    const r=p.listedBy==='wikipedia'&&(readings.get(p.en)||readings.get(p.original));if(!r)return p;
+    return {...p,zh:/[\u3400-\u9fff]/.test(p.zh||'')?p.zh:r.zh,ja:/[\u3040-\u30ff\u3400-\u9fff]/.test(p.ja||'')?p.ja:r.ja};
+  });
   return {...season,players};
 }
 if(import.meta.url===`file://${process.argv[1]}`){

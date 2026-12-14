@@ -331,7 +331,11 @@ enum DataUpdateChannel: String, CaseIterable {
 }
 
 struct Player: Codable, Identifiable, Named {
-    let id, club, en, role: String
+    let id, club, en: String
+    /// GK, DF, MF or FW; "UNK" until a source names it (see LeagueStore.mergeBiographies).
+    var role: String
+    /// "wikipedia" for a player the open squad file misses and the club season page lists.
+    var listedBy: String?
     var zh, ja, original, qid, source, revision, reason: String?
     var zhHant: String?
     var availability: String

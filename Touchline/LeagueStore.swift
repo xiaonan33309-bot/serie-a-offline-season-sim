@@ -416,6 +416,21 @@ final class LeagueStore: ObservableObject {
         book?.players=Self.mergeBiographies(people,evidence)
         return labels != nil || !evidence.countries.isEmpty
     }
+    /// The open squad file misses some registered players (it once dropped Akanji and Masini,
+    /// who started most league games). The club season pages the app already reads list them
+    /// in the squad template and the appearance table: add those players, look up their
+    /// Wikidata items, and replace the ones added before (a player sold since drops out).
+    private func supplementRoster(_ pages:Payload?) async {
+        guard let vm,let pages,let current=book else{return}
+        do {
+            let rows:[Payload]=try vm.call("Feeds","wikiSquadRows",[try current.clubs.object(),try current.players.object(),pages])
+            let titles=rows.compactMap{$0["title"] as? String}
+            let items:[String:String]=titles.isEmpty ? [:] : ((try? await matchSources.wikiItems(titles)) ?? [:])
+            guard let latest=book else{return}
+            let people:[Player]=try vm.call("Feeds","wikiSquadPlayers",[try latest.clubs.object(),try latest.players.object(),rows,items])
+            book?.players=people
+        } catch {}
+    }
     /// Player season statistics come from the same Wikipedia pages as the match
     /// reports. They are optional: without them the engine keeps its defaults,
     /// so a failure here does not mark the public sync failed.
@@ -445,7 +460,7 @@ final class LeagueStore: ObservableObject {
         syncing=true;defer{syncing=false}
         let clubList=initial.clubs
         var publicOK=true,licensedOK=false
-        var scoreFeed:Payload?,calendarFeed:Payload?
+        var scoreFeed:Payload?,calendarFeed:Payload?,italianPages:Payload?
         if channel == .openfootball || channel == .openData {do {
             let raw=try await matchSources.fixtures()
             guard raw["name"] as? String=="Italian Serie A 2026/27" else{throw GameError.message("season")}
@@ -478,14 +493,16 @@ final class LeagueStore: ObservableObject {
         if channel == .calendar || channel == .openData {
             let englishTitles: [String] = (try? vm.call("Feeds","bookingPages",[])) ?? []
             async let bookingPage = try? matchSources.bookings(englishTitles)
-            var italianPages:Payload?,englishPages:Payload?
+            var englishPages:Payload?
             do {
                 guard let season=book else { throw GameError.message("season") }
                 let titles=Array(Set(season.players.compactMap(\.source)))
                 let pages=try await matchSources.clubMatchReports(titles)
                 italianPages=pages
+                await supplementRoster(pages)
+                guard let latest=book else { throw GameError.message("season") }
                 let reports:[String:PublicMatchReport]=try vm.call("Feeds","publicMatchReports",
-                    [try clubList.object(),try season.fixtures.object(),try season.players.object(),pages])
+                    [try clubList.object(),try latest.fixtures.object(),try latest.players.object(),pages])
                 guard !reports.isEmpty else { throw GameError.message("source") }
                 var merged=book?.publicReports ?? [:]
                 for (id,report) in reports where (merged[id]?.revision ?? 0) < report.revision {
@@ -524,9 +541,12 @@ final class LeagueStore: ObservableObject {
                         return known
                     }
                 }
-                book?.players=fresh
+                // Players added from the club pages stay until the next pages say otherwise.
+                let listed=Set(fresh.map(\.id))
+                book?.players=fresh+current.filter{$0.listedBy=="wikipedia" && !listed.contains($0.id)}
             }
             book?.rosterDate=roster.date;book?.rosterHash=roster.hash
+            if italianPages != nil {await supplementRoster(italianPages)}
         }catch{publicOK=false}}
         if channel == .openData {syncStep(0.8,"names")}
         if channel == .wikidata || channel == .openData {
@@ -755,6 +775,16 @@ final class LeagueStore: ObservableObject {
         }
         return changed ? updated : nil
     }
+    /// The squad line (GK, DF, MF, FW) of a lineup slot code.
+    static func line(_ slot:String?)->String? {
+        switch slot {
+        case "GK": return "GK"
+        case "CB","LB","RB","LWB","RWB","FB","SW": return "DF"
+        case "DM","CM","LM","RM","WM","AM": return "MF"
+        case "LW","RW","W","ST","CF","SS","FW": return "FW"
+        default: return nil
+        }
+    }
     private static func mergeBiographies(_ roster:[Player],_ evidence:HTTP.Biographies)->[Player] {
         guard !evidence.countries.isEmpty else{return roster}
         return roster.map{player in
@@ -764,6 +794,7 @@ final class LeagueStore: ObservableObject {
             if let positions=PositionCatalog.bundled {
                 updated.positionEvidence=positions.evidence(evidence.positions[id] ?? [])
             }
+            if updated.role=="UNK",let line=updated.positionEvidence?.compactMap({Self.line($0.slot)}).first {updated.role=line}
             updated.wikidataBirthDate=evidence.birthDates[id]
             updated.birthDate=updated.providerBirthDate ?? updated.wikidataBirthDate
             return updated

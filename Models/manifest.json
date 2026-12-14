@@ -1,12 +1,17 @@
 {
  "format": 1,
- "version": 12,
- "requires": 6,
- "path": "Models/policy-12.json",
- "sha256": "f45d9dc58eada60e17871dd9042751f0b692056973dc41298743aec632da57e3",
+ "version": 14,
+ "requires": 8,
+ "path": "Models/policy-14.json",
+ "sha256": "e4a77bf35335c211bbc62d9da399a1c1719b89298748731e5d4c30a35d3d13a9",
  "players": {
-  "version": 20261212,
+  "version": 20261214,
   "path": "Models/player-ratings.json",
-  "sha256": "68bd6dd4c1355a5994d74de572fe0ba0a06354bf894ffe96e8f4f2dd53762839"
+  "sha256": "5b963971d4dc9986d15a89316c5384596b43db98a74f9dc03e0b0e0de9267194"
+ },
+ "availability": {
+  "version": 2026121310,
+  "path": "Models/availability.json",
+  "sha256": "8f1471ae64b8bcee46db358e70d2e767621bf3c5e6d8452307b8342a1c1cdeb9"
  }
 }

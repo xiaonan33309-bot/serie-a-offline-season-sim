@@ -7,6 +7,7 @@ struct MatchStartSources {
     var assistLeaders: () async throws -> Payload = HTTP.assistLeaders
     var bookings: ([String]) async throws -> Payload = HTTP.bookings
     var clubMatchReports: ([String]) async throws -> Payload = HTTP.clubMatchReports
+    var wikiItems: ([String]) async throws -> [String: String] = HTTP.wikiItems
     var manifest: () async throws -> (String, String, URL) = HTTP.manifest
     var policyManifest: () async throws -> ModelManifest = HTTP.policyManifest
     var download: (URL) async throws -> Data = { try await HTTP.fetch($0).data }
@@ -22,6 +23,7 @@ struct ModelManifest {
     struct Entry { let version: Int; let sha256: String; let url: URL }
     var policy: Entry?
     var players: Entry?
+    var availability: Entry?
 }
 struct Response {
     let data: Data
@@ -91,6 +93,35 @@ struct HTTP {
         guard !names.isEmpty,names.count<=20 else { throw GameError.message("source") }
         return try await wikipediaSeason(language:"it",title:names.sorted().joined(separator:"|")).0
     }
+    /// Wikidata items of it.wikipedia articles (players the club season pages list but the
+    /// open squad file misses), by the article title as linked, redirects followed.
+    static func wikiItems(_ titles:[String]) async throws -> [String:String] {
+        var out:[String:String]=[:]
+        let wanted=Array(Set(titles.filter{!$0.isEmpty && !$0.contains("|")})).sorted()
+        for start in stride(from:0,to:wanted.count,by:50) {
+            let group=Array(wanted[start..<min(start+50,wanted.count)])
+            var c=URLComponents(string:"https://it.wikipedia.org/w/api.php")!
+            c.queryItems=["action":"query","titles":group.joined(separator:"|"),"prop":"pageprops","ppprop":"wikibase_item",
+                          "redirects":"1","formatversion":"2","format":"json"].map{URLQueryItem(name:$0.key,value:$0.value)}
+            let value=try await fetch(c.url!).json()
+            guard let query=value["query"] as? Payload else{continue}
+            var target:[String:String]=[:]
+            for key in ["normalized","redirects"] {
+                for hop in query[key] as? [Payload] ?? [] {if let from=hop["from"] as? String,let to=hop["to"] as? String{target[from]=to}}
+            }
+            var items:[String:String]=[:]
+            for page in query["pages"] as? [Payload] ?? [] {
+                if let title=page["title"] as? String,let props=page["pageprops"] as? Payload,let item=props["wikibase_item"] as? String,
+                   item.range(of:#"^Q[1-9][0-9]*$"#,options:.regularExpression) != nil {items[title]=item}
+            }
+            for title in group {
+                var name=title,hops=0
+                while let next=target[name],hops<3 {name=next;hops+=1}
+                if let item=items[name]{out[title]=item}
+            }
+        }
+        return out
+    }
     private static func wikipediaSeason(language:String,title:String) async throws -> (Payload,Date?) {
         var c=URLComponents(string:"https://"+language+".wikipedia.org/w/api.php")!
         let params=["action":"query","titles":title,"prop":"revisions","rvprop":"content|ids|timestamp","rvslots":"main","formatversion":"2","format":"json"]
@@ -119,7 +150,8 @@ struct HTTP {
             return .init(version:version,sha256:hash,url:policyRoot.appendingPathComponent(path))
         }
         return ModelManifest(policy:entry(data,#"^Models/policy-[0-9]+\.json$"#),
-                             players:entry(data["players"] as? Payload,#"^Models/player-ratings\.json$"#))
+                             players:entry(data["players"] as? Payload,#"^Models/player-ratings\.json$"#),
+                             availability:entry(data["availability"] as? Payload,#"^Models/availability\.json$"#))
     }
     static func labels(_ ids: [String]) async throws -> Payload {
         var out: Payload=[:]

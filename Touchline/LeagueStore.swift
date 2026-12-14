@@ -88,15 +88,16 @@ final class LeagueStore: ObservableObject {
     /// Nil when no sync is on screen (none running, finished or cancelled).
     @Published private(set) var openSync:OpenSyncProgress?
     private var openSyncTask:Task<Void,Never>?
-    /// The first sync after launch always runs; later returns to the app follow quickUpdateInterval.
+    /// Every open runs the full sync (scores and player data); a return within reopenInterval does not repeat it.
     private var launchSyncDone=false
     @Published private(set) var lastAutoUpdate: Date?
     private var autoUpdateStarted: Double = -.infinity
     private var lastFullUpdate: Date?
-    /// Sync policy, not a user setting: scores and kickoff times on every open
-    /// (at most every 10 minutes), squads and player profiles once a day, and the
-    /// optional Sportmonks account alongside the daily pass when connected.
+    /// Sync policy, not a user setting: every open refreshes scores, kickoff times, squads
+    /// and player data (user rule 2026-12-13; the cover has a cancel button). Background
+    /// refreshes in between still follow quickUpdateInterval and the daily full pass.
     static let quickUpdateInterval: Double = 600
+    static let reopenInterval: Double = 60
     static let fullUpdateInterval: Double = 86_400
     @Published var syncing=false
     @Published private(set) var localPlayerID: String?
@@ -184,7 +185,7 @@ final class LeagueStore: ObservableObject {
     func boot(systemWake: Bool=false) {
         guard book==nil else{return}
         do {
-            let disk=try Database(url:databaseURL);db=disk;vm=try Runtime(policy:(try? disk.get(Self.policyKey,as:String.self)).flatMap{$0});loadPlayerRatings(disk)
+            let disk=try Database(url:databaseURL);db=disk;vm=try Runtime(policy:(try? disk.get(Self.policyKey,as:String.self)).flatMap{$0});loadPlayerRatings(disk);loadAvailability(disk)
             var current:Season
             let decoder=JSONDecoder()
             let bundled=try decoder.decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
@@ -416,6 +417,22 @@ final class LeagueStore: ObservableObject {
         book?.players=Self.mergeBiographies(people,evidence)
         return labels != nil || !evidence.countries.isEmpty
     }
+    /// The open squad file misses some registered players (it once dropped Akanji and Masini,
+    /// who started most league games). The club season pages the app already reads list them
+    /// in the squad template and the appearance table: add those players, look up their
+    /// Wikidata items, and replace the ones added before (a player sold since drops out).
+    private func supplementRoster(_ pages:Payload?) async {
+        guard let vm,let pages,let current=book else{return}
+        do {
+            struct Row: Codable {let club,name,source,revision:String;let title,role:String?;let number,apps:Int?}
+            let rows:[Row]=try vm.call("Feeds","wikiSquadRows",[try current.clubs.object(),try current.players.object(),pages])
+            let titles=rows.compactMap(\.title)
+            let items:[String:String]?=titles.isEmpty ? [:] : try? await matchSources.wikiItems(titles)
+            guard let latest=book else{return}
+            let people:[Player]=try vm.call("Feeds","wikiSquadPlayers",[try latest.clubs.object(),try latest.players.object(),try rows.object(),items as Any? ?? NSNull()])
+            book?.players=people
+        } catch {}
+    }
     /// Player season statistics come from the same Wikipedia pages as the match
     /// reports. They are optional: without them the engine keeps its defaults,
     /// so a failure here does not mark the public sync failed.
@@ -445,7 +462,7 @@ final class LeagueStore: ObservableObject {
         syncing=true;defer{syncing=false}
         let clubList=initial.clubs
         var publicOK=true,licensedOK=false
-        var scoreFeed:Payload?,calendarFeed:Payload?
+        var scoreFeed:Payload?,calendarFeed:Payload?,italianPages:Payload?
         if channel == .openfootball || channel == .openData {do {
             let raw=try await matchSources.fixtures()
             guard raw["name"] as? String=="Italian Serie A 2026/27" else{throw GameError.message("season")}
@@ -478,14 +495,16 @@ final class LeagueStore: ObservableObject {
         if channel == .calendar || channel == .openData {
             let englishTitles: [String] = (try? vm.call("Feeds","bookingPages",[])) ?? []
             async let bookingPage = try? matchSources.bookings(englishTitles)
-            var italianPages:Payload?,englishPages:Payload?
+            var englishPages:Payload?
             do {
                 guard let season=book else { throw GameError.message("season") }
                 let titles=Array(Set(season.players.compactMap(\.source)))
                 let pages=try await matchSources.clubMatchReports(titles)
                 italianPages=pages
+                await supplementRoster(pages)
+                guard let latest=book else { throw GameError.message("season") }
                 let reports:[String:PublicMatchReport]=try vm.call("Feeds","publicMatchReports",
-                    [try clubList.object(),try season.fixtures.object(),try season.players.object(),pages])
+                    [try clubList.object(),try latest.fixtures.object(),try latest.players.object(),pages])
                 guard !reports.isEmpty else { throw GameError.message("source") }
                 var merged=book?.publicReports ?? [:]
                 for (id,report) in reports where (merged[id]?.revision ?? 0) < report.revision {
@@ -524,9 +543,12 @@ final class LeagueStore: ObservableObject {
                         return known
                     }
                 }
-                book?.players=fresh
+                // Players added from the club pages stay until the next pages say otherwise.
+                let listed=Set(fresh.map(\.id))
+                book?.players=fresh+current.filter{$0.listedBy=="wikipedia" && !listed.contains($0.id)}
             }
             book?.rosterDate=roster.date;book?.rosterHash=roster.hash
+            if italianPages != nil {await supplementRoster(italianPages)}
         }catch{publicOK=false}}
         if channel == .openData {syncStep(0.8,"names")}
         if channel == .wikidata || channel == .openData {
@@ -663,13 +685,13 @@ final class LeagueStore: ObservableObject {
         guard !Task.isCancelled else{return}
         await refresh(channel:.calendar)
     }
-    /// Opening the app syncs first, on screen, with progress and a cancel button.
-    /// The first sync after launch always runs; returning to the app later follows
-    /// the usual interval. Simulations never wait for it: they run on saved data.
+    /// Opening the app syncs first, on screen, with progress and a cancel button: scores
+    /// and the full player data (squads, availability, bookings, minutes) every time.
+    /// Simulations never wait for it: they run on saved data.
     func startOpenSync() {
         guard openSyncTask == nil,automaticUpdates,book != nil,foreground,online==true,!syncing,!autoUpdating,
-              !launchSyncDone || now-autoUpdateStarted>Self.quickUpdateInterval else{return}
-        let force = !launchSyncDone
+              !launchSyncDone || now-autoUpdateStarted>Self.reopenInterval else{return}
+        let force=true
         launchSyncDone=true
         openSync=OpenSyncProgress(fraction:0,step:"model")
         openSyncTask=Task{[weak self] in
@@ -693,6 +715,7 @@ final class LeagueStore: ObservableObject {
     }
     static let policyKey="match-policy-v1"
     static let ratingsKey="player-ratings-v1"
+    static let availabilityKey="availability-v1"
     /// Each open checks whether a newer trained match policy or newer player ratings
     /// have been published. Each is verified (hash, format; for the policy, known
     /// parameters in safe ranges) before it replaces the bundled or previously
@@ -711,6 +734,17 @@ final class LeagueStore: ObservableObject {
                 try db.set(Self.policyKey,text)
             } catch {}
         }
+        if let entry=manifest.availability,entry.version>(availability?.version ?? 0) {
+            do {
+                let data=try await verified(entry)
+                let file=try JSONDecoder().decode(AvailabilityFile.self,from:data)
+                guard file.format==1,file.version==entry.version,
+                      file.players.values.allSatisfy({["out","suspended","doubtful"].contains($0.status)}) else{throw GameError.message("availability")}
+                try db.set(Self.availabilityKey,String(decoding:data,as:UTF8.self))
+                availability=file
+                seasonSquadCache.removeAll()
+            } catch {}
+        }
         if let entry=manifest.players,entry.version>(playerRatings?.version ?? 0) {
             do {
                 let data=try await verified(entry)
@@ -723,6 +757,23 @@ final class LeagueStore: ObservableObject {
                 applyPlayerRatings()
             } catch {}
         }
+    }
+    /// Real injuries and suspensions, downloaded on every open when a newer list is published.
+    private(set) var availability: AvailabilityFile?
+    private func loadAvailability(_ db:Database) {
+        availability=(try? db.get(Self.availabilityKey,as:String.self)).flatMap{$0}.flatMap{try? JSONDecoder().decode(AvailabilityFile.self,from:Data($0.utf8))}
+    }
+    /// A published list says who is out now: it covers fixtures from a day before it was made
+    /// until the player's expected return, or ten days ahead when no return date is given.
+    func realAbsence(_ p:Player,kickoff:Double?)->(String,Double?)? {
+        guard let file=availability,let e=file.players[p.id] ?? p.qid.flatMap({file.players[$0]}),
+              e.status=="out" || e.status=="suspended",
+              let made=ISO8601DateFormatter().date(from:file.generatedAt)?.timeIntervalSince1970 else{return nil}
+        let until=e.until.flatMap{ISO8601DateFormatter().date(from:$0+"T00:00:00Z")?.timeIntervalSince1970}
+        if let kickoff {
+            guard kickoff>=made-86400,kickoff<(until ?? made+10*86400) else{return nil}
+        }
+        return (e.status=="suspended" ? "suspended":"injured",until)
     }
     /// Bundled ratings, replaced by a newer downloaded copy.
     private(set) var playerRatings: PlayerRatingsFile?
@@ -763,6 +814,19 @@ final class LeagueStore: ObservableObject {
         }
         return changed ? updated : nil
     }
+    /// The squad line (GK, DF, MF, FW) of a Wikidata playing position, for a player whose
+    /// squad listing names none (Tools/supplement-roster.mjs does the same).
+    static func line(_ position:PlayerPosition)->String? {
+        let general=["Q201330":"GK","Q336286":"DF","Q193592":"MF","Q280658":"FW"]
+        if let line=general[position.id] {return line}
+        switch position.slot {
+        case "GK": return "GK"
+        case "CB","LB","RB","LWB","RWB","FB","SW": return "DF"
+        case "DM","CM","LM","RM","WM","AM": return "MF"
+        case "LW","RW","W","ST","CF","SS","FW": return "FW"
+        default: return nil
+        }
+    }
     private static func mergeBiographies(_ roster:[Player],_ evidence:HTTP.Biographies)->[Player] {
         guard !evidence.countries.isEmpty else{return roster}
         return roster.map{player in
@@ -772,6 +836,7 @@ final class LeagueStore: ObservableObject {
             if let positions=PositionCatalog.bundled {
                 updated.positionEvidence=positions.evidence(evidence.positions[id] ?? [])
             }
+            if updated.role=="UNK",let line=updated.positionEvidence?.compactMap(Self.line).first {updated.role=line}
             updated.wikidataBirthDate=evidence.birthDates[id]
             updated.birthDate=updated.providerBirthDate ?? updated.wikidataBirthDate
             return updated
@@ -846,27 +911,29 @@ final class LeagueStore: ObservableObject {
         let bannedMatches, seasonYellows: Int?
         let simulatedAppearances: [RecordedAppearance]?
     }
-    /// A club's players as they stand before one fixture of the simulated season: injuries,
-    /// suspensions and minutes from earlier simulated fixtures carry over. Fixtures that were
-    /// not simulated keep their real bookings. Real data are left unchanged.
+    /// A club's players as they stand before one fixture: suspensions from the real bookings
+    /// of earlier fixtures. Injuries, cards and minutes from simulated fixtures do not carry
+    /// over (user rule: every match starts from the real squad status and real fitness).
     func seasonSquad(_ club: String,before fixtureID: String?,from source: [Player]?=nil)->[Player] {
         let players=source ?? (book?.players ?? []).filter{$0.club==club}
         guard let fixtureID,let vm,let book else{return players}
-        let finished=Set(saved.map(\.id))
-        let key=[club,fixtureID,String(reportVersion),String(finished.count),book.rosterHash,String(players.count)].joined(separator:"|")
+        let key=[club,fixtureID,String(reportVersion),book.rosterHash,String(players.count),String(availability?.version ?? 0)].joined(separator:"|")
         if source==nil,let cached=seasonSquadCache[key]{return cached}
         do {
-            var simulated:[String:[ReportPlayer]]=[:]
-            for (fixture,row) in try db?.reportRows("sim",club:club) ?? [] where finished.contains(fixture) {
-                simulated[fixture,default:[]].append(row)
-            }
             let fixtures=book.fixtures.filter{$0.home==club || $0.away==club}
+            // No simulated reports: only real bookings decide suspensions.
             let input:Payload=["club":club,"fixture":fixtureID,"fixtures":try fixtures.object(),
-                               "simulated":try simulated.object(),"bookings":try (book.publicBookings ?? [:]).object(),
+                               "simulated":[String:Any](),"bookings":try (book.publicBookings ?? [:]).object(),
                                "squad":players.map(\.id)]
             let effects:[String:SeasonEffect]=try vm.call("Engine","seasonConsequences",[input])
+            let kickoff=book.fixtures.first{$0.id==fixtureID}?.kickoff
             let adjusted=players.map{p->Player in
                 var q=p
+                // Real injury and suspension lists come first; real bookings fill in the rest.
+                if let real=realAbsence(p,kickoff:kickoff) {
+                    q.seasonAbsence=real.0;q.absentUntil=real.1;q.bannedMatches=real.0=="suspended" ? 1:nil
+                    return q
+                }
                 guard let e=effects[p.id] ?? p.qid.flatMap({effects[$0]}) else{return q}
                 q.seasonAbsence=e.seasonAbsence;q.absentUntil=e.absentUntil;q.bannedMatches=e.bannedMatches
                 q.seasonYellows=e.seasonYellows;q.simulatedAppearances=e.simulatedAppearances
@@ -881,7 +948,8 @@ final class LeagueStore: ObservableObject {
     }
     func draft(_ id: String)->Draft {(try? db?.get("draft-"+id)) ?? Draft()}
     func lineup(_ id: String,_ d: Draft,before fixtureID: String?=nil)->[String?] {
-        (try? vm?.call("Device","draft",[try seasonSquad(id,before:fixtureID).object(),d.shape,try d.ids.object(),(d.layout as Any?) ?? NSNull()],as:[String?].self)) ?? []
+        let kickoff=fixtureID.flatMap{fid in book?.fixtures.first{$0.id==fid}?.kickoff}
+        return (try? vm?.call("Device","draft",[try seasonSquad(id,before:fixtureID).object(),d.shape,try d.ids.object(),(d.layout as Any?) ?? NSNull(),(kickoff as Any?) ?? NSNull()],as:[String?].self)) ?? []
     }
     func saveDraft(_ id: String,_ d: Draft) {
         do {
@@ -1104,19 +1172,19 @@ final class LeagueStore: ObservableObject {
             let controller=interactive ? (manager==f.home ? 0:manager==f.away ? 1:-1):-1
             if interactive && manager != clubID {throw GameError.message("control")}
             if !interactive && [f.home,f.away].contains(clubID){return}
-            // The simulated season carries injuries, suspensions and recent minutes forward.
+            // Real suspensions from earlier bookings; nothing simulated carries forward.
             let given=material.teams
             material.teams=[f.home,f.away].enumerated().map{i,club in seasonSquad(club,before:f.id,from:given[i])}
             var drafts=material.selections
             if controller>=0,let chosen:Draft=try db.get("draft-"+manager){drafts[controller]=chosen}
-            // A player ruled out by an earlier simulated fixture is replaced by the best available one,
+            // A player suspended by real bookings is replaced by the best available one,
             // in the manager's saved lineup and in a real lineup used for the other side.
             for i in drafts.indices {
                 let squad=material.teams[i],out=Set(squad.filter{$0.seasonAbsence != nil}.map(\.id))
                 guard !out.isEmpty else{continue}
                 if drafts[i].ids.contains(where:{$0.map(out.contains) ?? false}) {
                     let kept=drafts[i].ids.map{$0.flatMap{out.contains($0) ? nil:$0}}
-                    drafts[i].ids=(try? vm.call("Device","draft",[try squad.object(),drafts[i].shape,try kept.object(),(drafts[i].layout as Any?) ?? NSNull()],as:[String?].self)) ?? kept
+                    drafts[i].ids=(try? vm.call("Device","draft",[try squad.object(),drafts[i].shape,try kept.object(),(drafts[i].layout as Any?) ?? NSNull(),(f.kickoff as Any?) ?? NSNull()],as:[String?].self)) ?? kept
                 }
                 // A substitute promoted into the XI leaves the explicit bench too.
                 let starting=Set(drafts[i].ids.compactMap{$0})

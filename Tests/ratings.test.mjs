@@ -53,17 +53,20 @@ test('a strength plan is frozen into new matches, survives a checkpoint and stee
   const strong={goals:[2.6,.7],probs:[.75,.15,.1],asOf:'2026-11-30'};
   const game=Engine.make({...base,seed:7,strength:strong});
   assert.deepEqual(game.strengthPlan.goals,[2.6,.7]);
-  assert.ok(game.strengthPlan.shot[0]>game.strengthPlan.shot[1]);
+  // The stronger side gets more shots per action, or (policy level 8) more of the ball and territory.
+  assert.ok(game.strengthPlan.shot[0]>game.strengthPlan.shot[1]||game.strengthPlan.edge?.[0]>0);
   Engine.advance(game,game.start+1200);
   const copy=JSON.parse(JSON.stringify(game));
   Engine.advance(game,game.start+10800);Engine.advance(copy,copy.start+10800);
   assert.deepEqual(game.events,copy.events);
-  let home=0,away=0;
+  let home=0,away=0,homeShots=0,awayShots=0;
   for(let seed=1;seed<=30;seed++){
     const g=Engine.make({...base,seed,strength:strong});Engine.advance(g,g.start+10800);
     home+=g.score[0];away+=g.score[1];
+    for(const [k,t] of g.teams.entries())for(const p of Object.values(t.squad))if(k)awayShots+=p.stats.shots;else homeShots+=p.stats.shots;
   }
   assert.ok(home>away*2,`home ${home} away ${away}`);
+  assert.ok(homeShots>awayShots,`shots ${homeShots} v ${awayShots}`);
 });
 
 test('the engine calibration tracks forecast goals across the bundled season',()=>{
@@ -71,4 +74,18 @@ test('the engine calibration tracks forecast goals across the bundled season',()
   assert.ok(Math.abs(c.simulatedGoals-c.expectedGoals)<.15);
   assert.ok(c.goalSlope>.85&&c.goalSlope<1.15);
   c.simulated1X2.forEach((v,i)=>assert.ok(Math.abs(v-c.forecast1X2[i])<.04));
+});
+
+test('win/loss calibration sharpens the favourite and keeps the likely scores in step with the probabilities',()=>{
+  const p=model.ratingModel.params;
+  assert.ok(p.sharpen>0&&p.sharpen<.5&&p.drawGap<=0&&p.drawGap>-.5);
+  const raw=R.outcome(2.1,.9,p.rho),cal=R.outcome(2.1,.9,p.rho,p.sharpen,p.drawGap);
+  assert.ok(Math.abs(cal.probs.reduce((a,b)=>a+b,0)-1)<1e-9);
+  assert.ok(cal.probs[0]>raw.probs[0]&&cal.probs[2]<raw.probs[2]&&cal.probs[1]<=raw.probs[1]);
+  // A home-win scoreline gains exactly the home-win ratio.
+  const m=R.scoreMatrix(2.1,.9,p.rho),two=cal.likely.find(x=>x.score[0]===2&&x.score[1]===0)??cal.likely.find(x=>x.score[0]>x.score[1]);
+  assert.ok(Math.abs(two.p/m[two.score[0]][two.score[1]]-cal.probs[0]/raw.probs[0])<1e-9);
+  // An even match stays even, and no calibration leaves the goal model untouched.
+  const even=R.outcome(1.3,1.3,p.rho,p.sharpen,0);assert.ok(Math.abs(even.probs[0]-even.probs[2])<1e-9);
+  assert.deepEqual(R.outcome(1.6,1.1,p.rho,0,0).probs,R.outcome(1.6,1.1,p.rho).probs);
 });

@@ -188,7 +188,7 @@ g.Device={
     }
     return scores;
   },
-  draft(players,shape,ids,layout){return Engine.lineup(players,shape,ids,layout?Engine.normalizeLayout(layout):undefined)},
+  draft(players,shape,ids,layout,kickoff){return Engine.lineup(players,shape,ids,layout?Engine.normalizeLayout(layout):undefined,Number.isFinite(kickoff)?kickoff:undefined)},
   // The eleven slots of a board as the tactics screen draws them: role and [x,y] in metres.
   board(shape,layout){return Engine.slots(shape,layout?Engine.normalizeLayout(layout):undefined).map(slot=>({role:slot.role,x:slot.x,y:slot.y}))},
   normalizeLayout(layout){return Engine.normalizeLayout(layout)}

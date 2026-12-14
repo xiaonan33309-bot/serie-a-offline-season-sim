@@ -331,7 +331,11 @@ enum DataUpdateChannel: String, CaseIterable {
 }
 
 struct Player: Codable, Identifiable, Named {
-    let id, club, en, role: String
+    let id, club, en: String
+    /// GK, DF, MF or FW; "UNK" until a source names it (see LeagueStore.mergeBiographies).
+    var role: String
+    /// "wikipedia" for a player the open squad file misses and the club season page lists.
+    var listedBy: String?
     var zh, ja, original, qid, source, revision, reason: String?
     var zhHant: String?
     var availability: String
@@ -395,6 +399,14 @@ struct RatingProfile: Codable, Equatable {
     var contractEnd: String?
     /// This season's statistics as percentiles among players of the same line, 0–100, higher is better.
     var percentiles: [String: Int]?
+}
+/// Real injuries and suspensions (Models/availability.json, Tools/build-availability.mjs).
+struct AvailabilityFile: Codable {
+    struct Entry: Codable { let status: String; let until: String?; let sources: [String]? }
+    let format: Int
+    let version: Int
+    let generatedAt: String
+    let players: [String: Entry]
 }
 struct PlayerRatingsFile: Codable {
     let format: Int

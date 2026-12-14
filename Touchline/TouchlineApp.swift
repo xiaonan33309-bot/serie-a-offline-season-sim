@@ -1473,8 +1473,9 @@ struct LineupView:View{
     }
     if let until=p.absentUntil {
         let date=Date(timeIntervalSince1970:until).formatted(.dateTime.month().day().locale(l.language.locale))
-        return l.tr("模拟比赛中受伤 · 预计 \(date) 复出","Injured in a simulated match · back around \(date)","シミュレーション試合で負傷・\(date)頃に復帰見込み")
+        return l.tr("伤停 · 预计 \(date) 复出","Injured · back around \(date)","負傷・\(date)頃に復帰見込み")
     }
+    if p.seasonAbsence=="injured" {return l.tr("伤停","Injured","負傷")}
     return l.tr("缺阵","Unavailable","欠場")
 }
 func formationLines(_ shape:String)->[Range<Int>]{

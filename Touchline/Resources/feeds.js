@@ -658,6 +658,108 @@ function italianStatistics(text){
   }
   return rows;
 }
+// Splits template parameters on top-level "|" (links and nested templates keep theirs).
+function templateParams(body){
+  const out=[];let depth=0,cur='';
+  for(let i=0;i<body.length;i++){
+    const two=body.slice(i,i+2);
+    if(two==='[['||two==='{{'){depth++;cur+=two;i++;continue}
+    if((two===']]'||two==='}}')&&depth){depth--;cur+=two;i++;continue}
+    if(body[i]==='|'&&!depth){out.push(cur);cur='';continue}
+    cur+=body[i];
+  }
+  out.push(cur);
+  return Object.fromEntries(out.map(x=>{const k=x.indexOf('=');return k<0?null:[x.slice(0,k).trim().toLowerCase(),x.slice(k+1).trim()]}).filter(Boolean));
+}
+const linkTitle=value=>/\[\[([^|\]#]+)/.exec(String(value||''))?.[1].trim()||null;
+const squadRoles={P:'GK',D:'DF',C:'MF',A:'FW',GK:'GK',DF:'DF',MF:'MF',FW:'FW'};
+// Who left during the season by the club page's transfer tables (Calciomercato): the last
+// table that names a player decides, so a summer loan out after a loan return counts as gone.
+function transferStates(text){
+  const head=/^==\s*Calciomercato\s*==[ \t]*$/im.exec(text);
+  const states=new Map();
+  if(!head)return states;
+  const section=text.slice(head.index+head[0].length).split(/^==[^=]/m,1)[0];
+  let mode=null;
+  for(const line of section.split('\n')){
+    if(/Acquisti|Arrivi/i.test(line)&&/^\s*!/.test(line)){mode='in';continue}
+    if(/Cessioni|Partenze/i.test(line)&&/^\s*!/.test(line)){mode='out';continue}
+    if(!mode||!/^\s*\|/.test(line))continue;
+    for(const m of line.matchAll(/\[\[([^\]]+)\]\]/g)){
+      const name=plainName('[['+m[1]+']]');
+      if(/^(Calcio|File:|Immagine:)/i.test(name))continue;
+      states.set(nameTokens(name).join(''),mode);
+    }
+  }
+  return states;
+}
+// Players the open squad file misses, from the it.wikipedia club season pages the app
+// already reads: the squad template ("Calciatore in rosa") and the Serie A appearance
+// table. Italic names were sold during the season and are skipped, like players whose last
+// transfer row is a sale. Rows come back in the open squad file's shape (publicPlayers),
+// with the linked article title so the caller can look up the Wikidata item.
+function wikiSquadRows(clubs,players,italian){
+  const sourceClubs=new Map(players.filter(p=>p.source?.endsWith(' 2026-2027')).map(p=>[p.source,p.club]));
+  const listed=new Map(clubs.map(c=>[c.id,players.filter(p=>p.club===c.id&&p.listedBy!=='wikipedia')]));
+  const rows=[];
+  for(const page of wikiPages(italian)){
+    const club=sourceClubs.get(page.title),official=clubs.find(c=>c.id===club);
+    if(!club||!official)continue;
+    const gone=transferStates(page.text),seen=new Set();
+    // aliases: other spellings of the same player on the page (the appearance table's shown
+    // name, "P. Esteban", beside its link, "Francisco Esteban Sánchez").
+    const add=(name,title,number,role,apps,aliases=[])=>{
+      const keys=[name,...aliases].map(n=>nameTokens(n).join('')).filter(Boolean);
+      if(!keys.length||keys.some(k=>seen.has(k)||gone.get(k)==='out'))return;
+      keys.forEach(k=>seen.add(k));
+      if([name,...aliases].some(n=>matchPlayer(n,listed.get(club)||[])))return;
+      rows.push({club:official.en,name,title,number,role,apps:apps??null,source:page.title,revision:String(page.revision??'')});
+    };
+    // Serie A appearances by player; a keeper's goals column holds goals conceded (negative).
+    const appearances=new Map();
+    const block=templateBlock(page.text,'Statistiche dei giocatori');
+    const league=block?[...block.matchAll(/\|\s*Competizione(\d+)\s*=\s*([^\n|]+)/gi)].find(m=>/^serie a$/i.test(m[2].trim())):null;
+    if(league)for(const line of block.split('\n')){
+      const m=/^\s*\|?\s*(''+)?\s*\{\{\s*Sortname\s*\|([^}]*)\}\}\s*(''+)?\s*\{\{\s*Sommastat\s*\|([^}]*)\}\}/i.exec(line);
+      if(!m)continue;
+      const parts=m[2].split('|').map(x=>x.trim()).filter(x=>!/^nolink\s*=/.test(x));
+      const shown=plainName([parts[0],parts[1]].filter(Boolean).join(' '));
+      const name=plainName(parts[2]||shown).replace(/\s*\([^)]*\)$/,'');
+      const nums=m[4].split('|').map(x=>Number(x.trim())),at=(Number(league[1])-1)*4;
+      appearances.set(nameTokens(name).join(''),{name,apps:Number.isFinite(nums[at])?nums[at]:0,keeper:nums[at+1]<0,
+        italic:!!(m[1]||m[3]),title:parts[2]||null,shown});
+    }
+    const text=page.text.replace(/<ref[^>]*\/>/g,'').replace(/<ref[\s\S]*?<\/ref>/g,'');
+    for(const m of text.matchAll(/\{\{\s*Calciatore in rosa\s*\|/gi)){
+      const whole=templateBlock(text.slice(m.index),'Calciatore in rosa');
+      if(!whole)continue;
+      const f=templateParams(whole.slice(whole.indexOf('|')+1,-2));
+      if(!f.nome||/^''/.test(f.nome))continue;
+      const name=plainName(f.nome).replace(/\s*\([^)]*\)$/,''),number=Number(String(f.n||'').replace(/'/g,'').trim());
+      add(name,linkTitle(f.nome),Number.isInteger(number)&&number>0?number:null,
+        squadRoles[String(f.ruolo||'').toUpperCase()]||null,appearances.get(nameTokens(name).join(''))?.apps);
+    }
+    for(const a of appearances.values()){
+      if(a.italic||!(a.apps>0))continue;
+      add(a.name,a.title,null,a.keeper?'GK':null,a.apps,[a.shown]);
+    }
+  }
+  return rows;
+}
+// Turns wikiSquadRows into roster players (listedBy "wikipedia"), replacing the earlier ones.
+// items maps a linked article title to its Wikidata item (an unlinked or missing article has
+// none). A player the open squad file lists at any club, by item, is already there (another
+// spelling, or a club page that lags behind a move).
+function wikiSquadPlayers(clubs,players,rows,items){
+  const open=players.filter(p=>p.listedBy!=='wikipedia'),previous=players.filter(p=>p.listedBy==='wikipedia');
+  // Without the item lookup a linked name can't be told apart from a listed player under
+  // another spelling (Mxit'aryan, Mkhitaryan): keep the earlier additions then.
+  if(!items)return players;
+  const known=new Set(open.map(p=>p.qid).filter(Boolean));
+  const keep=rows.map(r=>({...r,qid:/^Q[1-9]\d*$/.test(items[r.title]||'')?items[r.title]:null})).filter(r=>!r.qid||!known.has(r.qid));
+  const added=publicPlayers(clubs,keep,{},previous).map(p=>({...p,listedBy:'wikipedia'}));
+  return [...open,...added];
+}
 function englishAppearances(text){
   const head=/^===\s*Appearances and goals\s*===[ \t]*$/im.exec(text);
   if(!head)return [];
@@ -730,7 +832,7 @@ function publicPlayerStats(clubs,players,italian,english,leaders,season){
   if(!matched)throw Error('source');
   return {season,players:out,matched,revisions};
 }
-g.Feeds={italianStatistics,matchPlayer,wikiPages,publicPlayerStats,norm,clubID,localized,publicPlayers,publicFixtures,openPlayers,openFixture,openSchedule,publicLeaders,publicMatchReports,communityCalendar,fixture,schedule,squad,report,form,matchProfiles,selection,officialTable,kits,stats,configureTeamForm,teamForm};
+g.Feeds={italianStatistics,wikiSquadRows,wikiSquadPlayers,matchPlayer,wikiPages,publicPlayerStats,norm,clubID,localized,publicPlayers,publicFixtures,openPlayers,openFixture,openSchedule,publicLeaders,publicMatchReports,communityCalendar,fixture,schedule,squad,report,form,matchProfiles,selection,officialTable,kits,stats,configureTeamForm,teamForm};
 })(globalThis);
 
 // The English club season articles publish individually timed, partial booking lists.

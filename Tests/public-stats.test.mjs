@@ -5,7 +5,9 @@ import '../Touchline/Resources/feeds.js';
 import '../Touchline/Resources/engine.js';
 const read=name=>JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/'+name+'.json',import.meta.url)));
 const seed=read('season'),model=read('model');Engine.configure(model);
-const squad=id=>seed.players.filter(p=>p.club===id);
+// Squads as the open squad file lists them, so these synthetic checks don't move when the club
+// pages add a player (Feeds.wikiSquadRows).
+const squad=id=>seed.players.filter(p=>p.club===id&&p.listedBy!=='wikipedia');
 const page=(title,text,revid=1)=>({title,revisions:[{revid,timestamp:'2026-12-07T07:41:00Z',slots:{main:{content:text}}}]});
 const sortname=p=>{const [first,...rest]=p.en.split(' ');return `{{Sortname|${first[0]}.|${rest.join(' ')||first}|${p.en}}}`};
 const milan=squad('MIL');

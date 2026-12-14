@@ -26,7 +26,7 @@ const policy={format:1,version:meta.version,requires:Engine.policyLevel,trainedA
   ...(Engine.policyLevel>=4&&model.defenceModel?.block?{defence:{block:model.defenceModel.block}}:{}),
   ...(Engine.policyLevel>=4&&model.setPieces?{setPieces:{corner:model.setPieces.corner,freeKick:model.setPieces.freeKick}}:{}),
   // Level 5: team-centred player abilities.
-  ...(Engine.policyLevel>=5&&model.abilityModel?{ability:{centre:model.abilityModel.centre,...(model.abilityModel.centreSkill!==undefined?{centreSkill:model.abilityModel.centreSkill}:{}),skill:model.abilityModel.skill}}:{}),
+  ...(Engine.policyLevel>=5&&model.abilityModel?{ability:{centre:model.abilityModel.centre,...(model.abilityModel.centreSkill!==undefined?{centreSkill:model.abilityModel.centreSkill}:{}),...(model.abilityModel.basis?{basis:model.abilityModel.basis}:{}),skill:model.abilityModel.skill}}:{}),
   // Level 7: what team instructions do (fitted on replayed real matches).
   ...(Engine.policyLevel>=7&&model.instructionEffects?{instructions:Object.fromEntries(Object.entries(model.instructionEffects).filter(([,v])=>typeof v==='number'))}:{}),
   // Level 9: match-day variance, line-up selection, missing regulars, rated line-ups, crowd mood.

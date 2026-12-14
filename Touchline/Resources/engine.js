@@ -1250,8 +1250,10 @@ function make(input){
   if(model.abilityModel?.version===1&&model.playTypes?.version===1){
     const A=model.abilityModel,norms=model.playTypes.norms||{};s.abilityVersion=1;
     for(const team of teams){
-      const ps=Object.values(team.squad),dev={},eng={};
-      for(const p of ps){
+      // basis 'starters': the starting eleven sets the shift (the forecast already prices
+      // in who plays), so a thin bench no longer lifts a strong eleven above its rating.
+      const ps=Object.values(team.squad),dev={},eng={},xi=new Set(A.basis==='starters'?(team.ids||[]).filter(Boolean):[]);
+      for(const p of xi.size?ps.filter(p=>xi.has(p.id)):ps){
         const r=p.ratings;
         if(r?.attrs)for(const [k,v] of Object.entries(r.attrs)){const m=norms[r.group]?.[k];if(Number.isFinite(v)&&Number.isFinite(m)){const d=(dev[k]??={t:0,n:0});d.t+=v-m;d.n++}}
         for(const k of ['pass','finish','keeper','rating','work']){const m=A.skill?.[p.role]?.[k];if(Number.isFinite(m)&&Number.isFinite(p.skill[k])){const e=(eng[p.role+k]??={t:0,n:0});e.t+=p.skill[k]-m;e.n++}}
@@ -2179,7 +2181,7 @@ function withPolicy(base,policy){
   const ab=policy.ability;
   if(ab!==undefined){
     const unit=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1;
-    if(!base.abilityModel||!ab||typeof ab!=='object'||ab.centre!==undefined&&!unit(ab.centre)||ab.centreSkill!==undefined&&!unit(ab.centreSkill))return null;
+    if(!base.abilityModel||!ab||typeof ab!=='object'||ab.centre!==undefined&&!unit(ab.centre)||ab.centreSkill!==undefined&&!unit(ab.centreSkill)||ab.basis!==undefined&&ab.basis!=='starters'&&ab.basis!=='squad')return null;
     if(ab.skill!==undefined&&!(ab.skill&&['GK','DF','MF','FW'].every(r=>['pass','finish','keeper','rating','work'].every(k=>unit(ab.skill[r]?.[k])))))return null;
   }
   // Level 7: what team instructions do, fitted on real matches replayed with each side's own style.
@@ -2199,7 +2201,7 @@ function withPolicy(base,policy){
   const playTypes=Object.keys(tactics).length?{...base.playTypes,tactics:{...base.playTypes.tactics,...tactics}}:base.playTypes;
   const selfPlay={...(pm.selfPlay||{}),version:policy.version,trainedAt:typeof policy.trainedAt==='string'?policy.trainedAt.slice(0,10):undefined,downloaded:true};
   return {...base,...(playTypes?{playTypes}:{}),...(sp?{setPieces:{...base.setPieces,corner:{...sp.corner,roles:{...sp.corner.roles},...(sp.corner.finish?{finish:{...sp.corner.finish}}:{})},freeKick:{bands:[...sp.freeKick.bands],direct:[...sp.freeKick.direct],xg:{...sp.freeKick.xg}}}}:{}),...(block?{defenceModel:{...base.defenceModel,block:{follow:{...block.follow},pull:{...block.pull},...(block.floor?{floor:{...block.floor}}:{}),...(block.push?{push:{...block.push}}:{}),...(block.box?{box:{...block.box}}:{}),...(block.track?{track:{...block.track}}:{}),...(block.screen?{screen:{...block.screen}}:{})}}}:{}),
-    ...(ab?{abilityModel:{...base.abilityModel,...(ab.centre!==undefined?{centre:ab.centre}:{}),...(ab.centreSkill!==undefined?{centreSkill:ab.centreSkill}:{}),...(ab.skill?{skill:structuredCloneSkill(ab.skill)}:{})}}:{}),
+    ...(ab?{abilityModel:{...base.abilityModel,...(ab.centre!==undefined?{centre:ab.centre}:{}),...(ab.centreSkill!==undefined?{centreSkill:ab.centreSkill}:{}),...(ab.basis!==undefined?{basis:ab.basis}:{}),...(ab.skill?{skill:structuredCloneSkill(ab.skill)}:{})}}:{}),
     ...(ie?{instructionEffects:{...base.instructionEffects,...ie}}:{}),
     ...(l9.variance?{matchVariance:{version:1,...l9.variance}}:{}),
     ...(l9.selection?{selectionModel:{version:1,...l9.selection}}:{}),

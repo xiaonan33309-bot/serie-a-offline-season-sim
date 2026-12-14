@@ -115,7 +115,7 @@ test('every board has goal offsets and they reach the strength plan (model.shape
   assert.equal(model.shapeModel?.version,1);
   for(const shape of Engine.formations){
     assert.ok(goals[shape],shape);
-    assert.ok(Math.abs(goals[shape].own)<=2.5&&Math.abs(goals[shape].opponent)<=1,shape);
+    assert.ok(Math.abs(goals[shape].own)<=2.6&&Math.abs(goals[shape].opponent)<=1,shape);
   }
   assert.deepEqual(goals['4-3-3'],{own:0,opponent:0});
   const strength={goals:[1.4,1.2],probs:[.45,.27,.28]};
@@ -125,4 +125,16 @@ test('every board has goal offsets and they reach the strength plan (model.shape
   const off=(s,k)=>goals[s][k],want=[Math.exp(-(off('4-2-3-1','own')+off('3-4-3','opponent'))),Math.exp(-(off('3-4-3','own')+off('4-2-3-1','opponent')))];
   assert.ok(g.strengthPlan.shot[0]>plain.strengthPlan.shot[0]&&g.strengthPlan.shot[1]<plain.strengthPlan.shot[1]);
   assert.ok(want[0]>1&&want[1]<1);
+});
+
+test('a board changed during play moves the plan as if the match had kicked off on it',()=>{
+  const strength={goals:[1.4,1.2],probs:[.45,.27,.28]};
+  const make=shape=>Engine.make({f:fixture,clubs,players,seed:9,verified:true,controlled:0,now:99800,strength,drafts:[{shape},{shape:'4-3-3'}]});
+  const s=make('4-3-3');Engine.advance(s,100100);
+  Engine.tactics(s,0,'shape','4-2-3-1');
+  const fresh=make('4-2-3-1').strengthPlan;
+  for(const k of ['shot','finish'])s.strengthPlan[k].forEach((v,i)=>assert.ok(Math.abs(v-fresh[k][i])<1e-9,k));
+  Engine.tactics(s,0,'shape','4-3-3');
+  const back=make('4-3-3').strengthPlan;
+  s.strengthPlan.shot.forEach((v,i)=>assert.ok(Math.abs(v-back.shot[i])<1e-9));
 });

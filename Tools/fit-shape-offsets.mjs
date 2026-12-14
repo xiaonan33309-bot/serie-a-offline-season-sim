@@ -63,7 +63,7 @@ console.log(`${rows.length/2} matches; goals vs forecast exp(b0) = ${Math.exp(be
 console.log('board     own x (se)        conceded x (se)   offsets (own, opponent)');
 for(const S of shapes){
   const i=col.get(S),own=i===undefined?0:beta[1+i],opp=i===undefined?0:beta[1+free.length+i];
-  const o={own:+cap((old[S]?.own??0)+own,2).toFixed(3),opponent:+cap((old[S]?.opponent??0)+opp,1).toFixed(3)};
+  const o={own:+cap((old[S]?.own??0)+own,2.6).toFixed(3),opponent:+cap((old[S]?.opponent??0)+opp,1).toFixed(3)};
   if(S==='4-3-3')o.own=o.opponent=0;
   goals[S]=o;
   console.log(S.padEnd(9),Math.exp(own).toFixed(3),i===undefined?'':`(${se(1+i).toFixed(3)})`,'  ',Math.exp(opp).toFixed(3),i===undefined?'':`(${se(1+free.length+i).toFixed(3)})`,'  ',o.own,o.opponent);

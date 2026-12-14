@@ -25,8 +25,11 @@ const formations={
  '3-4-2-1':[['DF',3,.25],['MF',4,.48],['MF',2,.64],['FW',1,.77]],
  '3-1-4-2':[['DF',3,.25],['MF',1,.38],['MF',4,.53],['FW',2,.75]],
  '5-4-1':[['DF',5,.25],['MF',4,.48],['FW',1,.74]],
- '5-2-3':[['DF',5,.26],['MF',2,.46],['FW',3,.73]],
- '5-2-1-2':[['DF',5,.25],['MF',2,.44],['MF',1,.60],['FW',2,.73]]
+ // A two-man midfield behind a far line sits a little higher than its own depth label suggests: at
+ // .44-.46 the pair left a gap the side could not play through (final-third passes 42 a match against
+ // 116 for 4-3-3, goals 40% of forecast).
+ '5-2-3':[['DF',5,.26],['MF',2,.54],['FW',3,.73]],
+ '5-2-1-2':[['DF',5,.25],['MF',2,.52],['MF',1,.60],['FW',2,.73]]
 };
 const classicShapes=['4-3-3','4-4-2','3-5-2','4-2-3-1','3-4-3','5-3-2'];
 function makeSlots(shape){
@@ -1207,15 +1210,19 @@ function make(input){
     // pair: when neither side plays 4-3-3 the offsets, measured with a 4-3-3 opponent, leave games a
     // little high; both sides share one further offset.
     const pair=teams.every(t=>t.shape!=='4-3-3')&&Number.isFinite(model.shapeModel.pair)?model.shapeModel.pair:0;
-    const comp=[0,1].map(i=>Math.exp(-clamp(off(teams[i],'own')+off(teams[1-i],'opponent')+pair,-1.6,1.6)));
+    const comp=[0,1].map(i=>Math.exp(-clamp(off(teams[i],'own')+off(teams[1-i],'opponent')+pair,-2.3,2.3)));
     if(comp.some(c=>c!==1)){
       const vary=(strengthInput.vary??[1,1]).map((v,i)=>v*comp[i]);
       strengthInput={...strengthInput,vary,shapeOffset:comp.map(c=>+c.toFixed(3))};
     }
+    // Frozen with the match, so a board changed during play moves the plan by the change in offsets.
+    s.shapeOffsets={goals:JSON.parse(JSON.stringify(shapeGoals)),pair:Number.isFinite(model.shapeModel.pair)?model.shapeModel.pair:0,comp};
   }
   const strength=plan&&strengthPlan(strengthInput,model.strengthResponse);
   if(strength&&strengthInput.lineup)strength.lineup=strengthInput.lineup;
   if(strength&&strengthInput.shapeOffset)strength.shapeOffset=strengthInput.shapeOffset;
+  if(s.shapeOffsets&&strength&&model.strengthResponse)Object.assign(s.shapeOffsets,{shotResponse:model.strengthResponse.shotResponse,finishResponse:model.strengthResponse.finishResponse});
+  else delete s.shapeOffsets;
   if(strength)s.strengthPlan=strength;
   if(strength&&model.instructionEffects){
     s.instructionVersion=1;s.instructionEffects={...model.instructionEffects};delete s.instructionEffects.calibration;
@@ -1352,6 +1359,22 @@ function applySubs(s,side,pairs,interval){
   if(!s.referee)s.stoppages+=20;
   else if(!interval)delayRestart(s,18+12*(pairs.length-1));
 }
+// A board changed during play (model.shapeModel, frozen in s.shapeOffsets at kickoff): the plan's
+// shot and finishing rates and the dominance edge move by the change in both sides' offsets, as if
+// the match had kicked off on the new boards.
+function replanShapes(s){
+  const so=s.shapeOffsets,sp=s.strengthPlan;
+  if(!so||!sp?.shot||!sp?.finish)return;
+  const off=(t,k)=>Number.isFinite(so.goals[t.shape]?.[k])?so.goals[t.shape][k]:0;
+  const pair=s.teams.every(t=>t.shape!=='4-3-3')?so.pair:0;
+  const comp=[0,1].map(i=>Math.exp(-clamp(off(s.teams[i],'own')+off(s.teams[1-i],'opponent')+pair,-2.3,2.3)));
+  const step=comp.map((c,i)=>c/so.comp[i]);
+  if(step.every(x=>Math.abs(x-1)<1e-12))return;
+  sp.shot=sp.shot.map((v,i)=>v*step[i]**so.shotResponse);
+  sp.finish=sp.finish.map((v,i)=>v*step[i]**so.finishResponse);
+  if(sp.edge)sp.edge=sp.edge.map((e,i)=>clamp(e+Math.log(step[i]/step[1-i]),-2.5,2.5));
+  sp.shapeOffset=comp.map(c=>+c.toFixed(3));so.comp=comp;
+}
 function tactics(s,side,kind,value,now=s.start+s.elapsed){
   if(!['playing','break'].includes(s.phase)||![0,1].includes(side)||s.controlled!==side)throw Error('control');const t=s.teams[side];
   if(kind==='shape'&&Object.hasOwn(formations,value)){
@@ -1363,7 +1386,7 @@ function tactics(s,side,kind,value,now=s.start+s.elapsed){
         const index=t.ids.indexOf(id);t.injuryVacancies[id]=index;t.ids[index]=null;
       }
     }
-    t.shape=value;delete t.layout;fitPositions(s,side);return;
+    t.shape=value;delete t.layout;fitPositions(s,side);replanShapes(s);return;
   }
   if(kind==='lineup'){
     // The manager moves players between slots (and may change the shape) without a substitution.
@@ -1382,7 +1405,7 @@ function tactics(s,side,kind,value,now=s.start+s.elapsed){
     t.shape=shape;t.ids=next.slice();
     if(layout)t.layout=layout;else delete t.layout;
     for(const id of vacant){const index=t.ids.indexOf(id);vacancies[id]=index;t.ids[index]=null}
-    fitPositions(s,side);return;
+    fitPositions(s,side);replanShapes(s);return;
   }
   if(kind==='instructions'){
     if(s.instructionVersion!==1)throw Error('control');

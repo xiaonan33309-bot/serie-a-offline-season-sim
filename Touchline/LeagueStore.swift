@@ -423,11 +423,12 @@ final class LeagueStore: ObservableObject {
     private func supplementRoster(_ pages:Payload?) async {
         guard let vm,let pages,let current=book else{return}
         do {
-            let rows:[Payload]=try vm.call("Feeds","wikiSquadRows",[try current.clubs.object(),try current.players.object(),pages])
-            let titles=rows.compactMap{$0["title"] as? String}
+            struct Row: Codable {let club,name,source,revision:String;let title,role:String?;let number,apps:Int?}
+            let rows:[Row]=try vm.call("Feeds","wikiSquadRows",[try current.clubs.object(),try current.players.object(),pages])
+            let titles=rows.compactMap(\.title)
             let items:[String:String]?=titles.isEmpty ? [:] : try? await matchSources.wikiItems(titles)
             guard let latest=book else{return}
-            let people:[Player]=try vm.call("Feeds","wikiSquadPlayers",[try latest.clubs.object(),try latest.players.object(),rows,items as Any? ?? NSNull()])
+            let people:[Player]=try vm.call("Feeds","wikiSquadPlayers",[try latest.clubs.object(),try latest.players.object(),try rows.object(),items as Any? ?? NSNull()])
             book?.players=people
         } catch {}
     }

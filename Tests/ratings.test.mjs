@@ -75,3 +75,17 @@ test('the engine calibration tracks forecast goals across the bundled season',()
   assert.ok(c.goalSlope>.85&&c.goalSlope<1.15);
   c.simulated1X2.forEach((v,i)=>assert.ok(Math.abs(v-c.forecast1X2[i])<.04));
 });
+
+test('win/loss calibration sharpens the favourite and keeps the likely scores in step with the probabilities',()=>{
+  const p=model.ratingModel.params;
+  assert.ok(p.sharpen>0&&p.sharpen<.5&&p.drawGap<=0&&p.drawGap>-.5);
+  const raw=R.outcome(2.1,.9,p.rho),cal=R.outcome(2.1,.9,p.rho,p.sharpen,p.drawGap);
+  assert.ok(Math.abs(cal.probs.reduce((a,b)=>a+b,0)-1)<1e-9);
+  assert.ok(cal.probs[0]>raw.probs[0]&&cal.probs[2]<raw.probs[2]&&cal.probs[1]<=raw.probs[1]);
+  // A home-win scoreline gains exactly the home-win ratio.
+  const m=R.scoreMatrix(2.1,.9,p.rho),two=cal.likely.find(x=>x.score[0]===2&&x.score[1]===0)??cal.likely.find(x=>x.score[0]>x.score[1]);
+  assert.ok(Math.abs(two.p/m[two.score[0]][two.score[1]]-cal.probs[0]/raw.probs[0])<1e-9);
+  // An even match stays even, and no calibration leaves the goal model untouched.
+  const even=R.outcome(1.3,1.3,p.rho,p.sharpen,0);assert.ok(Math.abs(even.probs[0]-even.probs[2])<1e-9);
+  assert.deepEqual(R.outcome(1.6,1.1,p.rho,0,0).probs,R.outcome(1.6,1.1,p.rho).probs);
+});

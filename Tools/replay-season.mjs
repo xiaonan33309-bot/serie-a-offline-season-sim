@@ -100,7 +100,7 @@ for(const m of D.matches){
   const drafts=auto?undefined:m.lineups.map(s=>draftFor(s,minutes));
   const L=m.lineups.map((s,i)=>({...s,draft:drafts?.[i]}));
   const players=[squad(L[0],L[1],minutes),squad(L[1],L[0],minutes)];
-  const fc=forecasts[m.id],strength={goals:fc.goals,...Ratings.outcome(fc.goals[0],fc.goals[1],model.ratingModel.params.rho)};
+  const fc=forecasts[m.id],strength={goals:fc.goals,...Ratings.outcome(fc.goals[0],fc.goals[1],model.ratingModel.params.rho,model.ratingModel.params.sharpen??0,model.ratingModel.params.drawGap??0)};
   const sim={w:[0,0,0],g:[0,0],sc:{}};let planned=null;
   for(let k=0;k<seeds;k++){
     const g=Engine.make({f,clubs:[clubs.get(m.home),clubs.get(m.away)],players,drafts,now:99900,verified:true,

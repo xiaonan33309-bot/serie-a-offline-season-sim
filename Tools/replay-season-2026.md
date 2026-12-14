@@ -56,3 +56,15 @@ against a real 1.34 (the replay goal level is a trained knob; run 11 / the next 
   (9 vs 19.5), Napoli (20 vs 27).
 - Roster gaps: starters missing from our rosters (Akanji 12 starts, Masini 12, Hutchinson 4, ...).
 - The bundled season.json stops at round 13 (rounds 14-15 come from the in-app sync).
+
+## Win/loss calibration (forecast layer)
+
+Scoreline analysis (148 matches, 40 seeds): the sim's exact-score log loss (3.20) beats
+sampling the forecast itself 40 times (3.35), and its margin distribution matches
+2018-25 Serie A; this season simply has more big wins. The remaining gap is in the
+forecast: favourites priced 40-70% won 4-7 points more often than forecast in 2018-25.
+`ratingModel.params.sharpen` (.2) and `drawGap` (-.1) recalibrate the 1X2 probabilities
+in `Ratings.outcome` and reweight the score matrix by result region, goals unchanged.
+Leave-one-season-out 2018-25: log loss .97538 -> .97323, RPS .19406 -> .19329 (6 of 8
+seasons better). This season's forecast RPS .1920 -> .1904. The sim does not change
+(it is driven by expected goals).

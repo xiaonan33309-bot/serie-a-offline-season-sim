@@ -104,14 +104,26 @@ function scoreMatrix(lh,la,rho,n=10){
   for(const row of m)for(let j=0;j<row.length;j++)row[j]/=total;
   return m;
 }
-function outcome(lh,la,rho){
-  const m=scoreMatrix(lh,la,rho);let H=0,D=0,A=0;const scores=[];
-  for(let i=0;i<m.length;i++)for(let j=0;j<m.length;j++){
-    const v=m[i][j];if(i>j)H+=v;else if(i===j)D+=v;else A+=v;
-    if(i<=5&&j<=5)scores.push([i,j,v]);
-  }
+// Win/loss calibration on top of the goal model. The Poisson goals are right on
+// average, but historically the favourite wins more often than they imply
+// (Serie A 2018-25: favourites priced 40-70% won 4-7 points more). sharpen > 0
+// moves win probability from the underdog to the favourite and drawGap < 0
+// trims the draw as the gap between the sides grows; the score matrix is
+// reweighted region by region so the likely scores agree with the probabilities.
+function calibrate(probs,sharpen=0,drawGap=0){
+  const [h0,d0,a0]=probs;if(!(sharpen||drawGap)||!(h0+a0>0))return probs;
+  const d=clamp(d0*Math.exp(drawGap*Math.abs(h0-a0)),0,.95),k=(1-d)/(h0+a0);
+  let h=h0*k,a=a0*k;const s=h+a,t=Math.pow(h,1+sharpen),u=Math.pow(a,1+sharpen);
+  h=s*t/(t+u);a=s*u/(t+u);return [h,d,a];
+}
+function outcome(lh,la,rho,sharpen=0,drawGap=0){
+  const m=scoreMatrix(lh,la,rho);let H=0,D=0,A=0;
+  for(let i=0;i<m.length;i++)for(let j=0;j<m.length;j++){const v=m[i][j];if(i>j)H+=v;else if(i===j)D+=v;else A+=v}
+  const c=calibrate([H,D,A],sharpen,drawGap),w=[H>0?c[0]/H:1,D>0?c[1]/D:1,A>0?c[2]/A:1];
+  const scores=[];
+  for(let i=0;i<=5&&i<m.length;i++)for(let j=0;j<=5&&j<m.length;j++)scores.push([i,j,m[i][j]*w[i>j?0:i===j?1:2]]);
   scores.sort((a,b)=>b[2]-a[2]);
-  return {probs:[H,D,A],likely:scores.slice(0,3).map(([h,a,p])=>({score:[h,a],p}))};
+  return {probs:c,likely:scores.slice(0,3).map(([h,a,p])=>({score:[h,a],p}))};
 }
 function rps(probs,result){
   const o=[0,0,0];o[result]=1;let c1=0,c2=0,s=0;
@@ -123,7 +135,7 @@ function predict(state,p,home,away,league=1){
   const a=state.teams[away]?{...state.teams[away]}:fresh(p,league);
   for(const t of [h,a])if(t.league!==league){const sign=league===1?-1:1;t.att+=sign*p.gapAttack;t.def-=sign*p.gapDefence}
   const goals=expected(state,h,a,league,p).map(v=>clamp(v,.2,4.5));
-  return {goals,...outcome(goals[0],goals[1],p.rho),known:[!!state.teams[home],!!state.teams[away]]};
+  return {goals,...outcome(goals[0],goals[1],p.rho,p.sharpen??0,p.drawGap??0),known:[!!state.teams[home],!!state.teams[away]]};
 }
 function decodeHistory(history){
   const names=history.teams;
@@ -189,5 +201,5 @@ function evaluate(history,p,fromSeason){
   }
   return {n,rps:score/n,logLoss:loss/n,goalLoss:goalLoss/n,rows};
 }
-g.Ratings={configure,season,fixture,predict,evaluate,outcome,scoreMatrix,rps,create,update,decodeHistory,seasonOf};
+g.Ratings={configure,season,fixture,predict,evaluate,outcome,calibrate,scoreMatrix,rps,create,update,decodeHistory,seasonOf};
 })(globalThis);

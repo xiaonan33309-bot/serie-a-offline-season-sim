@@ -40,27 +40,60 @@ export const knobs=[
   ['def_floor_DF',0,12,false],
   // In the own box defenders attack the ball first (block.box: arrival shift in seconds per line).
   ['def_box_DF',-1,0,false],['def_box_MF',0,1,false],['def_box_FW',0,1,false],
+  // Keepers come off their line for balls into the box; in front of the box midfielders screen
+  // while the back line holds (block.screen); wide players track back on their flank.
+  ['def_box_GK',-1,0,false],['def_screen_DF',-.5,1,false],['def_screen_MF',-1,.5,false],['def_screen_FW',-1,.5,false],['def_track_MF',0,1,false],['def_track_FW',0,1,false],['def_track_floor',5,30,false],
+  // Share of corners whose first contact is a shot.
+  ['sp_firstShot',.2,.6,false],
+  // What team instructions do (model.instructionEffects), fitted so real matches replayed with
+  // each side's own style reproduce each club's real statistics.
+  ['ie_pressFouls',-.4,.6,false],['ie_pressPass',-.03,.08,false],['ie_pressSpace',-.15,.25,false],['ie_pressShots',-.2,.3,false],
+  ['ie_tempoPass',-.03,.08,false],['ie_tempoTime',-.1,.4,false],['ie_tempoShots',-.15,.25,false],['ie_cross',-.5,1.8,false],
+  ['ie_wide',-.3,.8,false],['ie_direct',-.3,.8,false],['ie_pressLoad',0,.8,false],['ie_tempoCross',-1.2,.6,false],['ie_pressCross',-.6,1.2,false],
+  // Fullback overlaps and wide forwards coming inside: who delivers the crosses.
+  ['tt_overlap',0,1,false],['tt_wideInside',0,.8,false],
+  // How much a player's own crossing habit (crosses per 90 against his position) decides who crosses.
+  ['tt_crossTrait',.5,5,false],['tt_overlapTrait',0,3,false],['tt_insideTrait',0,3,false],
   // Late game and long shots: tiring defences after the hour, appetite for shots from range.
   ['tt_lateOpen',0,.8,false],['tt_lateShots',0,.8,false],['tt_longShotAppetite',0,.45,false],
-  ['shotResponse',.5,3.5,true],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];
+  // The stronger side controls the game (strengthResponse.dominance, policy level 8): passing,
+  // progression, ball length and fouls follow the forecast edge; shot response may then fall.
+  // A player's own foul rate sets how hard he challenges (club foul habits); match-day tempo and
+  // form draws (model.matchVariance) give results their real spread.
+  ['tt_foulStyle',0,2.5,false],['mv_tempo',0,.4,false],['mv_form',0,.4,false],
+  // Current players have no counted crosses or fouls: their same-line web-evidence percentiles stand in.
+  ['tt_percentileHabit',0,.6,false],['tt_percentileFouls',0,1,false],
+  // Corners from cut-out crosses and from balls won wide by the defenders' goal line.
+  ['sp_cross',0,.5,false],['sp_wide',0,.4,false],['sp_tackle',0,.4,false],
+  ['dom_pass',0,.6,false],['dom_advance',-.1,.3,false],['dom_long',-.5,.1,false],['dom_foul',-.3,.8,false],
+  ['shotResponse',-.3,2.5,false],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];
 const strength=['shotResponse','finishResponse','finishScale'];
-const skip=new Set(['homeVsForecast','drawVsForecast','awayVsForecast']);
+// Report only: the held-out fixtures (130 matches, too noisy to train on). The scorer spread is
+// trained on the replayed 2017/18 season, which has the real lineups and rotation.
+const skip=new Set(['heldoutGoals','heldoutHome','heldoutDraw']);
+// Results first (user rule 2026-12-13): rows about results count double, and a candidate is
+// accepted only if they pass on the test seeds; process rows are optimised within that.
+export const resultRows=new Set(['goalsVsForecast','forecastSlope','homeVsForecast','drawVsForecast','awayVsForecast','nilNil','pointsSD']);
 
 export function apply(model,values){
   const m=structuredClone(model);
   for(const [k,v] of Object.entries(values)){
     if(strength.includes(k))m.strengthResponse[k]=v;
     else if(k.startsWith('tt_'))m.playTypes.tactics[k.slice(3)]=v;
-    else if(k.startsWith('def_')){const [,part,role]=k.split('_');m.defenceModel.block[part][role]=v}
+    else if(k.startsWith('def_')){const [,part,role]=k.split('_');(m.defenceModel.block[part]??={})[role]=v}
+    else if(k.startsWith('sp_'))m.setPieces.corner[k.slice(3)]=v;
+    else if(k.startsWith('ie_'))m.instructionEffects[k.slice(3)]=v;
+    else if(k.startsWith('dom_'))(m.strengthResponse.dominance??={})[k.slice(4)]=v;
+    else if(k.startsWith('mv_'))(m.matchVariance??={version:1})[k.slice(3)]=v;
     else m.processModel.engine[k]=v;
   }
   return m;
 }
 export function current(model){
   return Object.fromEntries(knobs.map(([k])=>[k,strength.includes(k)?model.strengthResponse[k]:k.startsWith('tt_')?model.playTypes.tactics[k.slice(3)]
-    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]][k.split('_')[2]]:model.processModel.engine[k]]));
+    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]]?.[k.split('_')[2]]??0:k.startsWith('sp_')?model.setPieces.corner[k.slice(3)]??0:k.startsWith('ie_')?model.instructionEffects[k.slice(3)]??0:k.startsWith('dom_')?model.strengthResponse.dominance?.[k.slice(4)]??0:k.startsWith('mv_')?model.matchVariance?.[k.slice(3)]??0:k==='tt_foulStyle'?model.playTypes.tactics.foulStyle??0:model.processModel.engine[k]]));
 }
-export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(r.source==='estimate'?.5:1)*r.dev**2,0);
+export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(resultRows.has(r.key)?2:r.source==='estimate'?.5:1)*r.dev**2,0);
 
 const toUnit=(v,[,lo,hi,log])=>log?Math.log(v/lo)/Math.log(hi/lo):(v-lo)/(hi-lo);
 const fromUnit=(u,[,lo,hi,log])=>{u=Math.min(1,Math.max(0,u));return log?lo*(hi/lo)**u:lo+(hi-lo)*u};
@@ -125,7 +158,8 @@ async function main(){
   for(let g=g0;g<G;g++){
     const {lambda:lam,mu,wts,mueff,cc,cs,c1,cmu,damps,chiN}=K;
     const {values,vectors}=eig(C),D=values.map(Math.sqrt);
-    const offset=Math.floor(r()*380),slots=Array.from({length:perGen},(_,i)=>offset+i),seed=2000+g;
+    // Slots start at 0 so every block of 380 is a whole season (points spread); the seed varies.
+    r();const slots=Array.from({length:perGen},(_,i)=>i),seed=2000+g;
     const z=Array.from({length:lam},()=>Array.from({length:n},()=>gauss(r)));
     const y=z.map(zi=>vectors.map(row=>row.reduce((t,v,j)=>t+v*D[j]*zi[j],0)));
     const x=y.map(yi=>yi.map((v,i)=>m[i]+sigma*v));
@@ -169,8 +203,10 @@ async function main(){
   const mean=f=>test.reduce((t,x)=>t+f(x),0)/test.length;
   const summary={matchesPerSeed:all.length,seeds:testSeeds,passBefore:+mean(x=>x.before.pass).toFixed(2),passAfter:+mean(x=>x.after.pass).toFixed(2),
     lossBefore:+mean(x=>x.before.loss).toFixed(3),lossAfter:+mean(x=>x.after.loss).toFixed(3),
-    passRangeAfter:[Math.min(...test.map(x=>x.after.pass)),Math.max(...test.map(x=>x.after.pass))]};
-  const accepted=summary.passAfter>summary.passBefore&&summary.lossAfter<summary.lossBefore;
+    passRangeAfter:[Math.min(...test.map(x=>x.after.pass)),Math.max(...test.map(x=>x.after.pass))],
+    resultFailsBefore:+mean(x=>x.before.failing.filter(k=>resultRows.has(k)).length).toFixed(2),resultFailsAfter:+mean(x=>x.after.failing.filter(k=>resultRows.has(k)).length).toFixed(2)};
+  // Results first: no more failing result rows than the start, whatever the process rows gain.
+  const accepted=summary.passAfter>summary.passBefore&&summary.lossAfter<summary.lossBefore&&summary.resultFailsAfter<=summary.resultFailsBefore;
   const report={generations:G,matchesPerGeneration:perGen,restarts,validation:{seed:valSeed,every:V,bestGeneration:best.generation,bestLoss:+best.loss.toFixed(3)},
     test:{...summary,accepted,seeds:test},heldOut:{seed:test[0].seed,matches:all.length,before:test[0].before,after:test[0].after},start,trained,log};
   fs.writeFileSync(new URL('./card-train-report.json',import.meta.url),JSON.stringify(report,null,1)+'\n');

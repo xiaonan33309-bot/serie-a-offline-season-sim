@@ -400,6 +400,14 @@ struct RatingProfile: Codable, Equatable {
     /// This season's statistics as percentiles among players of the same line, 0–100, higher is better.
     var percentiles: [String: Int]?
 }
+/// Real injuries and suspensions (Models/availability.json, Tools/build-availability.mjs).
+struct AvailabilityFile: Codable {
+    struct Entry: Codable { let status: String; let until: String?; let sources: [String]? }
+    let format: Int
+    let version: Int
+    let generatedAt: String
+    let players: [String: Entry]
+}
 struct PlayerRatingsFile: Codable {
     let format: Int
     let version: Int

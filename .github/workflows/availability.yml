@@ -1,0 +1,45 @@
+name: Real injuries and suspensions
+
+# Twice a day: read the public Serie A injury and suspension lists
+# (Tools/build-availability.mjs, polite access only) and publish Models/availability.json,
+# which installed apps download on their next open. Nothing is committed when no source
+# was usable or nothing changed.
+on:
+  schedule:
+    - cron: '0 8,16 * * *'
+  push:
+    branches: ['claude/**']
+    paths: ['Tools/build-availability.mjs', '.github/workflows/availability.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: availability-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: node Tools/build-availability.mjs
+      - name: Publish
+        run: |
+          git add Models
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update real injuries and suspensions"
+          for i in 1 2 3 4; do
+            git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            git fetch origin "${GITHUB_REF_NAME}" && git rebase -X theirs FETCH_HEAD || git rebase --abort
+            sleep $((i*10))
+          done
+          exit 1

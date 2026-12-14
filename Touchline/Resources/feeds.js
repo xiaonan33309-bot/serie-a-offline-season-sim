@@ -721,17 +721,18 @@ function wikiSquadRows(clubs,players,italian){
       const m=/^\s*\|?\s*(''+)?\s*\{\{\s*Sortname\s*\|([^}]*)\}\}\s*(''+)?\s*\{\{\s*Sommastat\s*\|([^}]*)\}\}/i.exec(line);
       if(!m)continue;
       const parts=m[2].split('|').map(x=>x.trim()).filter(x=>!/^nolink\s*=/.test(x));
-      const name=plainName(parts[2]||[parts[0],parts[1]].filter(Boolean).join(' '));
+      const name=plainName(parts[2]||[parts[0],parts[1]].filter(Boolean).join(' ')).replace(/\s*\([^)]*\)$/,'');
       const nums=m[4].split('|').map(x=>Number(x.trim())),at=(Number(league[1])-1)*4;
       appearances.set(nameTokens(name).join(''),{name,apps:Number.isFinite(nums[at])?nums[at]:0,keeper:nums[at+1]<0,
         italic:!!(m[1]||m[3]),title:parts[2]||null});
     }
-    for(const m of page.text.matchAll(/^[ \t]*\{\{\s*Calciatore in rosa\s*\|(.*)$/gim)){
-      const line=m[1].replace(/<ref[^>]*\/>/g,'').replace(/<ref[\s\S]*?<\/ref>/g,'');
-      const end=line.lastIndexOf('}}');
-      const f=templateParams(end<0?line:line.slice(0,end));
+    const text=page.text.replace(/<ref[^>]*\/>/g,'').replace(/<ref[\s\S]*?<\/ref>/g,'');
+    for(const m of text.matchAll(/\{\{\s*Calciatore in rosa\s*\|/gi)){
+      const whole=templateBlock(text.slice(m.index),'Calciatore in rosa');
+      if(!whole)continue;
+      const f=templateParams(whole.slice(whole.indexOf('|')+1,-2));
       if(!f.nome||/^''/.test(f.nome))continue;
-      const name=plainName(f.nome),number=Number(String(f.n||'').replace(/'/g,'').trim());
+      const name=plainName(f.nome).replace(/\s*\([^)]*\)$/,''),number=Number(String(f.n||'').replace(/'/g,'').trim());
       add(name,linkTitle(f.nome),Number.isInteger(number)&&number>0?number:null,
         squadRoles[String(f.ruolo||'').toUpperCase()]||null,appearances.get(nameTokens(name).join(''))?.apps);
     }
@@ -743,12 +744,16 @@ function wikiSquadRows(clubs,players,italian){
   return rows;
 }
 // Turns wikiSquadRows into roster players (listedBy "wikipedia"), replacing the earlier ones.
-// items maps a linked article title to its Wikidata item. A player the open squad file lists
-// at any club, by item, is already there (a club page can lag behind a move).
+// items maps a linked article title to its Wikidata item (an unlinked or missing article has
+// none). A player the open squad file lists at any club, by item, is already there (another
+// spelling, or a club page that lags behind a move).
 function wikiSquadPlayers(clubs,players,rows,items){
   const open=players.filter(p=>p.listedBy!=='wikipedia'),previous=players.filter(p=>p.listedBy==='wikipedia');
+  // Without the item lookup a linked name can't be told apart from a listed player under
+  // another spelling (Mxit'aryan, Mkhitaryan): keep the earlier additions then.
+  if(!items)return players;
   const known=new Set(open.map(p=>p.qid).filter(Boolean));
-  const keep=rows.map(r=>({...r,qid:/^Q[1-9]\d*$/.test(items?.[r.title]||'')?items[r.title]:null})).filter(r=>!r.qid||!known.has(r.qid));
+  const keep=rows.map(r=>({...r,qid:/^Q[1-9]\d*$/.test(items[r.title]||'')?items[r.title]:null})).filter(r=>!r.qid||!known.has(r.qid));
   const added=publicPlayers(clubs,keep,{},previous).map(p=>({...p,listedBy:'wikipedia'}));
   return [...open,...added];
 }

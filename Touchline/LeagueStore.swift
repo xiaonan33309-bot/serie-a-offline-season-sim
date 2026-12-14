@@ -425,9 +425,9 @@ final class LeagueStore: ObservableObject {
         do {
             let rows:[Payload]=try vm.call("Feeds","wikiSquadRows",[try current.clubs.object(),try current.players.object(),pages])
             let titles=rows.compactMap{$0["title"] as? String}
-            let items:[String:String]=titles.isEmpty ? [:] : ((try? await matchSources.wikiItems(titles)) ?? [:])
+            let items:[String:String]?=titles.isEmpty ? [:] : try? await matchSources.wikiItems(titles)
             guard let latest=book else{return}
-            let people:[Player]=try vm.call("Feeds","wikiSquadPlayers",[try latest.clubs.object(),try latest.players.object(),rows,items])
+            let people:[Player]=try vm.call("Feeds","wikiSquadPlayers",[try latest.clubs.object(),try latest.players.object(),rows,items as Any? ?? NSNull()])
             book?.players=people
         } catch {}
     }

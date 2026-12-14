@@ -110,6 +110,10 @@ weights.DF=blend(weights.CB,weights.FB);weights.FW=blend(weights.ST,weights.W);
 const norms={DF:{g:.035,a:.06},FW:{g:.31,a:.13},CB:{g:.04,a:.03},FB:{g:.03,a:.09},DM:{g:.04,a:.06},CM:{g:.08,a:.1},AM:{g:.2,a:.18},W:{g:.22,a:.16},ST:{g:.4,a:.11},GK:{g:0,a:0}};
 
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+// Raw overall of a league-level player (latent level 0, no evidence) in a group:
+// the part of the raw score that comes from the position archetype alone.
+const archetypeRaw=g=>{const w=weights[g],a=archetypes[g];let t=0,n=0;
+  for(const [k,x] of Object.entries(w)){t+=x*(65+32*Math.tanh(11*(a[k]??0)/32));n+=x}return t/n};
 const mean=a=>a.reduce((x,y)=>x+y,0)/(a.length||1);
 const sd=a=>{const m=mean(a);return Math.sqrt(mean(a.map(x=>(x-m)**2)))||1};
 
@@ -155,6 +159,8 @@ const eaWeight=.55;
 // The overall also carries the player's level directly (market value, ratings,
 // coach trust), not only through the attributes it shapes.
 const levelWeight=3;
+// Level (in Q units before the divisor) taken off a player with no evidence at all.
+const unprovenPrior=1.5;
 export function buildRatings(input){
   const {players,seasons,career={},clubs={},asOf,web={}}=input;
   const clubZ=(()=>{const ids=Object.keys(clubs),v=ids.map(c=>clubs[c].attack-clubs[c].defence),m=mean(v),s=sd(v);return Object.fromEntries(ids.map((c,i)=>[c,(v[i]-m)/s]))})();
@@ -194,7 +200,14 @@ export function buildRatings(input){
     const webLevel=(Number.isFinite(wz.marketValue)?.5*wz.marketValue:0)+(Number.isFinite(wz.matchRating)?.35*wz.matchRating*Math.min(1,wev+.3):0)+(Number.isFinite(wz.publishedRating)?.45*wz.publishedRating:0);
     // A veteran who still plays well is not marked down for age alone.
     const ageLevel=ageCurve*(1-.6*wev*(Number.isFinite(wz.matchRating)&&wz.matchRating>0?1:0));
-    const Q=(.9*zTrust(r)*ev+.45*(clubZ[p.club]??0)+.4*zc(r)+.25*za(r)+.35*zInv(r)*ev+ageLevel+webLevel)/(wb?1.6:1.35);
+    // How much stands behind the player at all: league minutes, career
+    // appearances, caps, or a market value / published rating from the web. A
+    // squad member with none of these (an unproven youth or reserve) does not
+    // inherit his club's strength and starts from a reserve-level prior instead
+    // of the league average.
+    const webProof=Number.isFinite(wz.marketValue)||Number.isFinite(wz.publishedRating)?1.2:0;
+    const proof=1-Math.exp(-(r.minutes/450+r.careerApps/15+r.caps/2+webProof));
+    const Q=(.9*zTrust(r)*ev+.45*(clubZ[p.club]??0)*(.25+.75*proof)+.4*zc(r)+.25*za(r)+.35*zInv(r)*ev+ageLevel+webLevel-unprovenPrior*(1-proof))/(wb?1.6:1.35);
     const attrs={},measured=[];
     // Soft ceiling: differences stay visible at the top instead of piling up at the cap.
     const scale=v=>Math.round(clamp(65+32*Math.tanh(11*v/32),20,97));
@@ -252,19 +265,27 @@ export function buildRatings(input){
     const raw=Object.entries(w).reduce((t,[a,k])=>t+k*(attrs[a]??65),0)/wsum;
     out[p.id]={qid:p.qid||null,group:r.g,raw:raw+levelWeight*Q,attrs,personality,hidden,hiddenMeasured,measured:[...new Set(measured)],
       confidence:+clamp(.25+.5*ev+(r.careerApps?.15:0)+(r.height?.05:0)+(r.age!=null?.05:0),0,1).toFixed(2),
-      evidence:{minutes:Math.round(r.minutes),caps:r.caps,careerApps:r.careerApps}};
+      evidence:{minutes:Math.round(r.minutes),caps:r.caps,careerApps:r.careerApps,proof:+proof.toFixed(2)}};
   }
   // Overall on a league-relative scale: mean 70, sd 6 within each position, so a
-  // centre-back is compared with centre-backs and a striker with strikers (groups
-  // with fewer than 25 players are pooled with their line).
+  // centre-back is compared with centre-backs and a striker with strikers. A
+  // small group (fewer than 25 players, e.g. the generic "DF"/"FW" of players
+  // whose sources name only the line) is not normalised on its own: its players
+  // are compared with the whole line on the same footing, after taking out what
+  // the position archetype alone adds to the raw score.
   const lineOfGroup={GK:'GK',CB:'D',FB:'D',DF:'D',DM:'M',CM:'M',AM:'M',W:'F',ST:'F',FW:'F'};
-  const all=Object.values(out),pools=new Map();
-  for(const o of all){const own=all.filter(x=>x.group===o.group).length>=25?o.group:lineOfGroup[o.group];if(!pools.has(own))pools.set(own,[]);pools.get(own).push(o)}
-  for(const list of pools.values()){
-    // Each position is centred on its own mean (small generic groups too), on the pool's spread.
-    const s=sd(list.map(o=>o.raw)),centre={};
-    for(const o of list)if(!(o.group in centre)){const own=list.filter(x=>x.group===o.group);centre[o.group]=mean((own.length>=8&&o.group!=="DF"&&o.group!=="FW"?own:list).map(x=>x.raw))}
-    for(const o of list)o.overall=Math.round(clamp(70+6*(o.raw-centre[o.group])/s,45,94));
+  const all=Object.values(out),byGroupRaw=new Map();
+  for(const o of all){if(!byGroupRaw.has(o.group))byGroupRaw.set(o.group,[]);byGroupRaw.get(o.group).push(o)}
+  const big=g=>(byGroupRaw.get(g)?.length||0)>=25;
+  for(const [g,list] of byGroupRaw)if(big(g)){
+    const m=mean(list.map(o=>o.raw)),s=sd(list.map(o=>o.raw));
+    for(const o of list)o.overall=Math.round(clamp(70+6*(o.raw-m)/s,45,94));
+  }
+  for(const [g,list] of byGroupRaw)if(!big(g)){
+    const line=all.filter(o=>lineOfGroup[o.group]===lineOfGroup[g]&&big(o.group));
+    const ref=line.length>=25?line:all.filter(o=>lineOfGroup[o.group]===lineOfGroup[g]);
+    const rel=o=>o.raw-archetypeRaw(o.group),m=mean(ref.map(rel)),s=sd(ref.map(rel));
+    for(const o of list)o.overall=Math.round(clamp(70+6*(rel(o)-m)/s,45,94));
   }
   // Character on a league-relative scale: each trait has mean 65 and sd 10 across
   // all players, so positions keep their differences and a typical player is neutral.

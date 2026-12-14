@@ -40,6 +40,18 @@ test('more goals per minute mean better finishing, all else equal',()=>{
   assert.ok(out[fw[1].id].attrs.finishing>=out[fw[0].id].attrs.finishing+5,`${out[fw[1].id].attrs.finishing} vs ${out[fw[0].id].attrs.finishing}`);
 });
 
+test('a squad member with no evidence (no minutes, career or caps) rates below the regulars, whatever his club or generic position',()=>{
+  const input=sample(),slot={DF:['CB'],FW:['ST']};
+  for(const p of input.players)p.positions=slot[p.role]||[];
+  const top=Object.entries(input.clubs).sort((a,b)=>(b[1].attack-b[1].defence)-(a[1].attack-a[1].defence))[0][0];
+  // Unproven youths at the strongest club, some known only as "Defender" or "Forward".
+  const youths=['DF','DF','FW','MF'].map((role,i)=>({id:'youth'+i,qid:null,club:top,role,positions:[],heightCm:null,birthDate:null}));
+  input.players.push(...youths);
+  const out=buildRatings(input),regulars=input.players.filter(p=>(input.seasons[0].stats[p.id]?.starts||0)>=10).map(p=>out[p.id].overall).sort((a,b)=>a-b);
+  const median=regulars[Math.floor(regulars.length/2)];
+  for(const y of youths)assert.ok(out[y.id].overall<median&&out[y.id].overall<=67,`${y.role} youth ${out[y.id].overall} vs regulars' median ${median}`);
+});
+
 test('a typical rating plays exactly like the engine defaults',()=>{
   const typical={group:'CM',overall:70,attrs:Object.fromEntries(outfieldAttributes.map(a=>[a,65]))};
   assert.deepEqual(engineValues(typical),{pass:.8,finish:.1,work:0,rating:.5});

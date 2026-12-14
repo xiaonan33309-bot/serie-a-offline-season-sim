@@ -34,7 +34,8 @@ test('the attacking route instruction moves the mix between through balls and lo
 });
 
 test('in the box the shot goes to the better chance, and saves and blocks can be followed up',()=>{
-  const run=m=>{Engine.configure(m);const r={fw:0,box:0,xg:0,rebound:0,cutbackHeader:0};
+  // Match-day variance is switched off: it is orthogonal to shot choice and only adds noise to 40 matches.
+  const run=m=>{Engine.configure({...m,matchVariance:undefined});const r={fw:0,box:0,xg:0,rebound:0,cutbackHeader:0};
     for(let i=0;i<40;i++){const s=play(i);for(const [j,e] of s.events.entries()){
       if(!e.shotType)continue;
       if(e.shotZone==='box'&&e.shotOrigin!=='penalty'){r.box++;r.xg+=e.expectedGoals}

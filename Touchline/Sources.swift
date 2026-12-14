@@ -23,6 +23,7 @@ struct ModelManifest {
     struct Entry { let version: Int; let sha256: String; let url: URL }
     var policy: Entry?
     var players: Entry?
+    var availability: Entry?
 }
 struct Response {
     let data: Data
@@ -149,7 +150,8 @@ struct HTTP {
             return .init(version:version,sha256:hash,url:policyRoot.appendingPathComponent(path))
         }
         return ModelManifest(policy:entry(data,#"^Models/policy-[0-9]+\.json$"#),
-                             players:entry(data["players"] as? Payload,#"^Models/player-ratings\.json$"#))
+                             players:entry(data["players"] as? Payload,#"^Models/player-ratings\.json$"#),
+                             availability:entry(data["availability"] as? Payload,#"^Models/availability\.json$"#))
     }
     static func labels(_ ids: [String]) async throws -> Payload {
         var out: Payload=[:]

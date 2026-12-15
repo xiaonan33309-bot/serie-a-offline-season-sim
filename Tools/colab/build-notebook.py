@@ -12,9 +12,12 @@ Everything the run produces goes to Google Drive, MyDrive/touchline-training/car
 """
 import base64, io, json, os, subprocess, tarfile
 
+SETTINGS = {'GENERATIONS': '30', 'SIGMA': '0.03', 'POPULATION': '24', 'VALIDATE': '3', 'GATE': '6', 'RUNS': '8', 'KNOBS': ''}
+SETTINGS.update({k: os.environ['NB_' + k] for k in SETTINGS if 'NB_' + k in os.environ})
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FILES = ['Touchline/Resources/' + f for f in ['engine.js', 'ratings.js', 'model.json', 'season.json', 'ratings-history.json', 'player-ratings.json']] + \
-        ['Tools/' + f for f in ['card-core.mjs', 'card-train.mjs', 'replay-core.mjs', 'replay-card.mjs', 'replay-set.json', 'calibration-card.mjs', 'selfplay-targets.json', 'set-piece-targets.json', 'defence-targets.json']]
+        ['Tools/' + f for f in ['card-core.mjs', 'card-train.mjs', 'replay-core.mjs', 'season-replay-core.mjs', 'season-replay-2026.json', 'replay-card.mjs', 'replay-set.json', 'calibration-card.mjs', 'selfplay-targets.json', 'set-piece-targets.json', 'defence-targets.json']]
 
 buf = io.BytesIO()
 with tarfile.open(fileobj=buf, mode='w:xz') as tar:
@@ -34,13 +37,15 @@ md(f"""
 
 Self-contained: the engine, data and tools (built from commit `{commit}`) are inside this notebook.
 
-**Method.** CMA-ES (an evolution strategy) searches 64 engine settings (shots, carries, risk, set pieces, the
-defensive block with keeper claims, the midfield screen and wide track-back, what team instructions do, fullback overlaps and inside runs, late-game and long-shot knobs) with the *calibration card* as the loss: every generation plays
-the same 760 Serie A fixtures for each candidate and measures how far each of 53 statistics (match, player and season
-level, and the 380 real Serie A 2017/18 matches replayed with their real lineups and team styles; 8 are report-only) is from the real reference, in units of its tolerance. Every 5 generations the search mean is played on a fixed validation seed
-and the best validated point is kept; after 10 generations without progress the search restarts from it with a
-1.5x population (IPOP). The result is accepted only if it beats the starting settings on three test seeds
-(11, 12, 13; 760 matches each) never used in training or validation.
+**Method.** CMA-ES (an evolution strategy) searches the engine settings listed in `KNOBS` (all of them when empty).
+The loss puts results first: this season's played fixtures replayed with their real elevens (`SEASON_RUNS` runs
+each; 1X2 log loss of the mean simulated goals, shrunk towards each side's plan) and the forecast result rows count
+double, and with `OBJECTIVE = "season"` the process rows of the calibration card (Serie A fixtures and the 380 real
+2017/18 matches replayed with their real lineups) only cost outside their tolerance. Rounds after `SEASON_SPLIT` are
+held out. Every `VALIDATE` generations the search mean is played on a fixed validation seed and the best validated point
+is kept; with `GATE` the run stops early if no validated point beats the start by that generation. The result is
+accepted only if, on three test seeds (11, 12, 13), the held-out rounds' log loss and the training rounds' log loss both
+fall, no more result rows fail and the card loses at most one passing row.
 
 **Nothing is lost.** The search state is written to Google Drive after every generation
 (`MyDrive/touchline-training/card-train/` with USE_DRIVE, otherwise on the runtime's disk and printed as
@@ -48,10 +53,16 @@ and the best validated point is kept; after 10 generations without progress the 
 """)
 code("""
 #@title Settings
-GENERATIONS = 20  #@param {type:"integer"}
+GENERATIONS = __GENERATIONS__  #@param {type:"integer"}
 MATCHES_PER_GENERATION = 760  #@param {type:"integer"}
-SIGMA = 0.02  #@param {type:"number"}
-POPULATION = 20  #@param {type:"integer"}
+SIGMA = __SIGMA__  #@param {type:"number"}
+POPULATION = __POPULATION__  #@param {type:"integer"}
+VALIDATE = __VALIDATE__  #@param {type:"integer"}
+GATE = __GATE__  #@param {type:"integer"}
+OBJECTIVE = "season"  #@param {type:"string"}
+SEASON_RUNS = __RUNS__  #@param {type:"integer"}
+SEASON_SPLIT = 10  #@param {type:"integer"}
+KNOBS = "__KNOBS__"  #@param {type:"string"}
 USE_DRIVE = False  #@param {type:"boolean"}
 """)
 code("""
@@ -68,6 +79,7 @@ os.makedirs(SAVE, exist_ok=True)
 tarfile.open(fileobj=io.BytesIO(base64.b64decode(BUNDLE)), mode='r:xz').extractall('/content/touchline')
 if not subprocess.run('node --version', shell=True, capture_output=True, text=True).stdout.startswith('v22'):
     subprocess.run('curl -fsSL https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1', shell=True, check=True)
+os.environ.update({'CARD_OBJECTIVE': OBJECTIVE, 'CARD_SEASON': str(SEASON_RUNS), 'CARD_SEASON_SPLIT': str(SEASON_SPLIT), 'CARD_KNOBS': KNOBS})
 print(subprocess.run('node --version', shell=True, capture_output=True, text=True).stdout.strip(), '| CPUs:', os.cpu_count(), '| saving to', SAVE)
 """)
 code("""
@@ -76,7 +88,7 @@ state = f'{SAVE}/card-train-state.json'
 if os.path.exists(state):
     print('resuming after generation', json.load(open(state))['generation'])
 cmd = (f'node Tools/card-train.mjs --generations={GENERATIONS} --matches={MATCHES_PER_GENERATION} --sigma={SIGMA} --population={POPULATION} '
-       f'--workers={os.cpu_count()} --state={state} --write')
+       f'--workers={os.cpu_count()} --validate={VALIDATE} --gate={GATE} --state={state} --write')
 with open(f'{SAVE}/log.txt', 'a') as log:
     log.write('$ ' + cmd + '\\n')
     p = subprocess.Popen(cmd, shell=True, cwd='/content/touchline', stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -106,6 +118,10 @@ print('RESULT ' + json.dumps(result))
 code(f'BUNDLE = "{bundle}"', cellView='form')
 # The bundle cell is defined last in the file but must run first: move it to the top.
 cells.insert(1, cells.pop())
+for c in cells:
+    c['source'] = [l for l in c['source']]
+    for k, v in SETTINGS.items():
+        c['source'] = [l.replace('__' + k + '__', v) for l in c['source']]
 
 nb = {'nbformat': 4, 'nbformat_minor': 0, 'metadata': {'colab': {'provenance': [], 'machine_shape': 'hm'}, 'kernelspec': {'name': 'python3', 'display_name': 'Python 3'}}, 'cells': cells}
 out = os.path.join(ROOT, 'Tools/colab/touchline-card-train.ipynb')

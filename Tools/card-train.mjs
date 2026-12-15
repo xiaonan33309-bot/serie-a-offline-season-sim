@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads';
 
-export const knobs=[
+const allKnobs=[
   ['shotScale',.2,1.5,true],['boxShotScale',.4,2.5,true],['carryScale',.5,3,true],['riskWeight',.5,6,true],
   ['lengthBias',-1,2,false],['crossBias',-1,3,false],['offsideWeight',.03,1,true],['successShift',-1,1.5,false],
   ['foulRate',.01,.08,true],['foulBoxRate',.0005,.06,true],['cardRate',.05,.35,true],['savedMissRate',.1,.5,true],
@@ -66,7 +66,15 @@ export const knobs=[
   // Corners from cut-out crosses and from balls won wide by the defenders' goal line.
   ['sp_cross',0,.5,false],['sp_wide',0,.4,false],['sp_tackle',0,.4,false],
   ['dom_pass',0,.6,false],['dom_advance',-.1,.3,false],['dom_long',-.5,.1,false],['dom_foul',-.3,.8,false],
-  ['shotResponse',-.3,2.5,false],['finishResponse',.2,2,true],['finishScale',.3,1.3,true]];
+  ['shotResponse',-.3,2.5,false],['finishResponse',.2,2,true],['finishScale',.3,1.3,true],
+  // Player data into the result: how much a weaker eleven (lineupModel.k) and missing regulars
+  // (availabilityModel own/opponent) move the expected goals, and how far abilities are centred on
+  // the club (abilityModel.centre: 1 = team ratings alone set strength, lower lets the players count).
+  ['lu_k',0,.6,false],['av_own',-.2,0,false],['av_opponent',0,.25,false],['ab_centre',.5,1,false]];
+// CARD_KNOBS=a,b,c trains only those knobs (the rest keep the start model's values): after a
+// screening run, the search spends its budget on the knobs that move the results.
+export const knobs=process.env.CARD_KNOBS?allKnobs.filter(k=>process.env.CARD_KNOBS.split(',').includes(k[0])):allKnobs;
+export {allKnobs};
 const strength=['shotResponse','finishResponse','finishScale'];
 // Report only: the held-out fixtures (130 matches, too noisy to train on). The scorer spread is
 // trained on the replayed 2017/18 season, which has the real lineups and rotation.
@@ -85,15 +93,25 @@ export function apply(model,values){
     else if(k.startsWith('ie_'))m.instructionEffects[k.slice(3)]=v;
     else if(k.startsWith('dom_'))(m.strengthResponse.dominance??={})[k.slice(4)]=v;
     else if(k.startsWith('mv_'))(m.matchVariance??={version:1})[k.slice(3)]=v;
+    else if(k==='lu_k')m.lineupModel.k=v;
+    else if(k.startsWith('av_'))m.availabilityModel[k.slice(3)]=v;
+    else if(k==='ab_centre')m.abilityModel.centre=v;
     else m.processModel.engine[k]=v;
   }
   return m;
 }
 export function current(model){
   return Object.fromEntries(knobs.map(([k])=>[k,strength.includes(k)?model.strengthResponse[k]:k.startsWith('tt_')?model.playTypes.tactics[k.slice(3)]
-    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]]?.[k.split('_')[2]]??0:k.startsWith('sp_')?model.setPieces.corner[k.slice(3)]??0:k.startsWith('ie_')?model.instructionEffects[k.slice(3)]??0:k.startsWith('dom_')?model.strengthResponse.dominance?.[k.slice(4)]??0:k.startsWith('mv_')?model.matchVariance?.[k.slice(3)]??0:k==='tt_foulStyle'?model.playTypes.tactics.foulStyle??0:model.processModel.engine[k]]));
+    :k.startsWith('def_')?model.defenceModel.block[k.split('_')[1]]?.[k.split('_')[2]]??0:k.startsWith('sp_')?model.setPieces.corner[k.slice(3)]??0:k.startsWith('ie_')?model.instructionEffects[k.slice(3)]??0:k.startsWith('dom_')?model.strengthResponse.dominance?.[k.slice(4)]??0:k.startsWith('mv_')?model.matchVariance?.[k.slice(3)]??0:k==='lu_k'?model.lineupModel?.k??0:k.startsWith('av_')?model.availabilityModel?.[k.slice(3)]??0:k==='ab_centre'?model.abilityModel?.centre??1:k==='tt_foulStyle'?model.playTypes.tactics.foulStyle??0:model.processModel.engine[k]]));
 }
-export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(resultRows.has(r.key)?2:r.source==='estimate'?.5:1)*r.dev**2,0);
+// CARD_OBJECTIVE=season (with CARD_SEASON runs): this season's real-eleven replay joins the
+// result rows, and process rows only cost outside their tolerance (history matching: any process
+// inside the real band is acceptable, so the search spends itself on the results). The held-out
+// rounds (seasonLLTest, seasonGoalsTest) never enter training or validation, only acceptance.
+export const seasonObjective=process.env.CARD_OBJECTIVE==='season';
+if(seasonObjective){for(const k of ['seasonLL','seasonGoals'])resultRows.add(k);for(const k of ['seasonLLTest','seasonGoalsTest'])skip.add(k)}
+const rowCost=r=>resultRows.has(r.key)||!seasonObjective?r.dev**2:Math.max(0,Math.abs(r.dev)-1)**2;
+export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(resultRows.has(r.key)?2:r.source==='estimate'?.5:1)*rowCost(r),0);
 
 const toUnit=(v,[,lo,hi,log])=>log?Math.log(v/lo)/Math.log(hi/lo):(v-lo)/(hi-lo);
 const fromUnit=(u,[,lo,hi,log])=>{u=Math.min(1,Math.max(0,u));return log?lo*(hi/lo)**u:lo+(hi-lo)*u};
@@ -143,7 +161,7 @@ async function main(){
   // best: the mean with the lowest loss on the fixed validation seed (checked every V generations);
   // it, not the last mean, is the result, so late noise cannot carry the search away.
   let best=null,stall=0,restarts=0,sinceRestart=0,bestTrain=Infinity;
-  const r=rng(20261210);let log=[],g0=0;
+  const r=rng(20261210);let log=[],g0=0,gated=false;
   const stateURL=args.state?new URL(args.state,'file://'+process.cwd()+'/'):null;
   const save=g=>{if(stateURL)fs.writeFileSync(stateURL,JSON.stringify({knobs:knobs.map(k=>k[0]),generation:g,m,sigma,C,pc,ps,lambda,best,stall,restarts,sinceRestart,bestTrain,rng:r.state(),start,log,current:decode(m)}))};
   if(stateURL&&fs.existsSync(stateURL)){
@@ -182,6 +200,8 @@ async function main(){
       const vals=decode(m),l=await validate(vals);entry.validation=+l.toFixed(3);
       if(l<best.loss){best={loss:l,generation:g,values:vals};entry.newBest=true}
     }
+    // Pilot gate (--gate=N): no validated point better than the start by generation N stops the run.
+    if(args.gate&&g+1>=+args.gate&&best.generation<0){log.push(entry);save(g);console.error(`gen ${g}: no validated gain by generation ${args.gate}, stopping (gate)`);gated=true;break}
     if(stall>=patience&&g<G-1){
       // IPOP restart: from the best validated point, with a larger population and a fresh covariance.
       restarts++;lambda=Math.min(64,Math.round(lambda*1.5));K=setup(lambda);
@@ -191,12 +211,12 @@ async function main(){
     log.push(entry);save(g);
     console.error(`gen ${g} pop ${lam} sigma ${sigma.toFixed(4)} best ${entry.best} mean(prev) ${entry.mean}`+(entry.validation!==undefined?` validation ${entry.validation}${entry.newBest?' (new best)':''}`:'')+(entry.restart?` restart -> population ${lambda}`:''));
   }
-  const trained=best.generation>=0?best.values:decode(m);
+  const trained=best.generation>=0?best.values:gated?{...start}:decode(m);
   // Acceptance on seeds never used in training or validation (the published card uses seed 7).
   const passes=c=>c.filter(r=>r.pass).length,test=[];
   for(const seed of testSeeds){
     const b=await evaluate(start,all,seed),a=await evaluate(trained,all,seed);
-    test.push({seed,before:{loss:+loss(b).toFixed(3),pass:passes(b),failing:b.filter(r=>!r.pass).map(r=>r.key)},after:{loss:+loss(a).toFixed(3),pass:passes(a),failing:a.filter(r=>!r.pass).map(r=>r.key)}});
+    test.push({seed,before:{loss:+loss(b).toFixed(3),pass:passes(b),failing:b.filter(r=>!r.pass).map(r=>r.key)},after:{loss:+loss(a).toFixed(3),pass:passes(a),failing:a.filter(r=>!r.pass).map(r=>r.key)},beforeCard:b,afterCard:a});
     console.error(`test seed ${seed}: before ${passes(b)} rows, loss ${loss(b).toFixed(2)}; after ${passes(a)} rows, loss ${loss(a).toFixed(2)}`);
   }
   workers.forEach(w=>w.terminate());
@@ -206,7 +226,17 @@ async function main(){
     passRangeAfter:[Math.min(...test.map(x=>x.after.pass)),Math.max(...test.map(x=>x.after.pass))],
     resultFailsBefore:+mean(x=>x.before.failing.filter(k=>resultRows.has(k)).length).toFixed(2),resultFailsAfter:+mean(x=>x.after.failing.filter(k=>resultRows.has(k)).length).toFixed(2)};
   // Results first: no more failing result rows than the start, whatever the process rows gain.
-  const accepted=summary.passAfter>summary.passBefore&&summary.lossAfter<summary.lossBefore&&summary.resultFailsAfter<=summary.resultFailsBefore;
+  const row=(c,k)=>c.find(r=>r.key===k)?.sim;
+  if(seasonObjective){
+    // Held-out rounds of this season, run on the test seeds: the log loss there must fall.
+    for(const x of test)for(const [w,c] of [['before',x.beforeCard],['after',x.afterCard]])x[w].seasonLLTest=+row(c,'seasonLLTest').toFixed(4),x[w].seasonLL=+row(c,'seasonLL').toFixed(4);
+    summary.seasonLLTestBefore=+mean(x=>x.before.seasonLLTest).toFixed(4);summary.seasonLLTestAfter=+mean(x=>x.after.seasonLLTest).toFixed(4);
+    summary.seasonLLBefore=+mean(x=>x.before.seasonLL).toFixed(4);summary.seasonLLAfter=+mean(x=>x.after.seasonLL).toFixed(4);
+  }
+  for(const x of test){delete x.beforeCard;delete x.afterCard}
+  const accepted=seasonObjective
+    ?summary.seasonLLTestAfter<summary.seasonLLTestBefore&&summary.seasonLLAfter<summary.seasonLLBefore&&summary.resultFailsAfter<=summary.resultFailsBefore&&summary.passAfter>=summary.passBefore-1
+    :summary.passAfter>summary.passBefore&&summary.lossAfter<summary.lossBefore&&summary.resultFailsAfter<=summary.resultFailsBefore;
   const report={generations:G,matchesPerGeneration:perGen,restarts,validation:{seed:valSeed,every:V,bestGeneration:best.generation,bestLoss:+best.loss.toFixed(3)},
     test:{...summary,accepted,seeds:test},heldOut:{seed:test[0].seed,matches:all.length,before:test[0].before,after:test[0].after},start,trained,log};
   fs.writeFileSync(new URL('./card-train-report.json',import.meta.url),JSON.stringify(report,null,1)+'\n');

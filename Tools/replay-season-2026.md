@@ -68,3 +68,16 @@ in `Ratings.outcome` and reweight the score matrix by result region, goals uncha
 Leave-one-season-out 2018-25: log loss .97538 -> .97323, RPS .19406 -> .19329 (6 of 8
 seasons better). This season's forecast RPS .1920 -> .1904. The sim does not change
 (it is driven by expected goals).
+
+## Run 14 diagnosis (2026-12-15): why card training no longer moves the results
+
+- Objective: 1X2 log loss of this season's played fixtures replayed with the real elevens, from each side's mean
+  simulated goals shrunk towards its plan (k = 3 pseudo-runs; `CARD_SEASON`, rows `seasonLL*`). Main model: rounds
+  1-10 .863-.884 by seed at 8 runs, rounds 11-15 .96-1.00; plan alone .879 / .968; forecast goals alone .921 overall.
+- Screening (one knob at a time, +-.2 of its range, 4 runs per match): 21 of 85 knobs leave the result exactly
+  unchanged (all `ie_*`, cross/foul habits, receiver duel); the others move it by less than the simulation noise
+  (+-.02-.04), so CMA-ES cannot see result gains through them.
+- Result layer (plan = forecast x eleven strength x missing regulars) is deterministic and evaluates in about a
+  second. On this season lineupModel k .17 -> .5 (availability x .5) gains .011 (se .009), but on the 2017/18
+  replays of the five leagues (1,825 matches) the same change loses .000-.016 per league: k .17 / availability x 1
+  stays. Result accuracy is at the limit of the inputs; gains need better data, not more training.

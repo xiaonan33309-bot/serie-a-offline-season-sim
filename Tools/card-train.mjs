@@ -109,8 +109,14 @@ export function current(model){
 // inside the real band is acceptable, so the search spends itself on the results). The held-out
 // rounds (seasonLLTest, seasonGoalsTest) never enter training or validation, only acceptance.
 export const seasonObjective=process.env.CARD_OBJECTIVE==='season';
+// CARD_OBJECTIVE=guard: training optimises the card as usual (process rows in full), and this
+// season's real-eleven replay (CARD_SEASON runs) is played only for validation and acceptance, as a
+// one-sided guard: seasonLL above CARD_SEASON_MAX costs (result weight), below it nothing.
+export const guardObjective=process.env.CARD_OBJECTIVE==='guard',seasonMax=+(process.env.CARD_SEASON_MAX||.88);
 if(seasonObjective){for(const k of ['seasonLL','seasonGoals'])resultRows.add(k);for(const k of ['seasonLLTest','seasonGoalsTest'])skip.add(k)}
-const rowCost=r=>resultRows.has(r.key)||!seasonObjective?r.dev**2:Math.max(0,Math.abs(r.dev)-1)**2;
+if(guardObjective){resultRows.add('seasonLL');for(const k of ['seasonGoals','seasonLLTest','seasonGoalsTest'])skip.add(k)}
+const rowCost=r=>guardObjective&&r.key==='seasonLL'?Math.max(0,(r.sim-seasonMax)/.01)**2
+  :resultRows.has(r.key)||!seasonObjective?r.dev**2:Math.max(0,Math.abs(r.dev)-1)**2;
 export const loss=card=>card.filter(r=>!skip.has(r.key)).reduce((t,r)=>t+(resultRows.has(r.key)?2:r.source==='estimate'?.5:1)*rowCost(r),0);
 
 const toUnit=(v,[,lo,hi,log])=>log?Math.log(v/lo)/Math.log(hi/lo):(v-lo)/(hi-lo);
@@ -141,9 +147,12 @@ async function main(){
   const workers=Array.from({length:size},()=>new Worker(new URL(import.meta.url),{workerData:'card-train'}));
   let next=0;const waiting=new Map();
   for(const w of workers)w.on('message',({id,raw})=>{waiting.get(id)(raw);waiting.delete(id)});
-  const run=(values,slots,seed)=>Promise.all(workers.map((w,i)=>new Promise(res=>{const id=next++;waiting.set(id,res);w.postMessage({id,values,slots:slots.filter((_,j)=>j%size===i),seed})})));
-  const evaluate=async(values,slots,seed)=>{const {sim,rows}=core.summarise(core.merge(await run(values,slots,seed)));return core.score(sim,rows)};
-  const start=current(core.baseModel);
+  const run=(values,slots,seed,season)=>Promise.all(workers.map((w,i)=>new Promise(res=>{const id=next++;waiting.set(id,res);w.postMessage({id,values,slots:slots.filter((_,j)=>j%size===i),seed,season})})));
+  // season: play this season's replay too (guard mode plays it only to validate and accept).
+  const evaluate=async(values,slots,seed,season=!guardObjective)=>{const {sim,rows}=core.summarise(core.merge(await run(values,slots,seed,season)));return core.score(sim,rows)};
+  // --start=FILE: knob values to start from (JSON; missing knobs keep model.json's values).
+  const start={...current(core.baseModel),...(args.start?JSON.parse(fs.readFileSync(args.start)):{})};
+  for(const k of Object.keys(start))if(!knobs.some(x=>x[0]===k))delete start[k];
   const n=knobs.length,sigma0=+(args.sigma||.05),V=+(args.validate||5),patience=+(args.patience||10);
   const testSeeds=(args.test||'11,12,13').split(',').map(Number),valSeed=+(args.valseed||101);
   const all=Array.from({length:+(args.heldout||760)},(_,i)=>i);
@@ -161,7 +170,7 @@ async function main(){
   // best: the mean with the lowest loss on the fixed validation seed (checked every V generations);
   // it, not the last mean, is the result, so late noise cannot carry the search away.
   let best=null,stall=0,restarts=0,sinceRestart=0,bestTrain=Infinity;
-  const r=rng(20261210);let log=[],g0=0,gated=false;
+  const r=rng(+(args.rng||20261210));let log=[],g0=0,gated=false;
   const stateURL=args.state?new URL(args.state,'file://'+process.cwd()+'/'):null;
   const save=g=>{if(stateURL)fs.writeFileSync(stateURL,JSON.stringify({knobs:knobs.map(k=>k[0]),generation:g,m,sigma,C,pc,ps,lambda,best,stall,restarts,sinceRestart,bestTrain,rng:r.state(),start,log,current:decode(m)}))};
   if(stateURL&&fs.existsSync(stateURL)){
@@ -171,7 +180,7 @@ async function main(){
     if(S.lambda){lambda=S.lambda;K=setup(lambda);({best,stall,restarts,sinceRestart,bestTrain}=S)}
     console.error(`resuming at generation ${g0} from ${args.state}`);
   }
-  const validate=async(values)=>loss(await evaluate(values,all,valSeed));
+  const validate=async(values)=>loss(await evaluate(values,all,valSeed,true));
   if(!best){const l=await validate(start);best={loss:l,generation:-1,values:{...start}};console.error(`validation (seed ${valSeed}) start ${l.toFixed(3)}`)}
   for(let g=g0;g<G;g++){
     const {lambda:lam,mu,wts,mueff,cc,cs,c1,cmu,damps,chiN}=K;
@@ -215,7 +224,7 @@ async function main(){
   // Acceptance on seeds never used in training or validation (the published card uses seed 7).
   const passes=c=>c.filter(r=>r.pass).length,test=[];
   for(const seed of testSeeds){
-    const b=await evaluate(start,all,seed),a=await evaluate(trained,all,seed);
+    const b=await evaluate(start,all,seed,true),a=await evaluate(trained,all,seed,true);
     test.push({seed,before:{loss:+loss(b).toFixed(3),pass:passes(b),failing:b.filter(r=>!r.pass).map(r=>r.key)},after:{loss:+loss(a).toFixed(3),pass:passes(a),failing:a.filter(r=>!r.pass).map(r=>r.key)},beforeCard:b,afterCard:a});
     console.error(`test seed ${seed}: before ${passes(b)} rows, loss ${loss(b).toFixed(2)}; after ${passes(a)} rows, loss ${loss(a).toFixed(2)}`);
   }
@@ -227,19 +236,24 @@ async function main(){
     resultFailsBefore:+mean(x=>x.before.failing.filter(k=>resultRows.has(k)).length).toFixed(2),resultFailsAfter:+mean(x=>x.after.failing.filter(k=>resultRows.has(k)).length).toFixed(2)};
   // Results first: no more failing result rows than the start, whatever the process rows gain.
   const row=(c,k)=>c.find(r=>r.key===k)?.sim;
-  if(seasonObjective){
+  if(seasonObjective||guardObjective){
     // Held-out rounds of this season, run on the test seeds: the log loss there must fall.
     for(const x of test)for(const [w,c] of [['before',x.beforeCard],['after',x.afterCard]])x[w].seasonLLTest=+row(c,'seasonLLTest').toFixed(4),x[w].seasonLL=+row(c,'seasonLL').toFixed(4);
     summary.seasonLLTestBefore=+mean(x=>x.before.seasonLLTest).toFixed(4);summary.seasonLLTestAfter=+mean(x=>x.after.seasonLLTest).toFixed(4);
     summary.seasonLLBefore=+mean(x=>x.before.seasonLL).toFixed(4);summary.seasonLLAfter=+mean(x=>x.after.seasonLL).toFixed(4);
   }
   for(const x of test){delete x.beforeCard;delete x.afterCard}
-  const accepted=seasonObjective
+  // Guard: the card must improve as usual and this season's replay may not get worse (.005 slack
+  // for noise) on the training rounds or the held-out rounds.
+  const accepted=guardObjective
+    ?summary.passAfter>summary.passBefore&&summary.lossAfter<summary.lossBefore&&summary.resultFailsAfter<=summary.resultFailsBefore
+      &&summary.seasonLLTestAfter<=summary.seasonLLTestBefore+.005&&summary.seasonLLAfter<=summary.seasonLLBefore+.005
+    :seasonObjective
     ?summary.seasonLLTestAfter<summary.seasonLLTestBefore&&summary.seasonLLAfter<summary.seasonLLBefore&&summary.resultFailsAfter<=summary.resultFailsBefore&&summary.passAfter>=summary.passBefore-1
     :summary.passAfter>summary.passBefore&&summary.lossAfter<summary.lossBefore&&summary.resultFailsAfter<=summary.resultFailsBefore;
   const report={generations:G,matchesPerGeneration:perGen,restarts,validation:{seed:valSeed,every:V,bestGeneration:best.generation,bestLoss:+best.loss.toFixed(3)},
     test:{...summary,accepted,seeds:test},heldOut:{seed:test[0].seed,matches:all.length,before:test[0].before,after:test[0].after},start,trained,log};
-  fs.writeFileSync(new URL('./card-train-report.json',import.meta.url),JSON.stringify(report,null,1)+'\n');
+  fs.writeFileSync(args.report||new URL('./card-train-report.json',import.meta.url),JSON.stringify(report,null,1)+'\n');
   console.log(JSON.stringify({validation:report.validation,test:summary,accepted}));
   if(process.argv.includes('--write')){
     if(!accepted){console.error('trained scales do not beat the start on the test seeds; model.json unchanged');return}
@@ -251,5 +265,5 @@ async function main(){
 
 if(!isMainThread&&workerData==='card-train'){
   const core=await import('./card-core.mjs');
-  parentPort.on('message',({id,values,slots,seed})=>parentPort.postMessage({id,raw:core.play(apply(core.baseModel,values),slots,seed)}));
+  parentPort.on('message',({id,values,slots,seed,season})=>parentPort.postMessage({id,raw:core.play(apply(core.baseModel,values),slots,seed,season?{}:{seasonRuns:0})}));
 }else if(import.meta.url===new URL(process.argv[1],'file://').href||process.argv[1]?.endsWith('card-train.mjs'))await main();

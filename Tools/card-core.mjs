@@ -47,7 +47,7 @@ const seasonReal={pointsSD:18.46,topScorerShare:.271,scorersPerTeam:13.4};
 
 // Plays match slots (numbers; slot n is fixture n mod season length) and returns raw sums,
 // so runs split across workers can be added up with merge() before summarise().
-export function play(model,slots,SEED){
+export function play(model,slots,SEED,{seasonRuns:runs=seasonRuns}={}){
   Engine.configure(model);
   const sum=Object.fromEntries(counts.map(k=>[k,0])),goalsBy=Object.fromEntries(roles.map(r=>[r,0])),crossBy=Object.fromEntries(roles.map(r=>[r,0]));
   const c={teams:0,matches:0,carries:0,corners:0,red:0,penShots:0,penGoals:0,fkGoals:0,openShots:0,boxShots:0,goals:0,late:0,expected:0,nil:0,p00:0,twoTwo:0,home:0,draw:0,away:0,pHome:0,pDraw:0,pAway:0};
@@ -56,11 +56,11 @@ export function play(model,slots,SEED){
   // Per season (slot / season length): points by club and goals by player, summed over workers.
   const season={points:{},scorers:{},games:{}},ho={n:0,goals:0,home:0,draw:0},rp={},re={},rs={},ss={};
   for(const n of slots){
-    if(seasonRuns&&n<seasonMatches.length){
+    if(runs&&n<seasonMatches.length){
       const m=seasonMatches[n];
       if(!seasonCache.has(m.id))seasonCache.set(m.id,seasonInput(m,baseModel.ratingModel.params));
       const {f,clubs:cl,players,drafts,strength}=seasonCache.get(m.id),S=ss[m.id]={n:0,h:0,a:0,ph:0,pa:0};
-      for(let k=0;k<seasonRuns;k++){
+      for(let k=0;k<runs;k++){
         const g=Engine.make({f,clubs:cl,players,drafts,now:99900,verified:true,seed:Math.imul(n+1,0x9e3779b1)^Math.imul(SEED*64+k+1,0x85ebca6b),strength});
         Engine.advance(g,110000);
         S.n++;S.h+=g.score[0];S.a+=g.score[1];S.ph+=g.strengthPlan?.goals?.[0]??0;S.pa+=g.strengthPlan?.goals?.[1]??0;
@@ -209,7 +209,7 @@ export function summarise({sum,goalsBy,crossBy={},c,sl,wins,clear,cs,season={poi
     // This season replayed with the real elevens (CARD_SEASON runs per match): 1X2 log loss of the
     // Poisson probabilities from the mean simulated goals (lower is better; the target is a level
     // no model reaches, so the row keeps pulling) and goals against the real ones.
-    ...(seasonRuns?[['seasonLL',`This season, real elevens: 1X2 log loss (rounds 1-${seasonSplit})`,seasonTarget.ll,'abs',seasonTarget.tol,'season'],
+    ...(Object.keys(ss).length?[['seasonLL',`This season, real elevens: 1X2 log loss (rounds 1-${seasonSplit})`,seasonTarget.ll,'abs',seasonTarget.tol,'season'],
       ['seasonGoals',`This season, real elevens: goals / real (rounds 1-${seasonSplit})`,1,'abs',.06,'season'],
       ['seasonLLTest',`This season, real elevens: 1X2 log loss (rounds ${seasonSplit+1}+, held out)`,seasonTarget.ll,'abs',seasonTarget.tol,'season'],
       ['seasonGoalsTest',`This season, real elevens: goals / real (rounds ${seasonSplit+1}+, held out)`,1,'abs',.10,'season']]:[]),

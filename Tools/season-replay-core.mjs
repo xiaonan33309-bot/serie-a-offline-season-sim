@@ -16,13 +16,19 @@ const fixtures=league.fixtures.map(f=>real.has(f.id)?{...f,status:'final',score:
 const clubs=new Map(league.clubs.map(c=>[c.id,c]));
 const base=new Map(league.players.map(p=>[p.id,p]));
 // Real league minutes before each round (starter kept on 90, starter taken off 65, came on 25).
-const minutesBefore=new Map();{const run=new Map();
+// decay < 1 weights a round played k rounds ago by decay^k (recent minutes; 1 = season totals).
+const minutesBefore=new Map();
+export function setMinutesDecay(decay=1){
+  minutesBefore.clear();const run=new Map();
   for(const r of [...new Set(D.matches.map(m=>m.round))].sort((a,b)=>a-b)){
     minutesBefore.set(r,new Map(run));
+    for(const [id,v] of run)run.set(id,v*decay);
     for(const m of D.matches.filter(x=>x.round===r))for(const s of m.lineups){
       for(const id of s.start)if(id)run.set(id,(run.get(id)||0)+(s.off.includes(id)?65:90));
       for(const id of s.on)if(id)run.set(id,(run.get(id)||0)+25);
-    }}}
+    }}
+}
+setMinutesDecay(1);
 const formations=['4-3-3','4-4-2','3-5-2','4-2-3-1','3-4-3','5-3-2','4-1-4-1','4-3-1-2','4-4-1-1','4-5-1','4-2-4','3-4-1-2','3-4-2-1','5-4-1','5-2-3'];
 const counts=s=>s.split('-').map(Number).reduce((a,v,i,arr)=>{const k=arr.length===3?['DF','MF','FW'][i]:i===0?'DF':i===arr.length-1?'FW':'MF';a[k]+=v;return a},{DF:0,MF:0,FW:0});
 // The board of a real eleven, read from its players' roles and rating groups (player-ratings.json):
@@ -84,6 +90,7 @@ function squad(side,other,minutes){
     stats:{...p.stats,minutes:minutes.get(p.id)||0},...(PR[p.id]?{ratings:PR[p.id]}:{})}));
 }
 export const matches=D.matches;
+export const ratingsTable=PR;
 export const res=([h,a])=>h>a?0:h===a?1:2;
 const forecastCache=new Map();
 // Walk-forward forecasts for a rating model's parameters (cached: training keeps them fixed).

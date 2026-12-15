@@ -174,7 +174,8 @@ async function fantavoti(client,log,league){
     log('fantavoti round',round,n,'marks');
     if(!n)break;
   }
-  for(const e of out.values()){if(e.games>=3)e.rates.fanMark=e.sum/e.games;markShape(e,league);delete e.sum;delete e.n;delete e.marks}
+  // rounds: every match mark by round, kept for recent form (Tools/player-form.mjs).
+  for(const e of out.values()){if(e.games>=3)e.rates.fanMark=e.sum/e.games;markShape(e,league);e.rounds=e.marks.map(x=>[x.round,+x.mark.toFixed(2)]);delete e.sum;delete e.n;delete e.marks}
   return [...out.values()];
 }
 
@@ -271,7 +272,7 @@ export function reduceEvidence(rows,players,births){
     const f=e.sources.fotmob;
     out[e.id]={sources:Object.keys(e.sources).sort(),minutes:avg(e,'minutes'),goals:avg(e,'goals'),assists:avg(e,'assists'),yellow:avg(e,'yellow'),red:avg(e,'red'),
       positions:f?.positions?.length?f.positions:(e.sources.ea?.positions||[]),heightCm:f?.heightCm??e.sources.ea?.heightCm??null,
-      profile:profileOf(e.sources),z:{}};
+      profile:profileOf(e.sources),z:{},...(e.sources.fantavoti?.rounds?.length?{marks:e.sources.fantavoti.rounds}:{})};
   }
   const playing=(id,src)=>{const s=per[id].sources[src];if(src==='ea')return true;return src==='fantacalcio'?(s.games??0)>=3:(s.minutes??out[id].minutes??0)>=270};
   for(const [concept,spec] of Object.entries(concepts)){

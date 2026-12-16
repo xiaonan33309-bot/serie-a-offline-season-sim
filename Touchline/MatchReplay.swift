@@ -277,7 +277,7 @@ struct MatchReplayPlayer: View {
             if let track {
                 let t = timeline.pitchTime(at: position)
                 let frame = replayFrame(final, track: track, at: t)
-                PitchView(game: frame, rate: active ? Double(speed) : 0)
+                PitchView(game: frame, rate: active ? Double(speed) : 0, lookup: { track.movement(at: $0) })
             } else {
                 Text(league.tr("这个存档保存了比赛事件，可观看文字回放。","This save contains an event-by-event commentary replay.","このセーブでは記録された実況を再生できます。")).font(.footnote).foregroundStyle(.secondary)
             }

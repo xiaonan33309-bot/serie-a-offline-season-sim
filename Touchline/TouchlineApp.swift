@@ -88,15 +88,24 @@ struct RootView: View {
         .noticeAlert(active:selectedGame == nil && !showOnboarding)
         .task(id:phase) {
             guard phase == .active else{return}
-            // A visible match in play is advanced five times a second so the pitch
-            // gets each new movement as the previous one ends (at 4x-16x a movement
-            // lasts well under a second); otherwise once a second, and matches in the
-            // background every 15 seconds.
+            // A visible match in play is advanced at least five times a second, and also
+            // the moment its current movement ends, so the pitch gets the next movement
+            // without players stopping in between (at 4x-16x a movement lasts well under
+            // a second). Otherwise once a second, and matches in the background every
+            // 15 seconds.
             var last=Date.distantPast
+            var lastElapsed = -1.0
             while !Task.isCancelled {
-                let playing=l.live?.phase=="playing"
                 if l.live != nil || Date().timeIntervalSince(last)>=15 {l.catchUp();last=Date()}
-                do{try await Task.sleep(for:.milliseconds(playing ? 200:1000))}catch{break}
+                var wait=l.live?.phase=="playing" ? 0.2:1.0
+                if let game=l.live,game.phase=="playing",game.elapsed != lastElapsed {
+                    // Match seconds left in the movement, in real seconds at this speed,
+                    // plus a little so the engine has reached the next movement.
+                    let left=(game.motion.end-game.elapsed)/max(1,game.speed ?? 1)
+                    if left>0 {wait=min(wait,max(0.03,left+0.01))}
+                }
+                lastElapsed=l.live?.elapsed ?? -1
+                do{try await Task.sleep(for:.seconds(wait))}catch{break}
             }
         }
     }

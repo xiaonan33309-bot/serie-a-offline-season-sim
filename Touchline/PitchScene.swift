@@ -15,10 +15,40 @@ final class PitchScene:SKScene{
     private var shirtTextures:[String:SKTexture]=[:]
     private var fieldBaked=false
     private var flightStart=CGPoint.zero,flightEnd=CGPoint.zero
-    private var playerPaths:[(id:String,node:SKNode,from:CGPoint,dx:CGFloat,dy:CGFloat)]=[]
+    /// One marker's run through the rest of a movement: a curve that leaves in the
+    /// direction the player was already running and reaches the movement's end point.
+    private struct Run {
+        let id:String,node:SKNode,start,end:CGPoint,leave,arrive:CGVector
+        /// Share of the remaining movement the run takes; a receiver arrives with the ball.
+        let share:CGFloat
+        /// Match seconds the curve covers.
+        let span:Double
+        /// Position and velocity (scene points per match second) at local progress u.
+        func at(_ u:CGFloat)->(CGPoint,CGVector) {
+            let s=min(1,max(0,u/share))
+            if s>=1 {return (end,share<1 ? .zero:CGVector(dx:arrive.dx/CGFloat(span),dy:arrive.dy/CGFloat(span)))}
+            let s2=s*s,s3=s2*s
+            let a=2*s3-3*s2+1,b=s3-2*s2+s,c = -2*s3+3*s2,d=s3-s2
+            let da=6*s2-6*s,db=3*s2-4*s+1,dc = -6*s2+6*s,dd=3*s2-2*s
+            let point=CGPoint(x:a*start.x+b*leave.dx+c*end.x+d*arrive.dx,y:a*start.y+b*leave.dy+c*end.y+d*arrive.dy)
+            let k=1/CGFloat(span)
+            return (point,CGVector(dx:(da*start.x+db*leave.dx+dc*end.x+dd*arrive.dx)*k,dy:(da*start.y+db*leave.dy+dc*end.y+dd*arrive.dy)*k))
+        }
+    }
+    private var playerPaths:[Run]=[]
+    private let shadow=SKShapeNode(ellipseOf:CGSize(width:10,height:6))
+    private var ghosts:[SKShapeNode]=[]
+    private var trail:[CGPoint]=[]
     /// Share of the current movement already played when its paths were set up.
     private var anchor=0.0
-    override init(){super.init(size:CGSize(width:660,height:438));scaleMode = .aspectFit;backgroundColor=UIColor(red:0.09,green:0.29,blue:0.21,alpha:1);addChild(field);addChild(players);ball.zPosition=4;ball.fillColor = .white;ball.strokeColor = .black;ball.lineWidth=1.5;addChild(ball);drawField()}
+    override init(){super.init(size:CGSize(width:660,height:438));scaleMode = .aspectFit;backgroundColor=UIColor(red:0.09,green:0.29,blue:0.21,alpha:1);addChild(field);addChild(players);ball.zPosition=4;ball.fillColor = .white;ball.strokeColor = .black;ball.lineWidth=1.5;addChild(ball);drawField();dressBall()}
+    private func dressBall(){
+        shadow.fillColor=UIColor(white:0,alpha:0.35);shadow.strokeColor = .clear;shadow.zPosition=3;addChild(shadow)
+        // A short fading trail behind fast balls (shots, long passes).
+        ghosts=(0..<3).map{i in
+            let ghost=SKShapeNode(circleOfRadius:4.2-CGFloat(i)*0.8);ghost.fillColor=UIColor(white:1,alpha:0.32-CGFloat(i)*0.09);ghost.strokeColor = .clear;ghost.zPosition=3.5;ghost.isHidden=true;addChild(ghost);return ghost
+        }
+    }
     required init?(coder:NSCoder){nil}
     override func didMove(to view:SKView){
         guard !fieldBaked,let texture=view.texture(from:field,crop:CGRect(origin:.zero,size:size)) else{return}
@@ -85,7 +115,11 @@ final class PitchScene:SKScene{
             }
             let holder=SKSpriteNode(texture:texture,color:.white,size:size)
             let label=SKLabelNode(fontNamed:"AvenirNext-Heavy");label.fontSize=17;label.text=String(p.number);label.fontColor=(r*0.299+g*0.587+b*0.114)>0.59 ? .black:.white
-            label.horizontalAlignmentMode = .center;label.verticalAlignmentMode = .center;holder.addChild(label);players.addChild(holder);markers[p.id]=holder
+            label.horizontalAlignmentMode = .center;label.verticalAlignmentMode = .center;holder.addChild(label)
+            // A small arrow on the rim shows which way the player is running.
+            let arrow=UIBezierPath();arrow.move(to:CGPoint(x:-3,y:-4.5));arrow.addLine(to:CGPoint(x:4,y:0));arrow.addLine(to:CGPoint(x:-3,y:4.5));arrow.close()
+            let facing=SKShapeNode(path:arrow.cgPath);facing.name="facing";facing.fillColor = .white;facing.strokeColor=UIColor(white:0,alpha:0.5);facing.lineWidth=0.8;facing.isHidden=true;holder.addChild(facing)
+            players.addChild(holder);markers[p.id]=holder
         }
         var m=game.motion
         // A replay update that still names the movement before the one already drawn
@@ -99,21 +133,40 @@ final class PitchScene:SKScene{
         render(at:elapsed,step:0)
     }
     private func start(_ m:Movement,at now:Double){
+        // How fast each player was running when the new movement takes over.
+        var running:[String:CGVector]=[:]
+        if let old=movement {
+            let u=CGFloat(local((now-old.begin)/max(0.01,old.end-old.begin)))
+            for run in playerPaths {running[run.id]=run.at(u).1}
+        }
         movement=m
         let duration=max(0.01,m.end-m.begin)
         // Each marker continues from where its path had reached, so an update that arrives
         // late or early never makes it jump; it covers the rest of the movement.
         anchor=max(0,min(0.95,(now-m.begin)/duration))
+        let remaining=duration*max(0.05,1-anchor)
+        let catchAt=((m.delay+m.travel)/duration-anchor)/max(0.05,1-anchor)
         playerPaths=zip(m.from,m.to).compactMap{a,b in
             guard let node=markers[b.id] else{return nil}
             let source=pt(a.x,a.y),to=pt(b.x,b.y)
             let from=targets[b.id] ?? CGPoint(x:source.x+(to.x-source.x)*anchor,y:source.y+(to.y-source.y)*anchor)
-            return (b.id,node,from,to.x-from.x,to.y-from.y)
+            // The receiver times the run to meet the ball and slows to take it;
+            // everyone else keeps running through the end point into the next movement.
+            let receives=b.id==m.receiverID && catchAt<1
+            let share=receives ? CGFloat(max(0.2,catchAt)):1
+            let span=remaining*Double(share)
+            let chord=CGVector(dx:to.x-from.x,dy:to.y-from.y),length=hypot(chord.dx,chord.dy)
+            var leave=running[b.id].map{CGVector(dx:$0.dx*CGFloat(span),dy:$0.dy*CGFloat(span))} ?? chord
+            // A short run cannot carry a long sprint into it: cap the start speed so the
+            // curve never loops past its end point.
+            let cap=1.5*length+6,size=hypot(leave.dx,leave.dy)
+            if size>cap {leave=CGVector(dx:leave.dx*cap/size,dy:leave.dy*cap/size)}
+            let arrive=receives ? CGVector(dx:chord.dx*0.3,dy:chord.dy*0.3):chord
+            return Run(id:b.id,node:node,start:from,end:to,leave:leave,arrive:arrive,share:share,span:max(0.01,span))
         }
         func marker(_ id:String?,at second:Double)->CGPoint? {
-            guard let id,let node=markers[id],let path=playerPaths.first(where:{$0.node===node}) else{return nil}
-            let u=CGFloat(local(second/duration))
-            return CGPoint(x:path.from.x+path.dx*u,y:path.from.y+path.dy*u)
+            guard let id,let run=playerPaths.first(where:{$0.id==id}) else{return nil}
+            return run.at(CGFloat(local(second/duration))).0
         }
         flightStart=marker(m.sourceID,at:m.delay) ?? pt(m.ballFrom.x,m.ballFrom.y)
         flightEnd=marker(m.receiverID,at:m.delay+m.travel) ?? pt(m.ballTo.x,m.ballTo.y)
@@ -137,38 +190,67 @@ final class PitchScene:SKScene{
     private func render(at now:Double,step:TimeInterval){
         guard let m=movement else{return}
         shown=now
-        // Each movement runs at constant speed toward its end point. Every few seconds a
-        // new movement turns players onto a new line. The drawn marker chases its path
-        // point like a body with momentum (a critically damped spring, as games use for
-        // character motion): it speeds up, slows down and runs a curve into each turn,
-        // with no step in speed or direction. Paused or still pitches show the exact
-        // positions.
-        let t=CGFloat(local((now-m.begin)/max(0.01,m.end-m.begin)))
-        let smooth=CGFloat(0.22/max(1,playbackRate).squareRoot())
+        // Each run is a curve that starts in the direction the player was already going.
+        // The drawn marker then chases its run point like a body with momentum (a
+        // critically damped spring, as games use for character motion): it speeds up,
+        // slows down and rounds off whatever corner is left, with no step in speed or
+        // direction. Paused or still pitches show the exact positions.
+        let u=CGFloat(local((now-m.begin)/max(0.01,m.end-m.begin)))
+        let smooth=CGFloat(0.15/max(1,playbackRate).squareRoot())
         let omega=2/smooth,x=omega*CGFloat(step)
         let decay=1/(1+x+0.48*x*x+0.235*x*x*x)
-        for path in playerPaths {
-            let target=CGPoint(x:path.from.x+path.dx*t,y:path.from.y+path.dy*t)
-            targets[path.id]=target
-            let drawn=path.node.position
+        for run in playerPaths {
+            let target=run.at(u).0
+            targets[run.id]=target
+            let drawn=run.node.position
             // Kick-offs and substitutions place players afresh: no glide across the pitch.
             if playbackRate==0 || drawn == .zero || hypot(target.x-drawn.x,target.y-drawn.y)>90 {
-                path.node.position=target;velocities[path.id]=CGVector.zero;continue
+                run.node.position=target;velocities[run.id]=CGVector.zero;continue
             }
-            let v=velocities[path.id] ?? .zero
+            let v=velocities[run.id] ?? .zero
             let cx=drawn.x-target.x,cy=drawn.y-target.y
             let tx=(v.dx+omega*cx)*CGFloat(step),ty=(v.dy+omega*cy)*CGFloat(step)
-            velocities[path.id]=CGVector(dx:(v.dx-omega*tx)*decay,dy:(v.dy-omega*ty)*decay)
-            path.node.position=CGPoint(x:target.x+(cx+tx)*decay,y:target.y+(cy+ty)*decay)
+            let next=CGVector(dx:(v.dx-omega*tx)*decay,dy:(v.dy-omega*ty)*decay)
+            velocities[run.id]=next
+            run.node.position=CGPoint(x:target.x+(cx+tx)*decay,y:target.y+(cy+ty)*decay)
+            // Running faster than about 1 m/s shows the arrow; standing players hide it.
+            if let facing=run.node.childNode(withName:"facing"),step>0 {
+                let pace=hypot(next.dx,next.dy)/CGFloat(playbackRate)
+                facing.isHidden=pace<6
+                if pace>=6 {let angle=atan2(next.dy,next.dx);facing.zRotation=angle;facing.position=CGPoint(x:cos(angle)*17,y:sin(angle)*17)}
+            }
         }
         let raw=max(0,min(1,(now-m.begin-m.delay)/max(0.1,m.travel)))
-        if raw==0,let source=m.sourceID,let node=markers[source] {ball.position=node.position;return}
-        if raw==1,let receiver=m.receiverID,let node=markers[receiver] {ball.position=node.position;return}
-        // The ball leaves the passer's drawn marker and lands on the receiver's, so it
-        // never jumps at either end of a pass.
-        if launch==nil {launch=m.sourceID.flatMap{markers[$0]?.position} ?? flightStart}
-        let from=launch ?? flightStart,to=m.receiverID.flatMap{markers[$0]?.position} ?? flightEnd
-        ball.position=CGPoint(x:from.x+(to.x-from.x)*raw,y:from.y+(to.y-from.y)*raw)
+        var ground:CGPoint,height:CGFloat=0,fast=false
+        if raw==0,let source=m.sourceID,let node=markers[source] {ground=node.position;launch=nil}
+        else if raw==1,let receiver=m.receiverID,let node=markers[receiver] {ground=node.position}
+        else {
+            // The ball leaves the passer's drawn marker and lands on the receiver's, so it
+            // never jumps at either end of a pass. Long balls rise in an arc (the ball
+            // grows and its shadow stays on the grass); fast ones leave a short trail.
+            if launch==nil {launch=m.sourceID.flatMap{markers[$0]?.position} ?? flightStart}
+            let from=launch ?? flightStart,to=m.receiverID.flatMap{markers[$0]?.position} ?? flightEnd
+            ground=CGPoint(x:from.x+(to.x-from.x)*raw,y:from.y+(to.y-from.y)*raw)
+            let length=hypot(to.x-from.x,to.y-from.y)
+            if raw>0 && raw<1 {
+                height=4*min(36,max(0,(length-120)*0.15))*CGFloat(raw*(1-raw))
+                fast=Double(length)/max(0.1,m.travel)>150
+            }
+        }
+        ball.position=CGPoint(x:ground.x,y:ground.y+height)
+        ball.setScale(1+height/70)
+        shadow.position=ground
+        shadow.alpha=1-min(0.6,height/60)
+        if fast && playbackRate>0 {
+            trail.append(ball.position);if trail.count>8 {trail.removeFirst(trail.count-8)}
+            for (i,ghost) in ghosts.enumerated() {
+                let k=trail.count-1-(i+1)*2
+                ghost.isHidden=k<0
+                if k>=0 {ghost.position=trail[k]}
+            }
+        } else {
+            trail.removeAll();for ghost in ghosts {ghost.isHidden=true}
+        }
     }
 }
 @MainActor private final class PitchOwner:ObservableObject{let scene=PitchScene()}

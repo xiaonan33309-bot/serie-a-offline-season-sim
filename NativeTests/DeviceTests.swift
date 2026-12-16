@@ -1105,7 +1105,7 @@ extension DeviceTests {
         XCTAssertEqual(beforeKickoff.nextFixture?.id, fixture.id)
         XCTAssertEqual(beforeKickoff.gate(fixture),"open")
         try await captureStoreScreen("Flow-02-Matchday",view:RootView(),store:beforeKickoff,display:beforeKickoff.display,
-                                     viewport:phone, embedsNavigation:false)
+                                     viewport:phone, embedsNavigation:false, captureMatchdayMotion:true)
         try await captureStoreScreen("Flow-03-Lineup",view:LineupView(club:clubs[0],fixtureID:fixture.id),store:beforeKickoff,display:beforeKickoff.display,viewport:phone)
         try await captureStoreScreen("Flow-04-Kickoff",view:FixtureView(id:fixture.id),store:beforeKickoff,display:beforeKickoff.display,viewport:phone)
         try db.reserve(fixture.id, at: start, kickoff: kickoff, state: initial)

@@ -49,6 +49,8 @@ final class PitchScene:SKScene{
     private var shown = -Double.infinity
     private var lastFrame:TimeInterval?
     private var launch:CGPoint?
+    /// Each drawn marker's own velocity, in scene points per real second.
+    private var velocities:[String:CGVector]=[:]
     func receive(_ game:LiveGame,rate:Double=1,lookup:((Double)->Movement)?=nil){
         self.lookup=lookup
         let now=ProcessInfo.processInfo.systemUptime
@@ -59,9 +61,9 @@ final class PitchScene:SKScene{
         if playbackRate>0,behind>0,behind<1 {elapsed=shown} else {elapsed=game.elapsed}
         stamp=now
         let colors=game.teams.map(\.kit)
-        if kits != colors{players.removeAllChildren();markers.removeAll();shirtByPlayer.removeAll();shirtTextures.removeAll();targets.removeAll();kits=colors}
+        if kits != colors{players.removeAllChildren();markers.removeAll();shirtByPlayer.removeAll();shirtTextures.removeAll();targets.removeAll();velocities.removeAll();kits=colors}
         let ids=Set(game.motion.to.map(\.id))
-        for id in Array(markers.keys) where !ids.contains(id){markers.removeValue(forKey:id)?.removeFromParent();shirtByPlayer[id]=nil;targets[id]=nil}
+        for id in Array(markers.keys) where !ids.contains(id){markers.removeValue(forKey:id)?.removeFromParent();shirtByPlayer[id]=nil;targets[id]=nil;velocities[id]=nil}
         for p in game.motion.to {
             let shirt=Shirt(side:p.side,number:p.number,keeper:p.keeper)
             guard shirtByPlayer[p.id] != shirt else{continue}
@@ -136,19 +138,28 @@ final class PitchScene:SKScene{
         guard let m=movement else{return}
         shown=now
         // Each movement runs at constant speed toward its end point. Every few seconds a
-        // new movement turns players onto a new line; the drawn marker eases onto it over
-        // a fraction of a second instead of turning on the spot. Paused or still pitches
-        // show the exact positions.
+        // new movement turns players onto a new line. The drawn marker chases its path
+        // point like a body with momentum (a critically damped spring, as games use for
+        // character motion): it speeds up, slows down and runs a curve into each turn,
+        // with no step in speed or direction. Paused or still pitches show the exact
+        // positions.
         let t=CGFloat(local((now-m.begin)/max(0.01,m.end-m.begin)))
-        let lag=0.12/max(1,playbackRate).squareRoot()
-        let follow=playbackRate>0 ? CGFloat(1-exp(-step/lag)):1
+        let smooth=CGFloat(0.22/max(1,playbackRate).squareRoot())
+        let omega=2/smooth,x=omega*CGFloat(step)
+        let decay=1/(1+x+0.48*x*x+0.235*x*x*x)
         for path in playerPaths {
             let target=CGPoint(x:path.from.x+path.dx*t,y:path.from.y+path.dy*t)
             targets[path.id]=target
             let drawn=path.node.position
             // Kick-offs and substitutions place players afresh: no glide across the pitch.
-            let far=hypot(target.x-drawn.x,target.y-drawn.y)>90
-            path.node.position=drawn == .zero || far ? target:CGPoint(x:drawn.x+(target.x-drawn.x)*follow,y:drawn.y+(target.y-drawn.y)*follow)
+            if playbackRate==0 || drawn == .zero || hypot(target.x-drawn.x,target.y-drawn.y)>90 {
+                path.node.position=target;velocities[path.id]=CGVector.zero;continue
+            }
+            let v=velocities[path.id] ?? .zero
+            let cx=drawn.x-target.x,cy=drawn.y-target.y
+            let tx=(v.dx+omega*cx)*CGFloat(step),ty=(v.dy+omega*cy)*CGFloat(step)
+            velocities[path.id]=CGVector(dx:(v.dx-omega*tx)*decay,dy:(v.dy-omega*ty)*decay)
+            path.node.position=CGPoint(x:target.x+(cx+tx)*decay,y:target.y+(cy+ty)*decay)
         }
         let raw=max(0,min(1,(now-m.begin-m.delay)/max(0.1,m.travel)))
         if raw==0,let source=m.sourceID,let node=markers[source] {ball.position=node.position;return}

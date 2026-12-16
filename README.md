@@ -4,7 +4,7 @@ A single-player iPhone football manager for Italy's 2026/27 Serie A season. Choo
 
 ## Matchday
 
-- Follow the real schedule for all 20 clubs, 38 rounds and 380 fixtures. The bundled snapshot includes 613 player records. The schedule displays kickoff in the device's time zone.
+- Follow the real schedule for all 20 clubs, 38 rounds and 380 fixtures. The bundled snapshot includes 623 player records. The schedule displays kickoff in the device's time zone.
 - Simulate any fixture at any time: before the real kickoff, after the real match or while offline. Each fixture has exactly one local attempt. Fixtures of your club put you in charge; any other fixture can be watched with both sides managed by the computer. A paused simulation can be resumed whenever you return.
 - Every fixture shows a pre-match forecast: home win, draw and away win probabilities, expected goals for both sides and the likeliest scores. The forecast comes from dynamic attack and defence ratings that are rebuilt after every new result, and the match engine is calibrated so that simulated scores follow the same expected goals. Season → Power ranks all 20 clubs by these ratings.
 - Select a formation, starters and substitutes from eligible players. The pitch shows their shirt numbers and kit colours. The commentary identifies the players in English, Simplified Chinese, Traditional Chinese or Japanese. Language follows the system by default and can be changed in Settings.

@@ -29,7 +29,10 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node Tools/build-availability.mjs
+      # Nothing is published unless the engine and data tests pass with the new list.
+      - run: npm test
       - name: Publish
         run: |
           git add Models

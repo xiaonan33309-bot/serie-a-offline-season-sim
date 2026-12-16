@@ -225,6 +225,18 @@ struct DataUpdateLabel:View {
                 Text(date,format:.dateTime.year().month().day().hour().minute())
             }
         }
+        // Versions of the downloadable model data in use, and any download refused on the last check.
+        LabeledContent(l.tr("比赛模型","Match model","試合モデル"),value:String(l.policyVersionInUse))
+        if let version=l.playerRatings?.version {
+            LabeledContent(l.tr("球员评分","Player ratings","選手評価"),value:String(version))
+        }
+        if let version=l.availability?.version {
+            LabeledContent(l.tr("伤停名单","Injuries & suspensions","負傷・出場停止"),value:String(version))
+        }
+        if let issue=l.modelUpdateIssue {
+            LabeledContent(l.tr("未能更新","Not updated","更新できませんでした"),value:issue)
+                .foregroundStyle(.secondary)
+        }
     }
 }
 enum FootballDataAction {

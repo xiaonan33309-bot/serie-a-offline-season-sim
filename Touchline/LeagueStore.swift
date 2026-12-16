@@ -98,6 +98,8 @@ final class LeagueStore: ObservableObject {
     /// refreshes in between still follow quickUpdateInterval and the daily full pass.
     static let quickUpdateInterval: Double = 600
     static let reopenInterval: Double = 60
+    /// Fewest players an open squad file may list for a club before its current squad is kept.
+    static let minimumOpenSquad = 18
     static let fullUpdateInterval: Double = 86_400
     @Published var syncing=false
     @Published private(set) var localPlayerID: String?
@@ -540,7 +542,11 @@ final class LeagueStore: ObservableObject {
                 var fresh:[Player]=[]
                 for club in clubList {
                     let team:[Player]=try vm.call("Feeds","openPlayers",[club.id,raw,old])
-                    let previous=Dictionary(current.filter{$0.club==club.id}.map{($0.id,$0)},uniquingKeysWith:{a,_ in a})
+                    let previousTeam=current.filter{$0.club==club.id}
+                    // A club the new file lists with too few players (a partial source) keeps its
+                    // current squad, so its fixtures can still field eleven.
+                    if team.count<Self.minimumOpenSquad && previousTeam.count>team.count {fresh+=previousTeam;continue}
+                    let previous=Dictionary(previousTeam.map{($0.id,$0)},uniquingKeysWith:{a,_ in a})
                     fresh+=team.map{new in
                         guard var known=previous[new.id] else{return new}
                         known.source=new.source;known.revision=new.revision;known.number=new.number
@@ -719,12 +725,20 @@ final class LeagueStore: ObservableObject {
     static let policyKey="match-policy-v1"
     static let ratingsKey="player-ratings-v1"
     static let availabilityKey="availability-v1"
+    /// Version of the match policy in use (bundled or downloaded), shown in Settings → Sync details.
+    var policyVersionInUse:Int {vm?.policyVersion ?? 0}
+    /// The downloadable updates that failed or were refused on the last check ("policy 17",
+    /// "ratings 20261222", "availability …", or "manifest"); nil when the last check had no failure.
+    @Published private(set) var modelUpdateIssue:String?
     /// Each open checks whether a newer trained match policy or newer player ratings
     /// have been published. Each is verified (hash, format; for the policy, known
     /// parameters in safe ranges) before it replaces the bundled or previously
     /// downloaded one; offline, the last good copy keeps working.
     func checkPolicyUpdate() async {
-        guard let vm,let db,online==true,let manifest=try? await matchSources.policyManifest() else{return}
+        guard let vm,let db,online==true else{return}
+        guard let manifest=try? await matchSources.policyManifest() else{modelUpdateIssue="manifest";return}
+        var issues:[String]=[]
+        defer{modelUpdateIssue=issues.isEmpty ? nil:issues.joined(separator:", ")}
         let verified={(entry:ModelManifest.Entry) async throws -> Data in
             let data=try await self.matchSources.download(entry.url)
             guard SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined()==entry.sha256 else{throw GameError.message("policy")}
@@ -735,7 +749,7 @@ final class LeagueStore: ObservableObject {
                 let text=String(decoding:try await verified(entry),as:UTF8.self)
                 guard try vm.applyPolicy(text)==entry.version else{throw GameError.message("policy")}
                 try db.set(Self.policyKey,text)
-            } catch {}
+            } catch {issues.append("policy \(entry.version)")}
         }
         if let entry=manifest.availability,entry.version>(availability?.version ?? 0) {
             do {
@@ -746,7 +760,7 @@ final class LeagueStore: ObservableObject {
                 try db.set(Self.availabilityKey,String(decoding:data,as:UTF8.self))
                 availability=file
                 seasonSquadCache.removeAll()
-            } catch {}
+            } catch {issues.append("availability \(entry.version)")}
         }
         if let entry=manifest.players,entry.version>(playerRatings?.version ?? 0) {
             do {
@@ -758,7 +772,7 @@ final class LeagueStore: ObservableObject {
                 try db.set(Self.ratingsKey,String(decoding:data,as:UTF8.self))
                 playerRatings=file
                 applyPlayerRatings()
-            } catch {}
+            } catch {issues.append("ratings \(entry.version)")}
         }
     }
     /// Real injuries and suspensions, downloaded on every open when a newer list is published.
@@ -766,13 +780,15 @@ final class LeagueStore: ObservableObject {
     private func loadAvailability(_ db:Database) {
         availability=(try? db.get(Self.availabilityKey,as:String.self)).flatMap{$0}.flatMap{try? JSONDecoder().decode(AvailabilityFile.self,from:Data($0.utf8))}
     }
+    /// One parser for every player's lookup (realAbsence runs for each player of each squad).
+    private static let isoDate=ISO8601DateFormatter()
     /// A published list says who is out now: it covers fixtures from a day before it was made
     /// until the player's expected return, or ten days ahead when no return date is given.
     func realAbsence(_ p:Player,kickoff:Double?)->(String,Double?)? {
         guard let file=availability,let e=file.players[p.id] ?? p.qid.flatMap({file.players[$0]}),
               e.status=="out" || e.status=="suspended",
-              let made=ISO8601DateFormatter().date(from:file.generatedAt)?.timeIntervalSince1970 else{return nil}
-        let until=e.until.flatMap{ISO8601DateFormatter().date(from:$0+"T00:00:00Z")?.timeIntervalSince1970}
+              let made=Self.isoDate.date(from:file.generatedAt)?.timeIntervalSince1970 else{return nil}
+        let until=e.until.flatMap{Self.isoDate.date(from:$0+"T00:00:00Z")?.timeIntervalSince1970}
         if let kickoff {
             guard kickoff>=made-86400,kickoff<(until ?? made+10*86400) else{return nil}
         }

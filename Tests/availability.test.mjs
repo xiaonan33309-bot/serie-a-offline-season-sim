@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readers,match,combine} from '../Tools/build-availability.mjs';
+import {readers,match,combine,usableSource} from '../Tools/build-availability.mjs';
 
 // Shapes of the three public lists as the Actions probe saw them on 2026-12-13 (trimmed).
 const soccernews='<table><tr data-player="khéphren thuram" data-club="JUVENTUS" data-club-name="Juventus" data-position="MF" data-status="OUT" data-search="x"><td>Khéphren Thuram</td><td><time datetime="2026-08-28">28 Aug</time></td></tr></table>';
@@ -23,4 +23,12 @@ test('injury lists are read and matched to the squads', ()=>{
 test('ambiguous names are left out rather than guessed', ()=>{
   assert.equal(match('Thuram'),null);
   assert.equal(match('Lautaro Martinez')?.club,'INT');
+});
+
+test('a source is combined only while its page still parses into matched squad players', () => {
+  assert.equal(usableSource({rows:40,matched:36}),true);
+  assert.equal(usableSource({rows:9,matched:9}),false);
+  assert.equal(usableSource({rows:40,matched:20}),false);
+  assert.equal(usableSource({skipped:403}),false);
+  assert.equal(usableSource(undefined),false);
 });

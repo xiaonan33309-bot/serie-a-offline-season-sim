@@ -1105,9 +1105,10 @@ function ratedLineup(players,ids,shape){
 // with the most real league minutes this season; each carries his share of the club's minutes
 // (x 11, so an ever-present player counts 1). The share of regulars not in the starting eleven,
 // whether injured, suspended or rested, lowers the side's goals and raises its opponent's,
-// measured from the typical real side (centre: about 1.9 regulars' worth missing per match).
-// Fitted on the five 2017/18 Wyscout leagues with leave-one-league-out validation
-// (Tools/fit-availability.py): 1X2 log loss .966 -> .952; Serie A replay agrees.
+// measured from the typical real side (centre: about 2.25 regulars' worth missing per match).
+// Fitted walk-forward (minutes before kickoff only, as here) on the five 2017/18 Wyscout leagues
+// with leave-one-league-out validation (Tools/fit-availability.py): a small effect, log loss
+// .9690 -> .9684. The larger policy-15 values came from whole-season minutes (future matches).
 function missingRegulars(players,ids){
   const minutes=p=>Math.max(0,(p.pregameStats??p.stats)?.minutes??0);
   const total=players.reduce((a,p)=>a+minutes(p),0);

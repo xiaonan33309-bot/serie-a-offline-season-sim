@@ -38,3 +38,22 @@ Main: RPS .1879, log loss .9142 (forecast alone .1904 / .9228).
 The FotMob match-rating "gain" disappears once marks are taken only from earlier rounds,
 so it was leakage. Per-round Fantacalcio marks are now kept in Tools/web-evidence.json
 (`marks: [[round, mark], ...]`) for later tests.
+
+## Missing regulars refitted walk-forward (2026-12-16, policy 16)
+
+`python3 Tools/fit-availability.py WY_DIR` now builds the regulars from minutes before kickoff
+(what the app has). Five leagues, leave-one-league-out, 1,678 matches:
+
+| availability | log loss | RPS |
+|---|---|---|
+| none | .9690 | .1952 |
+| policy 15 (-.067 / +.088, centre 1.925, fitted on whole-season minutes) | .9743 | .1970 |
+| walk-forward refit (-.013 / +.018, centre 2.25) | .9684 | .1951 |
+
+Refit vs policy 15: log loss -.0058 ± .0030, RPS -.0019 ± .0012. Policy 15's coefficients on
+pre-match minutes were worse than no factor at all.
+
+This season (148 matches): plan layer RPS .1879 -> .1869 (-.0010 ± .0036), log loss .9142 -> .9110.
+Full simulation, real elevens, 48 runs per match: RPS .1827 -> .1868 (+.0042 ± .0059), log loss
+.9122 -> .9337 (+.0215 ± .0296): within the noise, and policy 15 was selected with this season's
+replay as its guard, so this season favours it.

@@ -457,7 +457,7 @@ final class LeagueStore: ObservableObject {
     }
     func refresh(channel:DataUpdateChannel) async {
         guard let vm,let db,let initial=book else{return}
-        if channel == .cached {await startOtherGames();return}
+        if channel == .cached {return}
         guard !syncing else{return}
         syncing=true;defer{syncing=false}
         let clubList=initial.clubs
@@ -625,7 +625,6 @@ final class LeagueStore: ObservableObject {
         }
         do {if publicOK || licensedOK {try recordUpdate(channel)};try db.set("source-status",sourceState);try persist()}catch{notice=error.localizedDescription}
         catchUp()
-        await startOtherGames()
     }
     static func revisions(_ tree: [Payload])->[Int:String] {
         var out:[Int:String]=[:]
@@ -976,14 +975,6 @@ final class LeagueStore: ObservableObject {
             let players=roles.map{["id":$0.key,"role":$0.value]}
             return try vm.call("Engine","reshape",[old,new,try ids.object(),players,(layout as Any?) ?? NSNull()])
         }catch{notice=error.localizedDescription;return ids}
-    }
-    private func startOtherGames() async {
-        guard !clubID.isEmpty else{return}
-        for f in book?.fixtures ?? [] where f.status=="scheduled" && f.home != clubID && f.away != clubID {
-            let t=now
-            guard !opening,let kickoff=f.kickoff,kickoff>t,kickoff-t<=86400,gate(f)=="open" else{continue}
-            await start(f.id,interactive:false)
-        }
     }
     private func recent(_ src:FootballSource,_ club:String,before time:Double,base:[Player]) async throws -> [PastTeamReport] {
         guard let vm,let db else{throw GameError.message("coverage")}

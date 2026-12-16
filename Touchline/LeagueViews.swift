@@ -799,7 +799,7 @@ struct SettingsView:View{
             }
             Section{
                 AutoUpdateStatus()
-                Toggle(l.tr("查看赛季新闻时更新","Refresh news when viewing Season news","シーズンニュースを開いたときに更新"),isOn:$showNews)
+                Toggle(l.tr("显示意甲新闻","Show Serie A news","セリエAニュースを表示"),isOn:$showNews)
                 DataChoiceButton(action:.refresh){
                     HStack { Text(l.tr("立即更新","Update now","今すぐ更新")); Spacer(); if l.syncing || l.autoUpdating { ProgressView() } }
                 }.disabled(l.syncing || l.autoUpdating)

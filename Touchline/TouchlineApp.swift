@@ -344,7 +344,9 @@ struct Matchday:View {
                 let watch=ScheduleWatch(club:team.id,boundaries:boundaries,lastSync:l.lastSync,active:phase == .active)
                 let upcoming=l.upcomingFixtures(for:team.id,at:matchTime ?? l.now)
                 let active=l.returnableMatches.compactMap{l.fixture($0.id)}.filter{$0.home==team.id || $0.away==team.id}
-                let featured=active.first ?? upcoming.first
+                // The next fixture still to play leads: one already simulated stays in the
+                // upcoming list instead of hiding the next start behind its result.
+                let featured=active.first ?? upcoming.first{f in !l.saved.contains{$0.id==f.id}} ?? upcoming.first
                 let pinned=Set(active.map(\.id)).union([featured?.id].compactMap{$0})
                 let following=Array(upcoming.lazy.filter{!pinned.contains($0.id)}.prefix(3))
                 let hasResults=fixtures.contains{$0.status=="final" && $0.score?.count==2}
@@ -919,7 +921,7 @@ struct FixtureView:View{
                     if f.status=="scheduled",managed,!l.saved.contains(where:{$0.id==id}),!l.matches.contains(where:{$0.id==id}) {
                         DisclosureGroup(l.tr("赛前资料","Pre-match data","試合前データ")) {
                             VStack(alignment:.leading,spacing:6){
-                                Text(l.tr("可使用本机资料或选择更新来源。公开赛程和名单未核验伤病及停赛。","Use this iPhone’s data or choose a source to refresh. Public fixtures and squads do not verify injuries or suspensions.","端末にあるデータで開始するか、更新する提供元を選べます。公開日程と名簿ではけが・出場停止は未確認です。"))
+                                Text(l.tr("比赛用本机最新同步的数据开始：真实伤停名单和真实红黄牌停赛会自动排除对应球员。","The match starts from the latest data synced to this iPhone. Players on the real injury and suspension list, or banned by real bookings, are left out automatically.","端末に最後に同期したデータで開始します。実際の負傷・出場停止リストと実際の警告による出場停止の選手は自動で外れます。"))
                                 DataUpdateLabel()
                             }.font(.footnote).foregroundStyle(Ink.quiet)
                         }.card()

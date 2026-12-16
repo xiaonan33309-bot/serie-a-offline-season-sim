@@ -87,14 +87,12 @@ struct MatchRoom:View{
         }
         .interactiveDismissDisabled(matchDisplay.game.map{l.canControl($0)} ?? false)
         .confirmationDialog(l.tr("退出这场模拟？","Leave this match?","試合を退出しますか？"),isPresented:$confirmExit,titleVisibility:.visible){
-            Button(l.tr("退出比赛","Leave match","試合を退出"),role:.destructive){l.leaveGame()}
+            Button(l.tr("暂停并退出","Pause and leave","一時停止して退出")){l.leaveGame()}
             Button(l.tr("继续比赛","Keep playing","試合を続ける"),role:.cancel){}
         }message:{
-            if let id=matchDisplay.game?.fixture,let kickoff=l.fixture(id)?.kickoff,kickoff>l.now{
-                Text(l.tr("比分和阵容将暂停在当前时刻。请在真实开球前回来续赛。","Your score and lineups will be held. Return before real kickoff to resume.","現在のスコアと布陣を保存します。実際のキックオフ前に再開してください。"))
-            }else{
-                Text(l.tr("真实开球时间已过，现在退出会作废这场模拟。","Real kickoff has passed. Leaving now discards this unfinished match.","実際のキックオフを過ぎました。退出するとこの試合は無効になります。"))
-            }
+            // Leaving always pauses the match (LeagueStore.leaveGame), before or after the
+            // real kickoff: it can be resumed from Matchday or Fixtures at any time.
+            Text(l.tr("比分、阵容和比赛时间会停在当前时刻，之后可以随时在比赛日或赛程里继续。","The score, lineups and match clock are held where they are. Resume any time from Matchday or Fixtures.","現在のスコア・布陣・試合時間を保存します。マッチデーまたは日程からいつでも再開できます。"))
         }
         .sheet(item:$panel){entry in
             if let g=matchDisplay.game{

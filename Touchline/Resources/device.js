@@ -153,6 +153,31 @@ g.Device={
     deadlines.set(source,end);return end;
   },
   forecast,
+  // Play the rest of a match at once: match time jumps past any possible full time and the
+  // engine plays every remaining event now. The result is recorded as ending at this moment.
+  finishNow(id,now){
+    const s=sessions.get(id);
+    if(!s||s.pausedAt!=null)throw Error('paused');
+    if(s.hold!=null)g.Device.hold(id,now,false);
+    if(s.phase!=='final'&&s.phase!=='abandoned'){
+      // Nobody is on the touchline for the rest: the assistant makes the planned changes.
+      s.autoManage=true;
+      const end=s.start+4*60*60;
+      s.pace={speed:s.pace?.speed??1,wall:now-(end-s.start),sim:s.start};
+      Engine.advance(s,end);
+      if(s.phase==='final'||s.phase==='abandoned')s.endedAt=Math.min(now,s.endedAt??now);
+    }
+    commands.set(s,(commands.get(s)||0)+1);deadlines.delete(s);
+    return {phase:s.phase,score:s.score};
+  },
+  // The manager hands the side to the assistant (the match runs in the background): the
+  // engine then makes the same planned substitutions it makes for a computer side.
+  autoManage(id,now,on){
+    const [s,at]=sessionAt(id,now);
+    if(on)s.autoManage=true;else delete s.autoManage;
+    commands.set(s,(commands.get(s)||0)+1);deadlines.delete(s);
+    return brief(s,at);
+  },
   command(id,now,side,kind,value){
     const [s,at]=sessionAt(id,now);
     if(s.pausedAt!=null||![0,1].includes(side))throw Error('control');

@@ -1,17 +1,6 @@
 import SwiftUI
 import WebKit
 
-struct NewsArticleDetail: View {
-    @EnvironmentObject private var league: LeagueStore
-    let article: LeagueHeadline
-
-    var body: some View {
-        InAppWebPage(url: article.link, title: league.tr("新闻详情", "Article", "記事"),
-                     fallbackHost: article.publisher, failureDetail: article.title)
-            .toolbar(.hidden, for: .tabBar)
-    }
-}
-
 /// A web page shown inside the app. Links, pop-ups and publisher redirects stay in
 /// this reader, and app or store links are refused, so nothing leaves the app.
 struct InAppWebPage: View {

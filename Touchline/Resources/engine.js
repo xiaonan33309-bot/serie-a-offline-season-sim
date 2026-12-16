@@ -1424,7 +1424,7 @@ function tactics(s,side,kind,value,now=s.start+s.elapsed){
 }
 function stoppage(s){
   for(let i=0;i<2;i++){const t=s.teams[i];let pairs=s.pending[i];
-    if(!pairs&&s.controlled!==i&&s.incidents?.subSide!==i&&t.autoStep<3&&s.play>=[3500,4100,4750][t.autoStep]){
+    if(!pairs&&(s.controlled!==i||s.autoManage)&&s.incidents?.subSide!==i&&t.autoStep<3&&s.play>=[3500,4100,4750][t.autoStep]){
       t.autoStep++;
       const priority=id=>{
         const p=t.squad[id];

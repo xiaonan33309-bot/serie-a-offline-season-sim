@@ -253,7 +253,11 @@ final class LeagueStore: ObservableObject {
             // A foreground cold launch cannot distinguish a force-quit from an OS termination.
             // A wake explicitly delivered by iOS can continue a background match on this boot.
             if !systemWake || anchors==nil {
-                for match in matches where match.pausedAt==nil {try interrupt(match,at:match.savedAt)}
+                // A match left running in the background keeps going: it catches up to now.
+                for match in matches where match.pausedAt==nil {
+                    if Self.isAutoManaged(try disk.state(match.id)) {continue}
+                    try interrupt(match,at:match.savedAt)
+                }
             }
         } catch {book=nil;notice=error.localizedDescription}
     }
@@ -1121,7 +1125,8 @@ final class LeagueStore: ObservableObject {
         else if !observations.isEmpty{inputs.mode="mixed"}
         return inputs
     }
-    func start(_ id:String,interactive:Bool=true,channel:DataUpdateChannel = .cached) async {
+    /// quick: play the whole match at once and record the result, without opening the match.
+    func start(_ id:String,interactive:Bool=true,quick:Bool=false,channel:DataUpdateChannel = .cached) async {
         guard let vm,let db,let initial=fixture(id),let hc=club(initial.home),let ac=club(initial.away),book?.season=="2026/27" else{return}
         if interactive && opening{return}
         guard startingIDs.insert(id).inserted else{return}
@@ -1197,12 +1202,101 @@ final class LeagueStore: ObservableObject {
             resident.insert(id);matches=try db.drafts()
             if updated {try recordUpdate(channel)}
             try persist()
-            if interactive{viewGame(id)}
+            if quick {try finishNow(id)}
+            else if interactive{viewGame(id)}
         }catch{if interactive{notice=error.localizedDescription}}
+    }
+    /// Plays the rest of a started match at once and records the result. A paused match is
+    /// resumed first. The match room, if this match is on screen, shows the full-time view.
+    func finishNow(_ id:String) throws {
+        guard let vm,let db,let match=matches.first(where:{$0.id==id}) else{return}
+        try load(id)
+        var t=max(now,match.savedAt)
+        if let paused=match.pausedAt,let f=fixture(id) {
+            let _:String=try vm.call("Device","interrupt",[id,paused])
+            let state:String=try vm.call("Device","resume",[id,t,try f.object()])
+            try db.resume(id,at:t,kickoff:f.kickoff ?? match.kickoff,state:state)
+            matches=try db.drafts()
+        }
+        struct Result:Decodable {let phase:String;let score:[Int]}
+        let result:Result=try vm.call("Device","finishNow",[id,t])
+        t=max(t,now)
+        forecastEnds[id]=nil;displayRevision=""
+        // Full time is stored here; the match room, if open, switches to its full-time view.
+        try storeTick(id,at:t,phase:result.phase,score:result.score,display:false,force:true)
+    }
+    func finishNowReporting(_ id:String) {
+        do {try finishNow(id)} catch {release(id);notice=error.localizedDescription}
+    }
+    /// Plays every fixture of a round that can still be simulated, other than the manager's
+    /// own, straight to full time. Progress is published for the fixture list.
+    @Published private(set) var roundProgress:(done:Int,total:Int)?
+    func simulateRound(_ round:Int) async {
+        guard roundProgress == nil,!opening else{return}
+        let open=(book?.fixtures ?? []).filter{f in
+            f.round==round && f.home != clubID && f.away != clubID && gate(f)=="open"
+        }
+        guard !open.isEmpty else{return}
+        roundProgress=(0,open.count);defer{roundProgress=nil}
+        for (i,f) in open.enumerated() {
+            await start(f.id,quick:true)
+            roundProgress=(i+1,open.count)
+            // Let the list redraw between matches.
+            await Task.yield()
+            if !foreground || Task.isCancelled {break}
+        }
+    }
+    /// The manager leaves a match running: the assistant makes the planned substitutions
+    /// and the match plays on in the background until full time.
+    func backgroundGame() {
+        guard let id=visibleID,let vm,let db,let game=live,canControl(game),
+              let match=matches.first(where:{$0.id==id}),match.pausedAt==nil else{leaveGame();return}
+        do {
+            let t=max(now,match.savedAt)
+            let _:LiveGame=try vm.call("Device","autoManage",[id,t,true])
+            let raw:String=try vm.call("Device","save",[id])
+            guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
+            recordedCheckpoint(id,at:t);forecastEnds[id]=nil
+            closeRoom(id);release(id)
+            scheduleSettlement()
+        }catch{notice=error.localizedDescription}
+    }
+    /// Back in the match room the manager takes the side over again from the assistant.
+    private func takeOver(_ id:String) {
+        guard let vm,let db,let match=matches.first(where:{$0.id==id}),match.pausedAt==nil,
+              Self.isAutoManaged((try? db.state(id)) ?? nil) else{return}
+        do {
+            try load(id)
+            let t=max(now,match.savedAt)
+            let _:LiveGame=try vm.call("Device","autoManage",[id,t,false])
+            let raw:String=try vm.call("Device","save",[id])
+            if try db.checkpoint(id,at:t,state:raw){recordedCheckpoint(id,at:t)}
+        }catch{}
+    }
+    /// Whether a saved match state was handed to the assistant (Device.autoManage).
+    static func isAutoManaged(_ state:String?)->Bool {
+        guard let data=state?.data(using:.utf8),
+              let object=try? JSONSerialization.jsonObject(with:data) as? [String:Any] else{return false}
+        return object["autoManage"] as? Bool == true
+    }
+    /// Starts the season save again: every simulated result, unfinished simulation and
+    /// abandoned attempt is deleted, so each fixture can be simulated once more. Real data,
+    /// lineups and settings stay.
+    func resetSeason() {
+        guard let db else{return}
+        do {
+            if let id=visibleID {closeRoom(id)}
+            for id in resident {let _:Bool?=try? vm?.call("Device","release",[id])}
+            resident.removeAll();forecastEnds.removeAll();lastSave.removeAll()
+            try db.resetSimulations()
+            saved=try db.saved();matches=try db.drafts();abandonedIDs=try db.abandonedIDs()
+            reportVersion+=1;seasonSquadCache.removeAll()
+            scheduleSettlement()
+        }catch{notice=error.localizedDescription}
     }
     func openGame(_ id:String,channel:DataUpdateChannel = .cached) async {
         guard let match=matches.first(where:{$0.id==id}) else{return}
-        if match.pausedAt==nil{viewGame(id);return}
+        if match.pausedAt==nil{takeOver(id);viewGame(id);return}
         guard !opening,let vm,let db,let f=fixture(id) else{return}
         opening=true;defer{opening=false}
         do {

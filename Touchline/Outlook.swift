@@ -207,10 +207,11 @@ struct AutoUpdateStatus: View {
 /// Every fixture of the season, any of which can be simulated once, at any time.
 struct SimulationCenter: View {
     @EnvironmentObject private var l: LeagueStore
-    private enum Mode: Hashable { case fixtures, running, replays, predictions }
+    private enum Mode: Hashable { case fixtures, running, replays }
     @State private var mode: Mode = .fixtures
     @SceneStorage("simulation.round") private var chosenRound = 0
     @SceneStorage("simulation.myClubOnly") private var clubOnly = false
+    @State private var askRound = false
 
     private var round: Int { chosenRound == 0 ? (l.nextFixture?.round ?? 1) : chosenRound }
 
@@ -220,7 +221,6 @@ struct SimulationCenter: View {
                 Text(l.tr("赛程","Fixtures","試合一覧")).tag(Mode.fixtures)
                 Text(l.tr("进行中","In progress","進行中") + (l.returnableMatches.isEmpty ? "" : " \(l.returnableMatches.count)")).tag(Mode.running)
                 Text(l.tr("回放","Replays","リプレイ")).tag(Mode.replays)
-                Text(l.tr("预测","Predictions","予想")).tag(Mode.predictions)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 14).padding(.vertical, 8)
@@ -230,7 +230,6 @@ struct SimulationCenter: View {
             case .fixtures: fixtures
             case .running: running
             case .replays: ReplayLibrary()
-            case .predictions: PredictionsView()
             }
         }
         .navigationTitle(l.tr("赛程","Fixtures","日程"))
@@ -281,6 +280,7 @@ struct SimulationCenter: View {
                                                  "Any fixture can be simulated once, at any time, even if it has been played. A green ▶ means it is ready: tap the fixture to open it.",
                                                  "終了済みを含むどの試合もいつでも1回シミュレーションできます。緑の▶が開始可能、試合をタップで詳細へ。"))
                     .listRowSeparator(.hidden)
+                roundButton(shown).listRowSeparator(.hidden)
             } header: {
                 roundBar.textCase(nil)
             }
@@ -300,6 +300,30 @@ struct SimulationCenter: View {
         .refreshable { await l.pullToRefresh() }
         .sensoryFeedback(.selection, trigger: round)
         .sensoryFeedback(.selection, trigger: clubOnly)
+    }
+
+    /// Plays every other fixture of the round that is still open straight to full time,
+    /// so the simulated table fills without watching each match.
+    @ViewBuilder private func roundButton(_ shown: [Fixture]) -> some View {
+        let open = shown.filter { ![$0.home, $0.away].contains(l.clubID) && l.gate($0) == "open" }.count
+        if let progress = l.roundProgress {
+            HStack(spacing: 10) {
+                ProgressView(value: Double(progress.done), total: Double(max(1, progress.total))).tint(Ink.green)
+                Text("\(progress.done)/\(progress.total)").font(.caption.monospacedDigit()).foregroundStyle(Ink.quiet)
+            }.frame(minHeight: 44)
+        } else if open > 0 {
+            Button { askRound = true } label: {
+                Label(l.tr("本轮其他 \(open) 场直接出结果","Show results for \(open) other fixtures","この節の他の\(open)試合の結果を見る"), systemImage: "forward.end.alt.fill")
+                    .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered).tint(Ink.green).disabled(l.opening)
+            .confirmationDialog(l.tr("模拟本轮其他场次？","Simulate the rest of this matchday?","この節の他の試合をシミュレーションしますか？"), isPresented: $askRound, titleVisibility: .visible) {
+                Button(l.tr("直接出结果","Show the results","結果を見る")) { Task { await l.simulateRound(round) } }
+                Button(l.tr("取消","Cancel","キャンセル"), role: .cancel) {}
+            } message: {
+                Text(l.tr("每场只能模拟一次，开始后不能重来。你自己球队的比赛不包括在内。","Each fixture can be simulated once and cannot be replayed. Your own club's fixture is not included.","各試合は1回だけで、やり直せません。担当クラブの試合は含みません。"))
+            }
+        }
     }
 
     /// Fixtures by local calendar day of their kickoff; a date-only fixture uses its

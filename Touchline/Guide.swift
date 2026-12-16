@@ -49,7 +49,7 @@ enum GuideTopic: String, Identifiable {
             GuideStep(icon: "play.fill", title: l.tr("开始比赛", "Kick off", "試合開始"),
                       text: l.tr("点「开始模拟」立即开球，不用等真实开球时间。每场比赛只能模拟一次。", "Tap Start simulation to kick off now; no need to wait for the real kickoff. Each fixture can be simulated once.", "「シミュレーション開始」ですぐに始まります。実際のキックオフを待つ必要はありません。各試合は1回だけです。")),
             GuideStep(icon: "square.grid.2x2", title: l.tr("球队概况", "Club overview", "クラブ概要"),
-                      text: l.tr("下方卡片是积分排名、赛季目标、执教战绩、对手情报和近期状态，点进去看详情。", "The cards below show your league position, season target, record, opponent report and form. Tap one for details.", "下のカードは順位、シーズン目標、成績、相手分析、調子です。タップすると詳細を表示します。")),
+                      text: l.tr("下方卡片是积分排名、赛季目标、执教战绩和近期状态，点进去看详情。对手对比在比赛详情里。", "The cards below show your league position, season target, record and form. Tap one for details. The head-to-head is on the fixture page.", "下のカードは順位、シーズン目標、成績、調子です。タップすると詳細を表示します。対戦比較は試合詳細にあります。")),
         ]
         case .lineup: return [
             GuideStep(icon: "square.grid.3x3", title: l.tr("选阵型", "Pick a formation", "フォーメーションを選ぶ"),
@@ -73,7 +73,7 @@ enum GuideTopic: String, Identifiable {
             GuideStep(icon: "list.bullet.rectangle", title: l.tr("终场之后", "After full time", "試合終了後"),
                       text: l.tr("终场后可以看赛后统计和比赛回放，积分榜和球员数据会自动更新。", "At full time, open the match report or the replay. Tables and player stats update automatically.", "試合後は試合記録とリプレイを見られます。順位表と選手データは自動で更新されます。")),
             GuideStep(icon: "xmark.circle", title: l.tr("离开比赛", "Leaving", "退出"),
-                      text: l.tr("左上角「退出比赛」离开，退出前会说明这场比赛会如何保存。", "Leave match (top left) exits. Before you leave, it tells you how this match will be kept.", "左上の「試合を退出」で退出します。退出前に、この試合の保存方法を表示します。")),
+                      text: l.tr("左上角「离开」：可以让比赛在后台继续（助理换人），也可以暂停。不想看完就点「直接出结果」。", "Leave (top left) either keeps the match running in the background, with your assistant making the substitutions, or pauses it. Show the result now finishes it at once.", "左上の「退出」で、試合をバックグラウンドで続ける（交代はアシスタント）か一時停止できます。「すぐに結果を見る」で一気に終了します。")),
         ]
         case .matchChanges: return [
             GuideStep(icon: "hand.draw", title: l.tr("拖动调整站位", "Drag to reposition", "ドラッグで配置変更"),
@@ -100,6 +100,8 @@ enum GuideTopic: String, Identifiable {
                       text: l.tr("用左右箭头切换轮次，点中间的轮次可以直接跳转。打开「只看我的球队」只显示你的比赛。", "Use the arrows to change matchday, or tap the matchday to jump. Turn on My club only to see just your games.", "矢印で節を切り替え、節名をタップすると直接移動できます。「担当クラブのみ」で自分の試合だけを表示します。")),
             GuideStep(icon: "play.circle.fill", title: l.tr("任何一场都能踢", "Play any fixture", "どの試合もプレー可能"),
                       text: l.tr("绿色 ▶ 表示可以模拟。点比赛进入详情，再点「开始模拟」。你执教的比赛可以换人和调战术，其他比赛是观战。", "A green ▶ means it can be simulated. Open the fixture and tap Start simulation. You manage your own club's games; others are watch mode.", "緑の▶はシミュレーション可能です。試合を開いて「シミュレーション開始」。担当クラブの試合は采配でき、他は観戦です。")),
+            GuideStep(icon: "forward.end.alt.fill", title: l.tr("直接出结果", "Results at once", "すぐに結果"),
+                      text: l.tr("开始时可以选「直接出结果」，几秒就有比分和赛报。轮次上方的按钮能一次模拟本轮其他场次。", "When you start, choose Show the result now for the score and report in seconds. The button above a matchday simulates its other fixtures in one go.", "開始時に「すぐに結果を見る」を選ぶと数秒でスコアと記録が出ます。節の上のボタンで他の試合をまとめてシミュレーションできます。")),
             GuideStep(icon: "pause.circle", title: l.tr("进行中与回放", "In progress and replays", "進行中とリプレイ"),
                       text: l.tr("没踢完的比赛在「进行中」继续；踢完的比赛在「回放」重看。", "Unfinished matches are under In progress; finished ones under Replays.", "途中の試合は「進行中」、終わった試合は「リプレイ」にあります。")),
         ]
@@ -108,8 +110,8 @@ enum GuideTopic: String, Identifiable {
                       text: l.tr("点左上角的筛选按钮，在真实/模拟结果，以及积分榜、射手榜、助攻榜等之间切换。", "Tap the filter at the top left to switch between real and simulated results, and between standings, scorers, assists and more.", "左上のフィルターで実際/シミュレーション、順位表・得点・アシストなどを切り替えます。")),
             GuideStep(icon: "chevron.down", title: l.tr("展开球队", "Expand a club", "クラブを展開"),
                       text: l.tr("点积分榜里的任意球队，展开胜平负、进失球和近五场。", "Tap any club in the standings for W/D/L, goals and the last five.", "順位表のクラブをタップすると勝敗、得失点、直近5試合を表示します。")),
-            GuideStep(icon: "chart.bar", title: l.tr("实力榜和新闻", "Power and news", "戦力とニュース"),
-                      text: l.tr("顶部切换到「实力榜」看各队当前实力，或「新闻」看意甲新闻。", "Switch to Power for current strength, or News for league news.", "上部で「戦力」や「ニュース」に切り替えます。")),
+            GuideStep(icon: "chart.bar", title: l.tr("实力榜和预测", "Power and predictions", "戦力と予想"),
+                      text: l.tr("顶部切换到「实力榜」看各队当前实力，或「预测」看赛前锁定的比分预测和真实结果的对比。", "Switch to Power for current strength, or Predictions for the scores locked before kickoff against the real results.", "上部で「戦力」で現在の戦力、「予想」でキックオフ前に確定した予想と実際の結果を見られます。")),
         ]
         case .squad: return [
             GuideStep(icon: "rectangle.3.group", title: l.tr("首发与战术", "Starting XI & tactics", "先発と戦術"),

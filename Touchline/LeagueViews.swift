@@ -764,12 +764,10 @@ extension LeagueStore{
 }
 struct SettingsView:View{
     @EnvironmentObject var l:LeagueStore
-    @AppStorage("showMatchdayNews") private var showNews = true
     @AppStorage(Guide.onboardingKey) private var onboarded = false
     @State private var tipsRestored = false
-    @State private var token=""
-    @State private var edit=false
     @State private var confirmDisconnect=false
+    @State private var confirmReset=false
     var body:some View{
         Form{
             Section{
@@ -799,7 +797,6 @@ struct SettingsView:View{
             }
             Section{
                 AutoUpdateStatus()
-                Toggle(l.tr("显示意甲新闻","Show Serie A news","セリエAニュースを表示"),isOn:$showNews)
                 DataChoiceButton(action:.refresh){
                     HStack { Text(l.tr("立即更新","Update now","今すぐ更新")); Spacer(); if l.syncing || l.autoUpdating { ProgressView() } }
                 }.disabled(l.syncing || l.autoUpdating)
@@ -813,21 +810,18 @@ struct SettingsView:View{
             }header:{Text(l.tr("数据同步","Data sync","データ同期"))}footer:{
                 Text(l.tr("App 每次打开时自动更新：比分和赛程最多每 10 分钟一次，名单和球员资料每天一次。","The app updates itself whenever it opens: scores and fixtures at most every 10 minutes, squads and player profiles once a day.","起動するたびに自動更新します。スコアと日程は最短10分ごと、名簿と選手情報は1日1回です。"))
             }
-            Section{
-                Button(l.hasProvider ? l.tr("更换 Sportmonks 令牌","Change Sportmonks token","Sportmonksトークンを変更"):l.tr("连接 Sportmonks","Connect Sportmonks","Sportmonksに接続")){edit=true}
-                if l.hasProvider{Button(l.tr("断开连接","Disconnect","接続を解除"),role:.destructive){confirmDisconnect=true}}
-            }header:{Text(l.tr("可选数据源","Optional data source","任意のデータ提供元"))}footer:{
-                Text(l.tr("默认使用公开赛程和名单，游戏不按场收费。已有意甲数据权限的玩家可以连接 Sportmonks，补充伤停和球员统计。个人令牌保存在本机钥匙串。","Public fixtures and squads are included. The game charges no fee per simulation. If you have Sportmonks Serie A coverage, connect it for injury reports and player statistics. Your token stays in Keychain.","公開日程と選手名簿でプレイでき、試合ごとの料金はかかりません。セリエAを利用できるSportmonksアカウントがあれば、けがや選手成績を取得できます。トークンは端末のキーチェーンに保存されます。"))
-            }
-            DisclosureGroup(l.tr("本机球员 ID","Local player ID","端末内プレイヤーID")) {
-                if let id=l.localPlayerID {
-                    Text(id).font(.footnote.monospaced()).textSelection(.enabled)
-                        .accessibilityLabel(l.tr("本机球员 ID","Local player ID","端末内プレイヤーID")+" "+id)
-                } else {
-                    Text(l.tr("本机身份暂不可用","Local identity temporarily unavailable","端末内IDを一時的に利用できません"))
-                    Button(l.tr("重试","Retry","再試行")) { l.refreshLocalIdentity() }
+            if l.hasProvider {
+                // Connecting a paid source is no longer offered; an existing token can be removed.
+                Section{
+                    Button(l.tr("断开 Sportmonks","Disconnect Sportmonks","Sportmonksの接続を解除"),role:.destructive){confirmDisconnect=true}
                 }
-                Text(l.tr("无需登录。此 ID 仅在本机关联存档。","No sign-in required. This ID links saves on this device.","ログイン不要。このIDは端末内のセーブデータにのみ使用します。")).font(.footnote).foregroundStyle(.secondary)
+            }
+            Section{
+                Button(role:.destructive){confirmReset=true}label:{
+                    Label(l.tr("重开赛季存档","Restart season save","シーズンを最初から"),systemImage:"arrow.counterclockwise")
+                }
+            }footer:{
+                Text(l.tr("删除所有模拟结果和未踢完的模拟，每场比赛都可以重新模拟一次。真实赛程、比分和你的首发不受影响。","Deletes every simulated result and unfinished simulation, so each fixture can be simulated once again. Real fixtures, scores and your lineups stay.","すべてのシミュレーション結果と途中の試合を削除し、各試合をもう一度シミュレーションできるようにします。実際の日程・スコアと先発は残ります。"))
             }
             Link(l.tr("隐私政策","Privacy Policy","プライバシーポリシー"),
                  destination:URL(string:"https://github.com/xiaonan33309-bot/serie-a-offline-season-sim/blob/main/PRIVACY.md")!)
@@ -839,10 +833,12 @@ struct SettingsView:View{
         }message:{
             Text(l.tr("本机钥匙串里的令牌会被删除，之后只用公开赛程和名单。","The token is removed from Keychain and the app uses public fixtures and squads only.","キーチェーンのトークンを削除し、以後は公開日程と名簿のみを使います。"))
         }
-        .sheet(isPresented:$edit,onDismiss:{token=""}){NavigationStack{Form{
-            SecureField(l.tr("个人访问令牌","Personal API token","個人APIトークン"),text:$token).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button(l.tr("保存令牌","Save token","トークンを保存")){let value=token;token="";edit=false;Task{await l.setToken(value)}}.disabled(token.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-        }.navigationTitle("Sportmonks").toolbar{ToolbarItem(placement:.cancellationAction){Button(l.tr("取消","Cancel","キャンセル")){edit=false}}}}.presentationDetents([.medium])}
+        .confirmationDialog(l.tr("重开赛季存档？","Restart the season save?","シーズンを最初からやり直しますか？"),isPresented:$confirmReset,titleVisibility:.visible){
+            Button(l.tr("删除模拟并重开","Delete simulations and restart","削除してやり直す"),role:.destructive){l.resetSeason()}
+            Button(l.tr("取消","Cancel","キャンセル"),role:.cancel){}
+        }message:{
+            Text(l.tr("所有模拟比分、模拟积分榜和模拟球员数据都会删除，不能恢复。","All simulated scores, the simulated table and simulated player stats are deleted. This cannot be undone.","シミュレーションのスコア・順位表・選手成績はすべて削除され、元に戻せません。"))
+        }
     }
 }
 enum PositionGroup {

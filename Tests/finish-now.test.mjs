@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import '../Touchline/Resources/engine.js';
+import '../Touchline/Resources/device.js';
+
+const resource=name=>JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/'+name+'.json',import.meta.url)));
+const season=resource('season');
+const f={...season.fixtures[0],status:'scheduled',kickoff:100000};
+const clubs=[f.home,f.away].map(id=>season.clubs.find(c=>c.id===id));
+const players=clubs.map(c=>season.players.filter(p=>p.club===c.id).map(p=>({...p,statsCovered:true,availability:'available'})));
+Engine.configure(resource('model'));
+function start(seed){
+  Device.restore(Device.start({f,clubs,players,now:99400,seed,verified:true,controlled:0,speed:4}));
+}
+
+test('finishing now plays to full time at once, ends no later than now and lets the assistant substitute',()=>{
+  start(71429);
+  Device.tick(f.id,99700);
+  const result=Device.finishNow(f.id,99701);
+  assert.equal(result.phase,'final');
+  const state=JSON.parse(Device.save(f.id));
+  assert.ok(state.endedAt<=99701);
+  assert.equal(state.autoManage,true);
+  assert.ok(state.teams[0].subs>0,'the managed side made substitutions');
+  assert.deepEqual(Device.tick(f.id,99702).score,result.score);
+  assert.ok(Device.report(f.id).length>=22);
+});
+
+test('a paused match cannot be finished until it is resumed',()=>{
+  start(5);
+  Device.restore(Device.interrupt(f.id,99800));
+  assert.throws(()=>Device.finishNow(f.id,99900),/paused/);
+});
+
+test('a managed side makes planned substitutions only when handed to the assistant',()=>{
+  start(17);
+  const manual=JSON.parse(Device.save(f.id));manual.pace={speed:4,wall:99400,sim:manual.start};
+  Device.restore(JSON.stringify(manual));
+  Device.tick(f.id,99400+3*3600/4);
+  const without=JSON.parse(Device.save(f.id));
+  assert.equal(without.phase,'final');
+  assert.equal(without.teams[0].subs,0);
+  start(17);
+  Device.autoManage(f.id,99400,true);
+  Device.tick(f.id,99400+3*3600/4);
+  const assisted=JSON.parse(Device.save(f.id));
+  assert.ok(assisted.teams[0].subs>0);
+  Device.autoManage(f.id,99400+3*3600/4,false);
+  assert.equal(JSON.parse(Device.save(f.id)).autoManage,undefined);
+});

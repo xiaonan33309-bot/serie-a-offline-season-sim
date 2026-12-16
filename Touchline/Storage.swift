@@ -111,6 +111,16 @@ final class Database {
     func discard(_ id: String) throws {
         try execute("DELETE FROM match_drafts WHERE fixture=?",[id])
     }
+    /// Deletes every simulated result, unfinished simulation and abandoned attempt, with the
+    /// simulated player reports. Real reports and the cache stay.
+    func resetSimulations() throws {
+        try transaction {
+            try execute("DELETE FROM simulations")
+            try execute("DELETE FROM match_drafts")
+            try execute("DELETE FROM abandoned_matches")
+            try execute("DELETE FROM player_reports WHERE origin='sim'")
+        }
+    }
     func abandonedIDs() throws -> Set<String> {
         Set(try rows("SELECT fixture FROM abandoned_matches").map{$0[0]})
     }

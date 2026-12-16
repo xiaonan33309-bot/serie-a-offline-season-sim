@@ -214,114 +214,6 @@ final class DeviceTests:XCTestCase {
         XCTAssertNil(store.leaderboardSnapshot(true,stat:"goals"))
         XCTAssertNotNil(store.leaderboardSnapshot(false,stat:"goals"))
     }
-    func testMatchdayFeedSelectsEditionAndKeepsOnlyDistinctPublisherArticles() throws {
-        let editions: [(Language, String)] = [(.zh, "CN:zh-Hans"), (.zhHant, "TW:zh-Hant"), (.ja, "JP:ja"), (.en, "GB:en")]
-        for (language, edition) in editions {
-            let components = URLComponents(url: LeagueNewsFeed.url(for: language), resolvingAgainstBaseURL: false)
-            XCTAssertEqual(components?.queryItems?.first { $0.name == "ceid" }?.value, edition)
-        }
-        func item(_ name: String, _ day: Int, _ link: String, _ source: String = "www.bbc.com") -> String {
-            "<item><title><![CDATA[\(name) - BBC]]></title><pubDate>\(day == 1 ? "Tue, 01 Dec" : "Mon, 30 Nov") 2026 12:00:00 GMT</pubDate><source url=\"https://\(source)\">BBC</source><link>\(link)</link></item>"
-        }
-        let link = "https://news.google.com/rss/articles/"
-        let xml = "<rss><channel>" + [
-            item("First round", 30, link + "one"), item("Final round", 1, link + "two"),
-            item("Final round", 1, link + "duplicate"), item("Unsafe", 1, "javascript:alert(1)"),
-            item("Empty article", 1, link), item("Wrong port", 1, "https://news.google.com:7443/rss/articles/story"),
-            item("Other", 1, link + "untrusted", "bbc.com.example.org")
-        ].joined() + "</channel></rss>"
-        let headlines = try HeadlineParser().read(Data(xml.utf8))
-        XCTAssertEqual(headlines.map(\.title), ["Final round", "First round"])
-        XCTAssertEqual(headlines.first?.publisher, "BBC")
-    }
-
-    func testNewsSourcesMergeFreshTrustedArticlesWhenTheAggregatorFailsOrReturnsNoCurrentStories() async throws {
-        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-02T12:00:00Z"))
-        let latest = "https://www.getfootballnewsitaly.com/2026/inter-vs-roma-match-report/"
-        let other = "https://www.theguardian.com/football/2026/dec/02/serie-a-roundup"
-        func feed(_ items: String) -> Data {
-            Data(("<rss xmlns:News=\"https://www.bing.com/news\"><channel>" + items + "</channel></rss>").utf8)
-        }
-        func item(_ title: String, _ link: String, _ date: String, source: String = "") -> String {
-            "<item><title>\(title)</title><link>\(link)</link><pubDate>\(date)</pubDate>\(source)</item>"
-        }
-        let wednesday = "Wed, 02 Dec 2026 08:00:00 GMT"
-        let tuesday = "Tue, 01 Dec 2026 08:00:00 GMT"
-        let monday = "Mon, 30 Nov 2026 08:00:00 GMT"
-        let old = "Sun, 01 Nov 2026 08:00:00 GMT"
-        let firstTitle = "Serie A: Inter and Roma match report"
-        let secondTitle = "Serie A roundup: Milan fixtures"
-        let direct = feed(
-            item(firstTitle, latest, wednesday) +
-            item("Serie A: stale story", "https://www.getfootballnewsitaly.com/2026/old-story/", old) +
-            item("Serie A: lookalike domain", "https://getfootballnewsitaly.com.example.invalid/story", wednesday)
-        )
-        let indexedPage = "https://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3A%2F%2Fwww.theguardian.com%2Ffootball%2F2026%2F"
-        let outlet = "<News:Source>The Guardian</News:Source>"
-        let indexed = feed(
-            item(secondTitle, indexedPage + "dec%2F02%2Fserie-a-roundup", tuesday, source: outlet) +
-            item(firstTitle, indexedPage + "nov%2F30%2Fserie-a-report", monday, source: outlet)
-        )
-        let staleAggregator = feed(item("Serie A: previous month", "https://news.google.com/rss/articles/old", old,
-                                        source: "<source url=\"https://www.bbc.com\">BBC</source>"))
-        let aggregatorResults: [Data?] = [nil, feed(""), staleAggregator]
-        for aggregatorResult in aggregatorResults {
-            let stories = try await LeagueNewsFeed.load(for: .en, now: now) { source, _ in
-                switch source {
-                case .google:
-                    guard let aggregatorResult else { throw URLError(.timedOut) }
-                    return aggregatorResult
-                case .getItalianFootballNews: return direct
-                case .bingEngland: return indexed
-                default: throw URLError(.unsupportedURL)
-                }
-            }
-            XCTAssertEqual(stories.map(\.title), [firstTitle, secondTitle])
-            XCTAssertEqual(stories.map(\.link.absoluteString), [latest, other])
-            XCTAssertEqual(Set(stories.map(\.publisher)).count, 2)
-        }
-    }
-
-    func testChineseNewsEditionsReadLocalFormatsAndExcludeOldOrUnrelatedItems() async throws {
-        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-02T12:00:00Z"))
-        let dqd = Data("""
-            {"label":"意甲","articles":[
-              {"title":"米兰本轮赛程","published_at":"2026-12-02 17:30:00","url":"https://www.dongqiudi.com/articles/100","is_business_ad":0},
-              {"title":"意甲上月赛程","published_at":"2026-11-01 16:00:00","url":"https://www.dongqiudi.com/articles/101"},
-              {"title":"赞助推广","published_at":"2026-12-02 18:00:00","url":"https://www.dongqiudi.com/articles/102","is_business_ad":1}
-            ]}
-            """.utf8)
-        let chinese = try await LeagueNewsFeed.load(for: .zh, now: now) { source, _ in
-            guard source == .dongqiudi else { throw URLError(.timedOut) }
-            return dqd
-        }
-        XCTAssertEqual(chinese.map(\.title), ["米兰本轮赛程"])
-        XCTAssertEqual(chinese.first?.link.absoluteString, "https://www.dongqiudi.com/articles/100")
-        XCTAssertEqual(chinese.first?.publisher, "懂球帝")
-        XCTAssertEqual(chinese.first?.published, ISO8601DateFormatter().date(from: "2026-12-02T09:30:00Z"))
-
-        func bingItem(_ title: String, _ encodedTarget: String, _ date: String) -> String {
-            """
-            <item><title>\(title)</title>
-            <link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=\(encodedTarget)</link>
-            <pubDate>\(date)</pubDate><News:Source>自由時報</News:Source></item>
-            """
-        }
-        let recent = "Wed, 02 Dec 2026 08:00:00 GMT"
-        let ltn = "https%3A%2F%2Fsports.ltn.com.tw%2Fnews%2Fbreakingnews%2F"
-        let items = bingItem("義甲本輪賽程", ltn + "100", recent)
-            + bingItem("義甲上月賽程", ltn + "101", "Sun, 01 Nov 2026 08:00:00 GMT")
-            + bingItem("NBA籃球總決賽", ltn + "102", recent)
-            + bingItem("義甲賽事報道", "https%3A%2F%2Fltn.com.tw.example.invalid%2Fstory", recent)
-        let bing = Data(("<rss xmlns:News=\"https://www.bing.com/news\"><channel>" + items + "</channel></rss>").utf8)
-        let taiwan = try await LeagueNewsFeed.load(for: .zhHant, now: now) { source, _ in
-            guard source == .bingTaiwan else { throw URLError(.timedOut) }
-            return bing
-        }
-        XCTAssertEqual(taiwan.map(\.title), ["義甲本輪賽程"])
-        XCTAssertEqual(taiwan.first?.link.absoluteString, "https://sports.ltn.com.tw/news/breakingnews/100")
-        XCTAssertEqual(taiwan.first?.publisher, "自由時報")
-    }
 
     @MainActor func testOpeningTheAppInstallsANewerVerifiedMatchPolicy() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
@@ -1030,81 +922,6 @@ extension DeviceTests {
         XCTAssertEqual(store.upcomingFixtures(for: "MIL", at: now).map(\.id), [first.id, dateOnly.id, delayed.id])
     }
 
-    @MainActor func testNewsPreviewAndFullListShareAnEditionCacheThroughAnOfflineRefresh() async throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let articles = try publishedHeadlines()
-        var calls = 0
-        let store = LeagueNewsStore(defaults: defaults, load: { edition in
-            calls += 1
-            XCTAssertEqual(edition, .zh)
-            guard calls == 1 else { throw URLError(.notConnectedToInternet) }
-            return articles
-        })
-        let home = try await store.headlines(for: .zh)
-        let full = try await store.headlines(for: .zh)
-        XCTAssertEqual(calls, 1)
-        XCTAssertEqual(home.map(\.link), full.map(\.link))
-        do {
-            _ = try await store.headlines(for: .zh, force: true)
-            XCTFail("The simulated offline refresh should fail.")
-        } catch let error as URLError {
-            XCTAssertEqual(error.code, .notConnectedToInternet)
-        }
-        XCTAssertEqual(calls, 2)
-        XCTAssertEqual(store.cached(for: .zh).map(\.title), articles.map(\.title))
-        XCTAssertTrue(store.cached(for: .ja).isEmpty)
-    }
-
-    @MainActor func testPartialNewsRefreshFillsTheFullListFromRecentSavedStories() async throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let now = Date()
-        func story(_ id: Int, age: TimeInterval) throws -> LeagueHeadline {
-            LeagueHeadline(title: "Serie A report \(id)", publisher: "Get Italian Football News",
-                           published: now.addingTimeInterval(-age),
-                           link: try XCTUnwrap(URL(string: "https://www.getfootballnewsitaly.com/reports/\(id)/")))
-        }
-        let previous = try (0..<24).map { try story($0, age: Double($0 + 1) * 3600) }
-        let expired = try story(90, age: 16 * 86_400)
-        defaults.set(try JSONEncoder().encode(previous + [expired]), forKey: "league-news-v1-" + Language.en.rawValue)
-        let latest = try story(99, age: 0)
-        let store = LeagueNewsStore(defaults: defaults, load: { _ in [latest, previous[0]] })
-        let result = try await store.headlines(for: .en, force: true)
-        XCTAssertEqual(result.map(\.id), [latest.id] + previous.prefix(19).map(\.id))
-        XCTAssertEqual(store.cached(for: .en).map(\.id), result.map(\.id))
-    }
-
-    @MainActor func testEachForegroundVisitRefreshesEvenAWarmDirectPublisherCacheOnlyOnce() async throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let link = try XCTUnwrap(URL(string: "https://www.getfootballnewsitaly.com/2026/inter-vs-roma-match-report/"))
-        let article = LeagueHeadline(title: "Serie A: Inter and Roma match report", publisher: "Get Italian Football News",
-                                     published: Date(), link: link)
-        var requests = 0
-        let store = LeagueNewsStore(defaults: defaults, load: { _ in
-            requests += 1
-            return [article]
-        })
-        _ = try await store.headlines(for: .en)
-        let secondStore = LeagueNewsStore(defaults: defaults, load: { _ in
-            XCTFail("Reading the on-device cache must not refetch the article.")
-            return []
-        })
-        XCTAssertEqual(secondStore.cached(for: .en).map(\.link), [link])
-        XCTAssertTrue(secondStore.cached(for: .ja).isEmpty)
-        let visit = UUID()
-        await store.refreshOnOpen(for: .en, visit: visit)
-        await store.refreshOnOpen(for: .en, visit: visit)
-        _ = try await store.headlines(for: .en)
-        XCTAssertEqual(requests, 2)
-        await store.refreshOnOpen(for: .en, visit: UUID())
-        XCTAssertEqual(requests, 3)
-    }
-
     func testMatchdayFactsCountRecentCompletedGamesFromEachClubsSide() throws {
         let kickoff = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-15T12:00:00Z")).timeIntervalSince1970
         func fixture(_ id: String, _ home: String, _ away: String, days: Double, score: [Int]?,
@@ -1233,131 +1050,6 @@ extension DeviceTests {
                 XCTAssertNotNil(incomplete[pass.fromIndex])
                 XCTAssertNotNil(incomplete[pass.toIndex])
             }
-        }
-    }
-
-    @MainActor func testMatchdayNewsInTheFullSeasonAndOfflineHome() async throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
-        let suite = UUID().uuidString
-        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer {
-            preferences.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: file)
-        }
-        let db = try Database(url: file)
-        let uptime = MatchClock.continuous
-        let decemberFirst = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-01T07:30:00Z")).timeIntervalSince1970
-        try db.set("clock", [decemberFirst, uptime, Date().timeIntervalSince1970 - uptime])
-        let milan = LeagueStore(databaseURL: file)
-        milan.boot()
-        milan.clubID = "MIL"
-        milan.language = .zh
-        XCTAssertEqual(milan.book?.fixtures.count, 380)
-        let parma = try XCTUnwrap(milan.nextFixture)
-        XCTAssertEqual(parma.id, "26-MIL-PAR")
-        XCTAssertEqual(milan.gate(parma), "open")
-        XCTAssertEqual(milan.fixture("26-CAG-MIL")?.score, [0,1])
-
-        let articles = try publishedHeadlines()
-        // Old cache plus an offline refresh exercises the same feed fallback as the device.
-        preferences.set(try JSONEncoder().encode(articles), forKey: "league-news-v1-" + Language.zh.rawValue)
-        let offline = LeagueNewsStore(defaults: preferences, load: { _ in throw URLError(.notConnectedToInternet) })
-        let phone = CGSize(width: 375, height: 812)
-        try await captureStoreScreen("Home-News-375", view: RootView(), store: milan, display: milan.display,
-                                     viewport: phone, embedsNavigation: false, news: offline, preferences: preferences)
-
-        let sixHoursBefore = try XCTUnwrap(parma.kickoff) - 21_600
-        let pregameUptime = MatchClock.continuous
-        try db.set("clock", [sixHoursBefore, pregameUptime, Date().timeIntervalSince1970 - pregameUptime])
-        let pregame = LeagueStore(databaseURL: file)
-        pregame.boot()
-        pregame.clubID = "MIL"
-        pregame.language = .zh
-        XCTAssertEqual(pregame.book?.fixtures.count, 380)
-        XCTAssertEqual(pregame.nextFixture?.id, parma.id)
-        XCTAssertEqual(pregame.gate(parma), "open")
-        let selected = pregame.lineup("MIL", pregame.draft("MIL")).compactMap { $0 }
-        let numberedStarters = pregame.book?.players.filter { selected.contains($0.id) && $0.number != nil } ?? []
-        XCTAssertGreaterThanOrEqual(numberedStarters.count, 2)
-        preferences.removeObject(forKey: "league-news-v1-" + Language.zh.rawValue)
-        // Two direct publisher records from the December 2 Dongqiudi Serie A feed.
-        let direct = try [
-            ("维埃里：国米欧冠更专注，皮奥两三年内能每季25球", "2026-12-02T13:15:34Z", "6722482"),
-            ("德布劳内进行个性化训练，有希望出战莱切", "2026-12-02T12:38:44Z", "6722380")
-        ].map { title, timestamp, id in
-            LeagueHeadline(title: title, publisher: "懂球帝",
-                           published: try XCTUnwrap(ISO8601DateFormatter().date(from: timestamp)),
-                           link: try XCTUnwrap(URL(string: "https://n.dongqiudi.com/webapp/news.html?articleId=\(id)&from=tab_4")))
-        }
-        // Google News zh-CN, captured December 2, 2026. Dates are the feeds' original UTC times.
-        let indexed = try [
-            ("意甲：罗马胜蒙扎", "新华网", "2026-11-30T06:38:45Z",
-             "CBMif0FVX3lxTE5LODR6Z25FQ2w0X0szTDlDWVJSb1RlVTVYQk82ZWFsLTQtMHpjalBtX0Y1LU1wR2NldjdMRE5zODhQbmhWSHJEb053V2V5NzNTQjBTbVUyUnlnNHh4djd0ZkdKMmxrUWRLdEZ3RHU0cmQzWktFRVljbXF1QkVlVlU"),
-            ("意甲-劳塔罗传射图拉姆双响 国米4-0大胜热那亚", "央视网体育", "2026-11-28T23:44:35Z",
-             "CBMie0FVX3lxTE9UQzE4dk5CbHhCSDVyc3FYakFGYWxaX3JyaG1fZ1dsRHdwelh2bFd6dC1nWU5CODFHZFhGOEZtOG81aEFVVjZZaFRRazJUSUtqQi1qWVJqLTZmZEJRT1JkbE1abDNxM2FMRGFMcFJSRU9JblJlYWtZbHhncw"),
-            ("拉齐奥不败续领跑意甲 国米大胜热那亚紧追其后", "联合早报", "2026-11-29T09:36:39Z",
-             "CBMibEFVX3lxTE1PSTd3REJJYnU0VUMwNGY1cFlxSDVKdlpKWndvdlBFMzR1TExkWXltakdfLUZmcjBkSTNPdGY3NXdKVFNNZlBrRTFDX3BwekNpY1JNb0VnTV94SUhWdEtmcjc5NlFZa2xDN1Mydg"),
-            ("官方：利维奥-马里内利执法意甲第14轮弗罗西诺内对阵国米", "懂球帝", "2026-12-02T12:47:00Z",
-             "CBMiV0FVX3lxTE9xOGJpeno2dE5yTFhnaHZfMmQ4eW5SRUdJR0EydS1lQlVsaHVEYVNkc0hOa3Jhb1FrbFBlV2VudkRLbkUtSE1RMTREcnFGV3NjTDMyczEzMA"),
-            ("意甲本赛季前12轮场均3.16球，比上赛季同期多100球", "懂球帝", "2026-12-02T01:46:00Z",
-             "CBMiV0FVX3lxTE5OenVjY2k1Y0M2X2k2REE4dF96NEFKalRpcmpvZHBlOVBXY0lMT3lFTXBzMmJPazl3V3VBeDFKNndvNDRWd21hSFRFWExYalZQdUktV1V2dw"),
-            ("意甲13轮进球与预期进球对比：拉齐奥超最多，威尼斯最差", "懂球帝", "2026-12-01T21:58:00Z",
-             "CBMiV0FVX3lxTE10bnZrWUFzcnhVbGt6bktiQnRlSnJCTE5lcEdfOXdjWUZUVWlUU1hFcTI4a1Zjdjk2Q1RTbGozZW1udldmcXkydnNQckpPcWxaSjAtaDNlRQ"),
-            ("加斯佩里尼达成意甲执教650场，成历史第四人", "懂球帝", "2026-11-29T18:25:00Z",
-             "CBMiV0FVX3lxTE1qcWctUG1kNGpELUV3d2RiaE00eVEwT2h2OVYwb05OOFM4a1lFVzlqSjBmeHdCUlFQTy1ucFFHbnROMWdfaC1vODc5dzJaTmoxNWNDYXhEMA"),
-            ("意甲：穆阿尼遭直红杜维卡斯双响 尤文0-3惨败科莫", "央视网体育", "2026-11-30T00:54:45Z",
-             "CBMie0FVX3lxTFBQem94d3VlSjRMUWIzdzVNRm1JZENEZW16Y3FPbTRFU1V3VnFpRWY5d3YzQTVzT0prZUFIMDlCcVBIX1Qzck56TWJyaGJKNl9Qa0Jxbkx5cXdTSjgwMDhRTGlEVURiMU1vWUVmUFVOZHNzTnlYemZlSDY5SQ")
-        ].map { title, publisher, timestamp, id in
-            let link = try XCTUnwrap(URL(string: "https://news.google.com/rss/articles/\(id)?oc=5"))
-            XCTAssertTrue(LeagueNewsFeed.isArticleURL(link))
-            return LeagueHeadline(title: title, publisher: publisher,
-                                  published: try XCTUnwrap(ISO8601DateFormatter().date(from: timestamp)), link: link)
-        }
-        let online = LeagueNewsStore(defaults: preferences, load: { _ in direct + articles + indexed })
-        let savedHeadlines = try await online.headlines(for: .zh)
-        XCTAssertEqual(savedHeadlines.count, 13)
-        XCTAssertEqual(Set(savedHeadlines.map(\.link)).count, savedHeadlines.count)
-        XCTAssertEqual(Set(savedHeadlines.map(\.publisher)), ["懂球帝", "新华网", "央视网体育", "联合早报"])
-        XCTAssertEqual(savedHeadlines.prefix(3).map(\.publisher), ["懂球帝", "新华网", "央视网体育"])
-        let completedBeforeRehearsal = pregame.saved.map(\.id)
-        let draftsBeforeRehearsal = pregame.returnableMatches.map(\.id)
-        XCTAssertNil(pregame.live)
-        try await captureStoreScreen("Home-Open-News-375", view: RootView(), store: pregame, display: pregame.display,
-                                     viewport: phone, embedsNavigation: false, news: online, preferences: preferences,
-                                     captureMatchdayMotion: true)
-        XCTAssertEqual(pregame.saved.map(\.id), completedBeforeRehearsal)
-        XCTAssertEqual(pregame.returnableMatches.map(\.id), draftsBeforeRehearsal)
-        XCTAssertNil(pregame.live)
-        try await captureStoreScreen("Season-News-375", view: RootView(initialTab: .season, initialSeasonSection: .news),
-                                     store: pregame, display: pregame.display, viewport: phone, embedsNavigation: false,
-                                     news: online, preferences: preferences)
-
-        preferences.set(false, forKey: "showMatchdayNews")
-        pregame.book?.fixtures = [parma]
-        let disabled = LeagueNewsStore(defaults: preferences, load: { _ in
-            XCTFail("The news switch must prevent feed downloads.")
-            return []
-        })
-        try await captureStoreScreen("Home-Sparse-NewsOff-375", view: RootView(), store: pregame, display: pregame.display,
-                                     viewport: phone, embedsNavigation: false, news: disabled, preferences: preferences)
-    }
-
-    // Exact headlines, dates and RSS links captured from the supported Chinese edition.
-    // Screenshots stay deterministic on CI and never depend on publisher availability.
-    private func publishedHeadlines() throws -> [LeagueHeadline] {
-        let records = [
-            ("意甲综合：AC米兰客场告捷 各项赛事四连胜", "新华网", "2026-12-01T06:53:26Z",
-             "CBMigAFBVV95cUxQTUZQdkpManJMVXdzNlVTUzJCUktUbk5UMGFybklLUE9PZTFkSkEyQkpBWnpiWHM4bUJwMkw4cWR2Y3BLU0xXTmZMN1B2Z012ZC1lM2UwdWdjT2xfQzNybmN0Y3FpMDA0TVZ1a2FwWWx5RDZRUjdPYlRjQWR0YTk3SA"),
-            ("[图]意甲：拉比奥制胜球 AC米兰1-0胜卡利亚里", "央视网体育", "2026-11-30T23:57:00Z",
-             "CBMie0FVX3lxTE1mbVRfdzZLVlJ3TFhtZTVwbzI3RUtHd29hMnM1QUxFMDkwdDhTUnhyYW9MX3ZBaWdPLUx4Rk1zZ3ZtVnhsaDBFQzdfQU0yLVdNTmtpY1YxT0Q2dHBUblotaUhLeHNrLTg3X2hRV08zS0RJd1Nvc1hKYVpMZw"),
-            ("意甲综合：科莫三球完胜尤文", "新华网", "2026-11-30T09:20:47Z",
-             "CBMihwFBVV95cUxQdktrdm5tMXV0SllrM0t1Tng4Zmc2YmNtazNMUUJOeThzbmtEODBOQS1Ua2h6UDJ6dFNXVHNxRzhXdUd4Mjd2Z0JQbWhldGNCM1JKUWpob2xjMjM5TEdMRnh5eXdxMk41b3VSTy1lQUxkV2QtR3ZPdVRWUkJkMU45Ukhqc3daZDg")
-        ]
-        let dates = ISO8601DateFormatter()
-        return try records.map { title, publisher, timestamp, article in
-            let link = try XCTUnwrap(URL(string: "https://news.google.com/rss/articles/\(article)?oc=5"))
-            XCTAssertTrue(LeagueNewsFeed.isArticleURL(link))
-            return LeagueHeadline(title: title, publisher: publisher, published: try XCTUnwrap(dates.date(from: timestamp)), link: link)
         }
     }
 
@@ -1533,7 +1225,7 @@ extension DeviceTests {
 
     @MainActor private func captureStoreScreen<Screen: View>(
         _ name: String, view: Screen, store: LeagueStore, display: MatchDisplay, requiresPitch: Bool = false,
-        viewport: CGSize? = nil, embedsNavigation: Bool = true, news: LeagueNewsStore? = nil, preferences: UserDefaults? = nil,
+        viewport: CGSize? = nil, embedsNavigation: Bool = true, preferences: UserDefaults? = nil,
         captureMatchdayMotion: Bool = false
     ) async throws {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -1546,17 +1238,11 @@ extension DeviceTests {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(preferences ?? UserDefaults(suiteName: suite))
         defer { if preferences == nil { defaults.removePersistentDomain(forName: suite) } }
-        let headlines = try publishedHeadlines()
-        let feed = news ?? LeagueNewsStore(defaults: defaults, load: { $0 == .zh ? headlines : [] })
-        if news == nil, store.language.resolved == .zh {
-            _ = try await feed.headlines(for: .zh)
-        }
         let content = Group {
             if embedsNavigation { NavigationStack { view } } else { view }
         }
             .environmentObject(store).environmentObject(display)
             .environment(\.locale, store.language.locale)
-            .environment(\.leagueNewsStore, feed)
             .defaultAppStorage(defaults)
             .preferredColorScheme(.light).tint(Ink.green)
             // A UIKit-hosted test window does not inherit the WindowGroup's SwiftUI scene value.

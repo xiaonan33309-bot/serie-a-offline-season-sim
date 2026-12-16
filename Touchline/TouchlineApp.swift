@@ -64,7 +64,6 @@ struct RootView: View {
             }
         }
         .inAppLinks()
-        .modifier(LeagueNewsLifecycle())
         .fullScreenCover(isPresented:Binding(get:{showOnboarding},set:{if !$0 {onboarded=true}})) {
             ManagerOnboarding{onboarded=true}.noticeAlert().environmentObject(l)
         }
@@ -179,13 +178,6 @@ struct OpenSyncCover:View {
             .accessibilityElement(children:.contain)
         }
     }
-}
-/// Formerly a launch prompt. Public data now updates automatically when the app
-/// opens, so this shows the status of that update instead.
-struct LaunchDataPrompt:View {
-    static let preference = "askForSeasonDataOnLaunch"
-    @Binding var answered:Bool
-    var body:some View { AutoUpdateStatus() }
 }
 extension LeagueStore {
     func message(_ key:String)->String{
@@ -363,13 +355,8 @@ struct Matchday:View {
                             .background(Ink.forest, in: RoundedRectangle(cornerRadius:16))
                     }
                     ClubHubTiles(club:team)
-                    if let featured,active.isEmpty,!l.saved.contains(where:{$0.id==featured.id}) {
-                        OpponentScoutCard(fixture:featured,club:team)
-                    }
                     if hasResults { MatchdayClubForm(club:team) } else { squadPreview(team) }
-                    MatchdayNewsView(preview:true)
                     if !following.isEmpty { upcomingList(following,team:team) }
-                    LaunchDataPrompt(answered:$launchUpdateAnswered)
                     simulateAnyMatch
                 }.padding(.horizontal,14).padding(.vertical,6)
                 .task(id:watch) {
@@ -651,6 +638,31 @@ private enum FixtureAction:Equatable {
     return .unavailable(gate)
 }
 
+/// Starting uses up the fixture's one attempt, so it asks first, and offers the result
+/// straight away as well as the live match.
+private struct StartSimulationButton:View {
+    @EnvironmentObject private var l:LeagueStore
+    let f:Fixture
+    @State private var asking=false
+    var body:some View {
+        let managed=f.home==l.clubID || f.away==l.clubID
+        Button{asking=true}label:{Label(l.tr("开始模拟","Start simulation","シミュレーション開始"),systemImage:"play.fill")}
+            .disabled(l.opening)
+            .confirmationDialog(l.tr("开始这场模拟？","Start this simulation?","このシミュレーションを開始しますか？"),isPresented:$asking,titleVisibility:.visible){
+                Button(managed ? l.tr("执教并观看","Manage it live","指揮して観戦") : l.tr("观看比赛","Watch it live","ライブで観戦")){
+                    Task{await l.start(f.id)}
+                }
+                Button(l.tr("直接出结果","Show the result now","すぐに結果を見る")){
+                    Task{await l.start(f.id,quick:true)}
+                }
+                Button(l.tr("取消","Cancel","キャンセル"),role:.cancel){}
+            }message:{
+                Text(managed
+                     ? l.tr("每场比赛只能模拟一次，开始后不能重来。直接出结果会用你保存的首发和战术，由助理负责换人。","Each fixture can be simulated once and cannot be replayed. Show the result now uses your saved XI and tactics, with your assistant making the substitutions.","各試合は1回だけで、やり直せません。すぐに結果を見る場合は保存した先発と戦術を使い、交代はアシスタントが行います。")
+                     : l.tr("每场比赛只能模拟一次，开始后不能重来。","Each fixture can be simulated once and cannot be replayed.","各試合は1回だけで、やり直せません。"))
+            }
+    }
+}
 private struct FixtureActionButton:View {
     @EnvironmentObject private var l:LeagueStore
     let f:Fixture
@@ -658,7 +670,7 @@ private struct FixtureActionButton:View {
     @ViewBuilder var body:some View {
         switch action {
         case .start:
-            DataChoiceButton(action:.start(f.id)){Label(l.tr("开始模拟","Start simulation","シミュレーション開始"),systemImage:"play.fill")}.disabled(l.opening)
+            StartSimulationButton(f:f)
         case .resume:
             DataChoiceButton(action:.resume(f.id)){Label(l.tr("从中断处续赛","Resume match","中断から再開"),systemImage:"play.fill")}.disabled(l.opening)
         case .enter:
@@ -807,12 +819,11 @@ struct Crest: View {
         }
     }
 }
-enum SeasonSection:Int {case tables, news, power}
+enum SeasonSection:Int {case tables, power, predictions}
 
 private struct SeasonView:View {
     @EnvironmentObject private var l:LeagueStore
     @State private var section:SeasonSection
-    @AppStorage("showMatchdayNews") private var newsEnabled=true
 
     init(initialSection:SeasonSection) {
         _section=State(initialValue:initialSection)
@@ -822,16 +833,7 @@ private struct SeasonView:View {
         switch section {
         case .tables: TablesView()
         case .power: PowerRankingView()
-        case .news:
-            if newsEnabled {
-                ScrollView{MatchdayNewsView()}
-            } else {
-                ContentUnavailableView {
-                    Label(l.tr("意甲新闻已关闭","League news is off","ニュースはオフです"),systemImage:"newspaper")
-                } actions:{
-                    Button(l.tr("开启新闻","Enable news","ニュースをオンにする")){newsEnabled=true}
-                }
-            }
+        case .predictions: PredictionsView()
         }
     }
     var body:some View{
@@ -839,7 +841,7 @@ private struct SeasonView:View {
             HStack(spacing:0) {
                 sectionTab(.tables, title:l.tr("榜单","Tables","順位表"))
                 sectionTab(.power, title:l.tr("实力榜","Power","戦力"))
-                sectionTab(.news, title:l.tr("新闻","News","ニュース"))
+                sectionTab(.predictions, title:l.tr("预测","Predictions","予想"))
                 HelpButton(topic:.tables).labelStyle(.iconOnly).font(.title3)
                     .frame(minWidth:44,minHeight:44)
             }
@@ -903,6 +905,11 @@ struct FixtureView:View{
                         FixtureActionButton(f:f,action:action).buttonStyle(.borderedProminent).tint(Ink.green)
                             .controlSize(.large).frame(maxWidth:.infinity)
                         if action == .start && managed {FixtureActionButton(f:f,action:.lineup)}
+                        if action == .enter || action == .resume {
+                            Button{l.finishNowReporting(f.id)}label:{
+                                Label(l.tr("直接出结果","Show the result now","すぐに結果を見る"),systemImage:"forward.end.fill")
+                            }.buttonStyle(.bordered).controlSize(.large).frame(maxWidth:.infinity).disabled(l.opening)
+                        }
                         if action == .start {
                             Text(managed ? l.tr("你执教本队，可以换人和调整阵型。每场比赛只能模拟一次。","You manage this side, with substitutions and formation changes. Each fixture can be simulated once.","あなたが指揮し、交代やフォーメーション変更ができます。各試合のシミュレーションは1回だけです。")
                                  : l.tr("观战模式：双方由电脑执教。每场比赛只能模拟一次。","Watch mode: the computer manages both sides. Each fixture can be simulated once.","観戦モード：両チームをコンピューターが指揮します。各試合のシミュレーションは1回だけです。"))

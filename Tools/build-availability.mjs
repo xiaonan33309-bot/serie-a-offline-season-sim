@@ -76,6 +76,8 @@ export const readers={
     }
     return out}}
 };
+// A source is used when its page gave at least 10 rows and at least 70% of them matched a squad player.
+export const usableSource=r=>!!r&&r.rows>=10&&r.matched/r.rows>=.7;
 export function combine(lists,today){
   const by=new Map();
   for(const [source,rows] of Object.entries(lists))for(const r of rows){
@@ -102,14 +104,16 @@ if(import.meta.url===`file://${process.argv[1]}`){
       if(i>0)console.log('fantacalcio before first name:',h.slice(Math.max(0,i-1500),i+100).replace(/\s+/g,' '))}
     report[key]={rows:rows.length,matched:rows.filter(x=>match(x.name,x.club)).length,unmatched:rows.filter(x=>!match(x.name,x.club)).slice(0,12).map(x=>x.name+' / '+(x.club??'?'))};
   }
-  const now=new Date(),today=now.toISOString().slice(0,10),players=combine(lists,today);
+  // Only sources whose page still parses (enough rows, most names matched) are combined: a
+  // changed layout that yields a few stray names must not mark players out.
+  const usable=Object.keys(lists).filter(key=>usableSource(report[key]));
+  const now=new Date(),today=now.toISOString().slice(0,10),players=combine(Object.fromEntries(usable.map(k=>[k,lists[k]])),today);
   const counts=Object.values(players).reduce((a,p)=>(a[p.status]=(a[p.status]||0)+1,a),{});
-  console.log(JSON.stringify({report,counts},null,1));
-  const usable=Object.values(report).filter(r=>r.rows>=10&&r.matched/r.rows>=.7).length;
+  console.log(JSON.stringify({report,usable,counts},null,1));
   if(process.argv.includes('--dry'))process.exit(0);
-  if(usable<1){console.error('No usable availability source; file left unchanged');process.exit(0)}
+  if(!usable.length){console.error('No usable availability source; file left unchanged');process.exit(0)}
   const version=Number(now.toISOString().slice(0,13).replace(/\D/g,''));
-  const file={format:1,version,generatedAt:now.toISOString().replace(/\.\d{3}Z$/,'Z'),sources:Object.keys(lists),players};
+  const file={format:1,version,generatedAt:now.toISOString().replace(/\.\d{3}Z$/,'Z'),sources:usable,players};
   const text=JSON.stringify(file)+'\n';
   fs.writeFileSync(new URL('Models/availability.json',root),text);
   const manifestURL=new URL('Models/manifest.json',root),manifest=JSON.parse(fs.readFileSync(manifestURL));

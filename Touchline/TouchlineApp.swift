@@ -1733,8 +1733,9 @@ struct LineupView:View{
                     }
                 }
             }
-            if !wrongRole.isEmpty && keeper {
-                Section(l.tr("门将位置只能放门将","Only a goalkeeper can play in goal","GKの位置にはGKのみ")){
+            if !wrongRole.isEmpty {
+                Section(keeper ? l.tr("门将位置只能放门将","Only a goalkeeper can play in goal","GKの位置にはGKのみ")
+                               : l.tr("门将只能打门将位置","Goalkeepers only play in goal","GKはGKの位置のみ")){
                     ForEach(wrongRole){p in unavailableRow(p,reason:nil)}
                 }
             }

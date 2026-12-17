@@ -192,7 +192,7 @@ extension LeagueStore {
         case "closed":return tr("这场比赛暂时无法模拟","This fixture cannot be simulated right now","この試合は現在シミュレーションできません")
         case "used":return tr("这场比赛已经模拟过，每场只能模拟一次。","This fixture has already been simulated. Each fixture can be simulated once.","この試合はシミュレーション済みです。各試合は1回だけです。")
         case "unconfirmed":return tr("开球时间待定","Kickoff to be confirmed","キックオフ時刻未定")
-        case "lineup":return tr("名单有变化，请重新确认首发。","The squad changed. Review your XI.","選手情報が更新されました。先発を再確認してください。")
+        case "lineup":return tr("你的首发里有球员已无法出场（伤停或已离队）。请在「比赛日」点「首发与战术」换上可出场的球员，再点「开始模拟」。","A player in your XI can no longer play (injured, suspended or left the club). On Matchday, tap Starting XI & tactics, replace them, then tap Start simulation.","先発に出場できない選手がいます（負傷・出場停止・退団）。マッチデーの「先発と戦術」で入れ替えてから「シミュレーション開始」を押してください。")
         case "roster":return tr("未能核验本赛季两队的登记名单，请稍后重试。","The registered squads for this season could not be verified. Try again shortly.","今季の両クラブの登録名簿を確認できませんでした。しばらくしてから再試行してください。")
         case "coverage":return tr("当前名单不足以组成有效首发，请检查球衣号码与门将人选。","The current squad cannot field a valid XI. Check shirt numbers and goalkeeper availability.","現在の名簿では先発を組めません。背番号と起用可能なゴールキーパーを確認してください。")
         case "windows","subs","subChoice":return tr("请检查换人名额、窗口和上场球员。","Check the remaining substitutions, windows and players.","交代人数・回数と選手を確認してください。")

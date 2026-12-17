@@ -808,7 +808,7 @@ struct SettingsView:View{
                     DataUpdateLabel()
                 }
             }header:{Text(l.tr("数据同步","Data sync","データ同期"))}footer:{
-                Text(l.tr("App 每次打开时自动更新：比分和赛程最多每 10 分钟一次，名单和球员资料每天一次。","The app updates itself whenever it opens: scores and fixtures at most every 10 minutes, squads and player profiles once a day.","起動するたびに自動更新します。スコアと日程は最短10分ごと、名簿と選手情報は1日1回です。"))
+                Text(l.tr("每天第一次打开 App 时自动同步一次比分、赛程、名单和球员资料；当天再打开不会重复同步。需要时可以下拉刷新或在这里手动更新。","The first time you open the app each day it syncs scores, fixtures, squads and player details once; later opens that day don't repeat it. Pull to refresh or update here any time.","毎日最初の起動時に、スコア・日程・名簿・選手情報を1回同期します。同じ日の再起動では繰り返しません。必要なときは引っ張って更新するか、ここで手動更新できます。"))
             }
             if l.hasProvider {
                 // Connecting a paid source is no longer offered; an existing token can be removed.

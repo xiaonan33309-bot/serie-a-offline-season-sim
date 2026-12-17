@@ -99,6 +99,43 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(copy.instructions?.mentality,1)
     }
 
+    @MainActor func testOpenSyncRunsOnlyOnTheFirstOpenOfEachDay() {
+        var calendar=Calendar(identifier:.gregorian);calendar.timeZone=TimeZone(identifier:"Asia/Tokyo")!
+        let morning=Date(timeIntervalSince1970:1_797_465_600) // 2026-12-17 09:00 JST
+        XCTAssertTrue(LeagueStore.openSyncDue(last:nil,at:morning,calendar:calendar))
+        XCTAssertFalse(LeagueStore.openSyncDue(last:morning,at:morning.addingTimeInterval(120),calendar:calendar))
+        XCTAssertFalse(LeagueStore.openSyncDue(last:morning,at:morning.addingTimeInterval(13*3600),calendar:calendar))
+        XCTAssertTrue(LeagueStore.openSyncDue(last:morning,at:morning.addingTimeInterval(16*3600),calendar:calendar))
+        // A clock set back is not trusted to skip the sync.
+        XCTAssertTrue(LeagueStore.openSyncDue(last:morning,at:morning.addingTimeInterval(-60),calendar:calendar))
+    }
+
+    @MainActor func testStaleSavedLineupIsRepairedInsteadOfBlockingKickoff() throws {
+        let raw=Data(try Runtime.resource("season","json").utf8)
+        let season=try JSONDecoder().decode(Season.self,from:raw)
+        var squad=season.players.filter{$0.club=="MIL" && $0.number != nil}
+        for i in squad.indices {squad[i].availability="available";squad[i].seasonAbsence=nil}
+        let keepers=squad.filter{$0.role=="GK"},outfield=squad.filter{$0.role != "GK"}
+        try XCTSkipIf(keepers.count<2 || outfield.count<14,"seed squad too small")
+        var draft=Draft();draft.ids=[keepers[0].id]+outfield.prefix(10).map(\.id)
+        draft.bench=[keepers[1].id,outfield[10].id,outfield[11].id]
+        let injured=outfield[3].id,left=outfield[11].id
+        squad[squad.firstIndex{$0.id==injured}!].availability="out"
+        squad.removeAll{$0.id==left}
+        var asked:[String?]=[]
+        let repaired=LeagueStore.repairedDraft(draft,squad:squad){ids in
+            asked=ids
+            return ids.map{$0 ?? outfield[12].id}
+        }
+        XCTAssertNil(asked[4],"the injured starter's slot is left for the engine to fill")
+        XCTAssertEqual(repaired.ids[4],outfield[12].id)
+        XCTAssertEqual(Array(repaired.ids.prefix(4)),Array(draft.ids.prefix(4)))
+        XCTAssertEqual(repaired.bench,[keepers[1].id,outfield[10].id],"a player gone from the squad leaves the bench")
+        // An up-to-date lineup is left as it is.
+        let fresh=LeagueStore.repairedDraft(repaired,squad:squad){$0}
+        XCTAssertEqual(fresh.ids,repaired.ids);XCTAssertEqual(fresh.bench,repaired.bench)
+    }
+
     @MainActor func testRealReportEventRowsKeepSourceNamesAndAddedTime() throws {
         let raw=Data(try Runtime.resource("season","json").utf8)
         let season=try JSONDecoder().decode(Season.self,from:raw)

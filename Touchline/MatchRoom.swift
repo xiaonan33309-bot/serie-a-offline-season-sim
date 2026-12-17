@@ -12,7 +12,9 @@ struct MatchRoom:View{
             l.holdMatch(entry == .lineup || entry == .instructions)
         }
         // The lineup and tactics sheets show their own errors inline.
-        .noticeAlert(active:panel == nil && !helpOpen && !confirmExit)
+        .noticeAlert(active:panel == nil && !helpOpen && !confirmExit,actions:[.fixLineup]){action in
+            if action == .fixLineup {panel = .lineup}
+        }
     }
     private var room:some View{
         ScrollView{if let g=matchDisplay.game{VStack(alignment:.leading,spacing:10){

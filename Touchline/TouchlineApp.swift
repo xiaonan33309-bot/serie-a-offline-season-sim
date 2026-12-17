@@ -36,6 +36,9 @@ struct RootView: View {
     @Environment(\.scenePhase) var phase
     @State private var selectedGame: String?
     @State private var launchUpdateAnswered=false
+    /// The lineup screen opened from a notice: the fixture it is for ("" for the next one).
+    @State private var fixingLineup:String?
+    @State private var showingSettings=false
     @AppStorage(Guide.onboardingKey) private var onboarded=false
 
     init(initialTab:LeagueTab = .matchday, initialSeasonSection:SeasonSection = .tables) {
@@ -84,7 +87,28 @@ struct RootView: View {
         }
         // A notice is shown by the screen on top: an alert on this view could not appear
         // over the match or onboarding, so those present their own.
-        .noticeAlert(active:selectedGame == nil && !showOnboarding)
+        .noticeAlert(active:selectedGame == nil && !showOnboarding,actions:[.fixLineup,.fixtures,.settings,.retry]){action in
+            switch action {
+            case .fixLineup:fixingLineup=l.noticeFixture ?? ""
+            case .fixtures:tab = .replays
+            case .settings:showingSettings=true
+            case .retry:Task{await l.retryNotice()}
+            case .none:break
+            }
+        }
+        .sheet(isPresented:Binding(get:{fixingLineup != nil},set:{if !$0 {fixingLineup=nil}})){
+            if let team=l.club(l.clubID) {
+                NavigationStack{
+                    LineupView(club:team,fixtureID:fixingLineup.flatMap{$0.isEmpty ? nil:$0} ?? l.nextFixture?.id)
+                        .toolbar{ToolbarItem(placement:.topBarLeading){Button(l.tr("完成","Done","完了")){fixingLineup=nil}}}
+                }.inAppLinks().environmentObject(l)
+            }
+        }
+        .sheet(isPresented:$showingSettings){
+            NavigationStack{
+                SettingsView().toolbar{ToolbarItem(placement:.topBarLeading){Button(l.tr("完成","Done","完了")){showingSettings=false}}}
+            }.inAppLinks().environmentObject(l)
+        }
         .task(id:phase) {
             guard phase == .active else{return}
             // A visible match in play is advanced at least five times a second, and also
@@ -117,19 +141,77 @@ struct RootView: View {
         }
     }
 }
-/// The matchday notice alert, shown only by the screen that is on top.
+/// What a notice asks the user to do next. Every notice says the next step and, where
+/// there is one, its button goes straight to the place to do it (user rule 2026-12-17:
+/// no dead-end popups).
+enum NoticeAction: Equatable {
+    case fixLineup, retry, fixtures, settings, none
+
+    static func of(_ key:String,retryable:Bool)->NoticeAction {
+        if key.hasPrefix("lineup-players") {return .fixLineup}
+        switch key {
+        case "lineup","coverage":return .fixLineup
+        case "closed","unconfirmed","used","early":return .fixtures
+        case "access":return .settings
+        case "abandoned","windows","subs","subChoice","interrupted":return .none
+        default:return retryable ? .retry : .none
+        }
+    }
+}
+/// The matchday notice, shown only by the screen that is on top: a card under the top bar,
+/// not a popup, with the message and a button for the next step.
 struct NoticeAlert:ViewModifier {
     @EnvironmentObject private var l:LeagueStore
     let active:Bool
+    /// The next steps this screen can take; others show the message alone.
+    var actions:[NoticeAction]=[]
+    var handle:((NoticeAction)->Void)?
     func body(content:Content)->some View {
-        content.alert(l.tr("比赛日提示","Matchday notice","お知らせ"),
-                      isPresented:Binding(get:{active && !l.notice.isEmpty},set:{if !$0 && active {l.notice=""}})){
-            Button("OK"){l.notice=""}
-        }message:{Text(l.message(l.notice))}
+        content.safeAreaInset(edge:.top,spacing:0) {
+            if active && !l.notice.isEmpty {
+                let action=NoticeAction.of(l.notice,retryable:l.noticeFixture != nil)
+                let handled=handle != nil && actions.contains(action)
+                HStack(alignment:.top,spacing:10) {
+                    Image(systemName:"exclamationmark.circle.fill").foregroundStyle(Color(hex:"B5472F")).padding(.top,2)
+                    VStack(alignment:.leading,spacing:8) {
+                        Text(l.message(l.notice)).font(.subheadline).foregroundStyle(Ink.black)
+                            .fixedSize(horizontal:false,vertical:true)
+                        if handled {
+                            Button(title(action)){
+                                let chosen=action
+                                handle?(chosen)
+                                if chosen != .retry {l.notice=""}
+                            }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                            .accessibilityIdentifier("notice.action")
+                        }
+                    }
+                    Spacer(minLength:0)
+                    Button{l.notice=""}label:{Image(systemName:"xmark").font(.footnote.bold()).foregroundStyle(Ink.quiet).frame(width:32,height:32)}
+                        .accessibilityLabel(l.tr("关闭","Close","閉じる")).accessibilityIdentifier("notice.close")
+                }
+                .padding(12)
+                .background(Color(hex:"FBE9E3"),in:RoundedRectangle(cornerRadius:12))
+                .overlay(RoundedRectangle(cornerRadius:12).stroke(Color(hex:"B5472F").opacity(0.35)))
+                .padding(.horizontal,12).padding(.vertical,6)
+                .transition(.move(edge:.top).combined(with:.opacity))
+                .accessibilityElement(children:.contain).accessibilityIdentifier("notice.banner")
+            }
+        }
+        .animation(.easeOut(duration:0.2),value:l.notice)
+    }
+    private func title(_ action:NoticeAction)->String {
+        switch action {
+        case .fixLineup:return l.tr("去调整首发","Fix the lineup","先発を調整")
+        case .retry:return l.tr("重试","Try again","再試行")
+        case .fixtures:return l.tr("查看赛程","Open fixtures","日程を見る")
+        case .settings:return l.tr("去设置","Open settings","設定を開く")
+        case .none:return ""
+        }
     }
 }
 extension View {
-    func noticeAlert(active:Bool=true)->some View { modifier(NoticeAlert(active:active)) }
+    func noticeAlert(active:Bool=true,actions:[NoticeAction]=[],handle:((NoticeAction)->Void)?=nil)->some View { modifier(NoticeAlert(active:active,actions:actions,handle:handle)) }
 }
 /// Shown while the app syncs on open: what is being updated, how far it is, and a
 /// way to skip it and use the saved data.
@@ -181,6 +263,7 @@ struct OpenSyncCover:View {
 }
 extension LeagueStore {
     func message(_ key:String)->String{
+        if key.hasPrefix("lineup-players") {return lineupPlayersMessage(key)}
         switch key {
         case "abandoned":return tr("一方场上不足七人，裁判已中止比赛。本场模拟作废，双方不计积分。","One side has fewer than seven players. The referee has abandoned the match. No simulated result or points are recorded.","一方の出場選手が7人未満となり、主審が試合を打ち切りました。この試合は無効で、勝点も付きません。")
         case "connection":return tr("无法连接赛程来源，请联网后重试。","The fixture source could not be reached. Reconnect and try again.","日程の提供元に接続できませんでした。通信環境を確認して再試行してください。")
@@ -200,6 +283,35 @@ extension LeagueStore {
         case "database-write","database-open","database-read","database-query","database-bind":return tr("无法读写本机数据库。","Local database access failed.","端末のデータベースにアクセスできません。")
         default:return tr("暂时无法完成操作，请稍后重试。","This action could not be completed. Try again shortly.","処理を完了できません。しばらくしてから再試行してください。")
         }
+    }
+    /// Why a saved player cannot play, in a few words.
+    func issueReason(_ reason:LineupIssue.Reason)->String {
+        switch reason {
+        case .injured:return tr("伤缺","injured","負傷離脱")
+        case .suspended:return tr("停赛","suspended","出場停止")
+        case .left:return tr("已不在球队名单","no longer in the squad","登録外")
+        case .unregistered:return tr("未登记号码","no registered number","背番号未登録")
+        case .number:return tr("球衣号码和另一名首发重复","shirt number clashes with another starter","他の先発と背番号が重複")
+        }
+    }
+    /// "#9 Name (injured)" for one player in a saved lineup.
+    func issueLine(_ issue:LineupIssue)->String {
+        let name=issue.player.map{"#\($0.number ?? 0) \($0.name(language))"} ?? issue.id
+        return name+tr("（","(","（")+issueReason(issue.reason)+tr("）",")","）")
+    }
+    private func lineupPlayersMessage(_ key:String)->String {
+        let players=Dictionary((book?.players ?? []).map{($0.id,$0)},uniquingKeysWith:{a,_ in a})
+        let issues=key.split(separator:"\n").dropFirst().compactMap{line -> LineupIssue? in
+            let part=line.split(separator:"\t",omittingEmptySubsequences:false).map(String.init)
+            guard part.count==3,let reason=LineupIssue.Reason(rawValue:part[1]) else{return nil}
+            return LineupIssue(id:part[2],player:players[part[2]],reason:reason,starter:part[0]=="1")
+        }
+        let starters=issues.filter(\.starter).map(issueLine),bench=issues.filter{!$0.starter}.map(issueLine)
+        var lines:[String]=[]
+        if !starters.isEmpty {lines.append(tr("首发不能参赛：","Can't start: ","出場できない先発：")+starters.joined(separator:tr("、",", ","、")))}
+        if !bench.isEmpty {lines.append(tr("替补不能参赛：","Can't be on the bench: ","ベンチ入りできない選手：")+bench.joined(separator:tr("、",", ","、")))}
+        lines.append(tr("请在「比赛日」点「首发与战术」换人，再点「开始模拟」。","On Matchday, tap Starting XI & tactics to replace them, then tap Start simulation.","マッチデーの「先発と戦術」で入れ替えてから「シミュレーション開始」を押してください。"))
+        return lines.joined(separator:"\n")
     }
     func health(_ p:String)->String {
         switch p {case "available":return tr("可出场","Available","出場可");case "out":return tr("伤缺","Unavailable","離脱");case "suspended":return tr("停赛","Suspended","出場停止");case "doubtful":return tr("出场成疑","Doubtful","出場微妙");default:return tr("待核验","Unverified","未確認")}
@@ -511,6 +623,24 @@ struct Matchday:View {
                     FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
                         .accessibilityIdentifier("matchday.start")
                     if action == .start {
+                        let issues=l.lineupIssues(team.id,before:f.id)
+                        if !issues.isEmpty {
+                            // Players in the saved lineup who can't play: named, with why, so the
+                            // manager knows what to change before starting.
+                            NavigationLink { LineupView(club:team,fixtureID:f.id) } label: {
+                                VStack(alignment:.leading,spacing:4) {
+                                    Label(l.tr("首发需要调整","Your lineup needs changes","先発の調整が必要です"),systemImage:"exclamationmark.triangle.fill")
+                                        .font(.subheadline.weight(.bold))
+                                    ForEach(issues) { issue in
+                                        Text((issue.starter ? "":l.tr("替补 ","Bench: ","ベンチ "))+l.issueLine(issue)).font(.footnote)
+                                    }
+                                    Text(l.tr("点这里换人","Tap to replace them","タップして入れ替え")).font(.caption.weight(.semibold)).foregroundStyle(Ink.leaf)
+                                }
+                                .foregroundStyle(.white).frame(maxWidth:.infinity,alignment:.leading)
+                                .padding(12).background(Color(hex:"B5472F").opacity(0.55),in:RoundedRectangle(cornerRadius:10))
+                                .contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityIdentifier("matchday.lineupIssues")
+                        }
                         // The pre-match screen is the second step of every matchday, so it
                         // gets a visible button rather than only the tappable pitch below.
                         NavigationLink { LineupView(club:team,fixtureID:f.id) } label: {
@@ -543,6 +673,9 @@ struct Matchday:View {
                 VStack(alignment:.leading,spacing:6) {
                     if case .unavailable(let message)=action {
                         Text(l.message(message)).font(.footnote)
+                        // The next step: another fixture from the list.
+                        Button(action:openFixtures){Label(l.tr("去赛程选别的比赛","Pick another fixture","日程から別の試合を選ぶ"),systemImage:"calendar")}
+                            .buttonStyle(MatchdayActionStyle())
                     } else {
                         FixtureActionButton(f:f,action:action).buttonStyle(MatchdayActionStyle())
                     }
@@ -658,6 +791,14 @@ private struct StartSimulationButton:View {
     @State private var asking=false
     var body:some View {
         let managed=f.home==l.clubID || f.away==l.clubID
+        let issues=managed ? l.lineupIssues(l.clubID,before:f.id):[]
+        if !issues.isEmpty,let team=l.club(l.clubID) {
+            // A saved XI with players who can't play: the next step is fixing it, so the
+            // button goes straight to the lineup screen with them marked.
+            NavigationLink{LineupView(club:team,fixtureID:f.id)}label:{
+                Label(l.tr("先调整首发（\(issues.count) 人不能参赛）","Fix your lineup first (\(issues.count) can't play)","先に先発を調整（\(issues.count)人出場不可）"),systemImage:"exclamationmark.triangle.fill")
+            }.accessibilityIdentifier("start.fixLineup")
+        } else {
         Button{asking=true}label:{Label(l.tr("开始模拟","Start simulation","シミュレーション開始"),systemImage:"play.fill")}
             .disabled(l.opening)
             .confirmationDialog(l.tr("开始这场模拟？","Start this simulation?","このシミュレーションを開始しますか？"),isPresented:$asking,titleVisibility:.visible){
@@ -673,6 +814,7 @@ private struct StartSimulationButton:View {
                      ? l.tr("每场比赛只能模拟一次，开始后不能重来。直接出结果会用你保存的首发和战术，由助理负责换人。","Each fixture can be simulated once and cannot be replayed. Show the result now uses your saved XI and tactics, with your assistant making the substitutions.","各試合は1回だけで、やり直せません。すぐに結果を見る場合は保存した先発と戦術を使い、交代はアシスタントが行います。")
                      : l.tr("每场比赛只能模拟一次，开始后不能重来。","Each fixture can be simulated once and cannot be replayed.","各試合は1回だけで、やり直せません。"))
             }
+        }
     }
 }
 private struct FixtureActionButton:View {
@@ -1175,6 +1317,13 @@ struct LineupView:View{
     var fixtureID:String?=nil
     @State private var draft=Draft()
     @State private var readiness:[String:LineupReadiness]=[:]
+    @State private var issues:[LineupIssue]=[]
+    /// Board slots whose saved player can't play: marked until the lineup is saved again.
+    private var flaggedSlots:Set<Int> {
+        let out=Set(issues.filter(\.starter).map(\.id))
+        guard !out.isEmpty else{return []}
+        return Set(l.draft(club.id).ids.enumerated().compactMap{i,id in id.map(out.contains) == true ? i:nil})
+    }
     /// The screen is split like a manager game's team screen: XI, bench, tactics.
     private enum Page:Hashable { case xi, bench, tactics }
     @State private var page:Page = .xi
@@ -1244,7 +1393,30 @@ struct LineupView:View{
             }
         }.navigationTitle(l.tr("首发与战术","Starting XI & tactics","先発と戦術")).navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement:.topBarTrailing) { HelpButton(topic:.lineup) } }
-        .onAppear{draft=l.draft(club.id);draft.ids=l.lineup(club.id,draft,before:fixtureID)}
+        .onAppear{
+            issues=l.lineupIssues(club.id,before:fixtureID)
+            draft=l.draft(club.id);draft.ids=l.lineup(club.id,draft,before:fixtureID)
+        }
+        .onChange(of:l.draftRevision){_,_ in issues=l.lineupIssues(club.id,before:fixtureID)}
+        .safeAreaInset(edge:.top) {
+            if !issues.isEmpty {
+                VStack(alignment:.leading,spacing:6) {
+                    Label(l.tr("这些球员不能参赛","These players can't play","出場できない選手"),systemImage:"exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.bold))
+                    ForEach(issues) { issue in
+                        Text((issue.starter ? "":l.tr("替补 ","Bench: ","ベンチ "))+l.issueLine(issue)).font(.footnote)
+                    }
+                    Text(l.tr("橙色圈出的位置已先用可出场的球员顶上。点球员自己换人，或直接确认这套首发。","The positions ringed in orange have an available player in them for now. Tap a player to change them, or confirm this lineup.","オレンジ色の枠のポジションには出場可能な選手を仮に入れています。選手をタップして入れ替えるか、この先発で確定してください。"))
+                        .font(.caption).foregroundStyle(Ink.quiet)
+                    Button(l.tr("确认这套首发","Confirm this lineup","この先発で確定")){save()}
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                        .accessibilityIdentifier("lineup.confirmIssues")
+                }
+                .frame(maxWidth:.infinity,alignment:.leading).padding(12)
+                .background(Color(hex:"FBE9E3"),in:RoundedRectangle(cornerRadius:12))
+                .padding(.horizontal,12).padding(.top,4)
+            }
+        }
     }
     private func applyShape(_ shape:String) {
         let roles=Dictionary(people.map{($0.id,$0.role)},uniquingKeysWith:{a,_ in a})
@@ -1272,6 +1444,7 @@ struct LineupView:View{
             return full
         } ?? "—"
         let position=slots.indices.contains(index) ? boardPositionName(slots[index],l:l):""
+        let flagged=flaggedSlots.contains(index)
         return VStack(spacing:2){
             Text(position).font(.system(size:9,weight:.bold)).foregroundStyle(Ink.leaf).lineLimit(1)
             Text(verbatim:p?.number.map(String.init) ?? "–")
@@ -1279,7 +1452,10 @@ struct LineupView:View{
                 .foregroundStyle(p==nil ? .white:shirtNumberInk(kit))
                 .frame(width:36,height:36)
                 .background(Circle().fill(p==nil ? Ink.forest:Color(hex:kit)))
-                .overlay(Circle().stroke(.white.opacity(0.9),lineWidth:1.5))
+                .overlay(Circle().stroke(flagged ? Color(hex:"FF8A3D"):.white.opacity(0.9),lineWidth:flagged ? 3:1.5))
+                .overlay(alignment:.topTrailing){
+                    if flagged {Image(systemName:"exclamationmark.circle.fill").font(.system(size:13)).foregroundStyle(Color(hex:"FF8A3D"),.white).offset(x:6,y:-4)}
+                }
                 .shadow(color:.black.opacity(0.3),radius:1.5,y:1.5)
             Text(name).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                 .foregroundStyle(.white).frame(maxWidth:74)

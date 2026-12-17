@@ -107,7 +107,10 @@ final class LeagueStore: ObservableObject {
     @Published var opening=false
     @Published private(set) var draftRevision=0
     private var boardCache:[String:[BoardSlot]]=[:]
-    @Published var notice=""
+    @Published var notice="" {didSet{if notice.isEmpty {noticeFixture=nil}}}
+    /// The fixture whose start or resume raised the notice, so its button can retry it or
+    /// open that fixture's lineup.
+    @Published var noticeFixture:String?
     @Published var sourceState="seed"
     @Published var lastSync: Date?
     @Published private(set) var lastUpdateChannel: DataUpdateChannel?
@@ -1204,17 +1207,18 @@ final class LeagueStore: ObservableObject {
             var drafts=material.selections
             if controller>=0,let chosen:Draft=try db.get("draft-"+manager){drafts[controller]=chosen}
             // A saved lineup can go stale when the data changes after it was picked: a player
-            // injured, suspended by real bookings, gone from the squad or given another
-            // player's number. Each such slot gets the best available player, exactly as the
-            // matchday board already shows it, so the match starts with the XI on screen
-            // instead of stopping with "review your XI" (TestFlight feedback, build 12).
-            for i in drafts.indices where !drafts[i].ids.isEmpty {
-                let repaired=Self.repairedDraft(drafts[i],squad:material.teams[i]) { ids in
+            // injured, suspended, gone from the squad or given another player's number.
+            // The manager is told who and why and changes the lineup themselves (user ask
+            // 2026-12-17); the real lineup used for the other side gets the best available
+            // player in each such slot.
+            if controller>=0 {
+                let issues=Self.lineupIssues(drafts[controller],squad:material.teams[controller],known:book?.players ?? [])
+                if !issues.isEmpty {throw GameError.message(Self.lineupNotice(issues))}
+            }
+            for i in drafts.indices where i != controller && !drafts[i].ids.isEmpty {
+                drafts[i]=Self.repairedDraft(drafts[i],squad:material.teams[i]) { ids in
                     try? vm.call("Device","draft",[try material.teams[i].object(),drafts[i].shape,try ids.object(),(drafts[i].layout as Any?) ?? NSNull(),(f.kickoff as Any?) ?? NSNull()],as:[String?].self)
                 }
-                guard repaired.ids != drafts[i].ids || repaired.bench != drafts[i].bench else{continue}
-                drafts[i]=repaired
-                if i==controller {try? db.set("draft-"+manager,repaired);draftRevision += 1}
             }
             let start=now
             let form:[[String:Double]]=try vm.call("Feeds","teamForm",[try checked.object(),try (book?.fixtures ?? []).object(),try (book?.clubs ?? []).object(),start,book?.season ?? ""])
@@ -1234,7 +1238,40 @@ final class LeagueStore: ObservableObject {
             try persist()
             if quick {try finishNow(id)}
             else if interactive{viewGame(id)}
-        }catch{if interactive{notice=error.localizedDescription}}
+        }catch{if interactive{noticeFixture=id;notice=error.localizedDescription}}
+    }
+    /// Players in the manager's saved lineup for `fixture` who cannot play it, with why.
+    func lineupIssues(_ club:String,before fixture:String?)->[LineupIssue] {
+        let draft=draft(club)
+        guard !draft.ids.isEmpty else{return []}
+        return Self.lineupIssues(draft,squad:seasonSquad(club,before:fixture),known:book?.players ?? [])
+    }
+    /// Starters, then bench players, who cannot be named: injured, suspended (real bookings
+    /// or this season's sent-offs), no longer in the squad, or wearing a starter's number.
+    static func lineupIssues(_ draft:Draft,squad:[Player],known:[Player])->[LineupIssue] {
+        let byID=Dictionary(squad.map{($0.id,$0)},uniquingKeysWith:{a,_ in a})
+        let names=Dictionary(known.map{($0.id,$0)},uniquingKeysWith:{a,_ in a})
+        var issues:[LineupIssue]=[],numbers=Set<Int>(),seen=Set<String>()
+        func check(_ id:String,starter:Bool) {
+            guard seen.insert(id).inserted else{return}
+            guard let p=byID[id] else{
+                issues.append(LineupIssue(id:id,player:names[id],reason:.left,starter:starter));return
+            }
+            let reason:LineupIssue.Reason?
+            if p.availability=="out" {reason = .injured}
+            else if p.availability=="suspended" || p.seasonAbsence != nil {reason = .suspended}
+            else if p.en.isEmpty || !(p.number.map{(1...99).contains($0)} ?? false) {reason = .unregistered}
+            else if !numbers.insert(p.number!).inserted {reason = .number}
+            else {reason=nil}
+            if let reason {issues.append(LineupIssue(id:id,player:p,reason:reason,starter:starter))}
+        }
+        for id in draft.ids.compactMap({$0}) {check(id,starter:true)}
+        for id in draft.bench ?? [] {check(id,starter:false)}
+        return issues
+    }
+    /// The notice key for a kickoff stopped by `issues`: "lineup-players" and one line per player.
+    static func lineupNotice(_ issues:[LineupIssue])->String {
+        (["lineup-players"]+issues.map{"\($0.starter ? 1:0)\t\($0.reason.rawValue)\t\($0.id)"}).joined(separator:"\n")
     }
     /// A saved lineup brought up to date with the squad: unavailable starters replaced by
     /// `fill` (the engine's own pick for the empty slots) and the bench kept to players who
@@ -1384,8 +1421,15 @@ final class LeagueStore: ObservableObject {
             viewGame(id)
         }catch{
             release(id)
+            noticeFixture=id
             notice=error.localizedDescription
         }
+    }
+    /// The notice's "Try again": the start or resume that failed, once more.
+    func retryNotice() async {
+        guard let id=noticeFixture else{notice="";return}
+        notice=""
+        if matches.contains(where:{$0.id==id}) {await openGame(id)} else {await start(id)}
     }
     private func viewGame(_ id:String) {
         guard matches.contains(where:{$0.id==id && $0.pausedAt==nil}) else{return}

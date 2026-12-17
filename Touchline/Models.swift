@@ -498,6 +498,15 @@ struct Standing: Codable, Identifiable {
     let form: String
     var id: String { club }
 }
+/// A player in a saved lineup who cannot play the next fixture.
+struct LineupIssue: Identifiable, Equatable {
+    enum Reason: String { case injured, suspended, left, unregistered, number }
+    let id: String
+    let player: Player?
+    let reason: Reason
+    let starter: Bool
+    static func == (a: LineupIssue, b: LineupIssue) -> Bool { a.id == b.id && a.reason == b.reason && a.starter == b.starter }
+}
 struct Draft: Codable {
     var shape = "4-3-3"
     var ids: [String?] = []

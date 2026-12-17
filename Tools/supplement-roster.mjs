@@ -71,5 +71,7 @@ if(import.meta.url===`file://${process.argv[1]}`){
   const season=JSON.parse(await fs.readFile(file,'utf8'));
   const next=await supplementRoster(season);
   for(const p of next.players.filter(p=>p.listedBy==='wikipedia'))console.log(p.club,p.qid||'-',p.number??'-',p.role,p.en);
+  const {mainlandNames,applyMainlandNames}=await import('./mainland-names.mjs');
+  applyMainlandNames(next.players,await mainlandNames());
   if(process.argv.includes('--write'))await fs.writeFile(file,JSON.stringify(next));
 }

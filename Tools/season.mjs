@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readItalianSquads } from './rosters.mjs';
 import { updatePublicReports } from './update-public-reports.mjs';
 import { supplementRoster } from './supplement-roster.mjs';
+import { mainlandNames, applyMainlandNames } from './mainland-names.mjs';
 import '../Touchline/Resources/feeds.js';
 const root = new URL('../', import.meta.url);
 const rows = [
@@ -64,6 +65,7 @@ const leaderboards={goals:Feeds.publicLeaders('goals',clubs,players,italian),
 let season={season:'2026/27',rosterHash:release.sha256,rosterDate:manifest.generated_at,clubs,fixtures,players,leaderboards};
 // The open squad file misses some registered players; the club season pages list them.
 season=await supplementRoster(season);
+applyMainlandNames(season.players,await mainlandNames());
 await updatePublicReports(season);
 await fs.writeFile(new URL('Touchline/Resources/season.json',root),JSON.stringify(season));
 console.log(clubs.length,fixtures.length,players.length,'players, zh',players.filter(p=>p.zh).length,'ja',players.filter(p=>p.ja).length);

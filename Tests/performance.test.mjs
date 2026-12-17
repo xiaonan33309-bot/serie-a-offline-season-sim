@@ -54,6 +54,8 @@ function mergeFrame(last,raw){
     for(const key of ['phase','half','score','added'])last[key]=update[key];
     if(update.motion)last.motion=update.motion;
     last.events=[...update.events,...last.events].slice(0,35);
+    // Goals and cards come whole each time (DisplayFrame.applying in Models.swift).
+    if(update.keyEvents)last.keyEvents=update.keyEvents;
     update.teams?.forEach((team,side)=>{
       for(const key of ['shape','ids','subs','windows','pending'])last.teams[side][key]=team[key];
       for(const [i,p] of last.teams[side].players.entries()){
@@ -108,6 +110,8 @@ test('an expired or restored display cursor reloads identity; skipped play retai
   assert.equal(later.update.events.length,35);
   state=mergeFrame(state,later);
   assert.deepEqual(state,JSON.parse(JSON.stringify(Device.tick(f.id,99400+2400))));
+  assert.ok(state.keyEvents.every(e=>['goal','ownGoal','yellow','red'].includes(e.kind)));
+  assert.equal(state.keyEvents.filter(e=>e.kind==='goal').length+state.keyEvents.filter(e=>e.kind==='ownGoal').length,state.score[0]+state.score[1]);
   assert.ok(Device.tickChanges(f.id,99400+2401,first.revision).game);
   Device.release(f.id);
 });

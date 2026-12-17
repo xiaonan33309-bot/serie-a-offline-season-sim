@@ -62,6 +62,10 @@ struct MatchRoom:View{
                     VStack(alignment:.leading,spacing:0){resultLinks(g)}
                 }.font(.subheadline.weight(.semibold)).foregroundStyle(Ink.leaf)
             }
+            Text(l.tr("进球与红黄牌","Goals & cards","得点・警告・退場")).font(.headline).foregroundStyle(.white)
+            MatchGoalsAndCards(game:g,events:g.keyEvents ?? Array(g.events.reversed()),dark:true)
+                .padding(10).frame(maxWidth:.infinity,alignment:.leading)
+                .background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
             Text(l.tr("文字解说","Commentary","実況")).font(.headline).foregroundStyle(.white)
             LazyVStack(alignment:.leading,spacing:6){
                 ForEach(g.events){e in HStack(alignment:.firstTextBaseline,spacing:12){Text(e.stamp).font(.caption.monospacedDigit()).foregroundStyle(Ink.leaf).frame(minWidth:44,alignment:.leading);Text(matchCommentary(e,g,l)).font(.subheadline).foregroundStyle(.white);Spacer()}.padding(.vertical,4)}
@@ -620,7 +624,8 @@ struct MatchLineupView: View {
                     }
                 }
                 Text(vacant ? (injuredVacancy(id,team) ? l.tr("伤退空位","Injury gap","負傷で空き"):l.tr("空位","Vacant","空き")) : shortName(p))
-                    .font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    .font(.caption2.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6).multilineTextAlignment(.center)
+                    .fixedSize(horizontal:false,vertical:true)
                     .foregroundStyle(.white).frame(maxWidth:78)
                     .padding(.horizontal,4).background(selected ? Ink.green:.black.opacity(0.35),in:Capsule())
                 if let fitness=p?.fitness,!vacant {
@@ -639,9 +644,7 @@ struct MatchLineupView: View {
     }
     private func shortName(_ p:ActivePlayer?)->String{
         guard let p else{return ""}
-        let name=p.name(l.language)
-        if l.language == .en, let last=name.split(separator:" ").last {return String(last)}
-        return name
+        return pitchName(p.name(l.language),language:l.language)
     }
 
     @ViewBuilder private func hint(_ team:ActiveTeam)->some View{

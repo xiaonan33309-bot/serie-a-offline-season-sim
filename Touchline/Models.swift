@@ -652,6 +652,8 @@ struct LiveGame: Codable {
     let confirmed: Bool
     var motion: Movement
     var events: [MatchEvent]
+    /// Every goal and card so far, oldest first (nil from older engines).
+    var keyEvents: [MatchEvent]?
     var teams: [ActiveTeam]
 }
 struct DisplayFrame: Decodable {
@@ -692,6 +694,7 @@ struct DisplayFrame: Decodable {
         let score: [Int]
         let motion: Movement?
         let events: [MatchEvent]
+        let keyEvents: [MatchEvent]?
         let teams: [TeamUpdate]?
     }
     let revision: String
@@ -709,6 +712,7 @@ struct DisplayFrame: Decodable {
             state.half=update.half; state.phase=update.phase; state.added=update.added; state.score=update.score
             if let motion=update.motion {state.motion=motion}
             if !update.events.isEmpty {state.events=Array((update.events+state.events).prefix(35))}
+            if let keyEvents=update.keyEvents {state.keyEvents=keyEvents}
             if let teams=update.teams {
                 guard teams.count==state.teams.count else{throw GameError.message("lineup")}
                 for i in teams.indices {try teams[i].apply(to:&state.teams[i])}
@@ -747,3 +751,16 @@ struct BoardSlot: Decodable, Equatable {
     var point: [Double] { [x, y] }
 }
 
+
+/// The name on a pitch marker: the surname, as on a shirt. English names keep the last
+/// word; translated names keep the part after the middle dot (劳塔罗·马丁内斯 → 马丁内斯),
+/// so a long name fits under the marker instead of being cut off.
+func pitchName(_ full:String,language:Language)->String {
+    let separators:Set<Character>=["·","・","•","‧"]
+    if full.contains(where:{separators.contains($0)}),
+       let last=full.split(whereSeparator:{separators.contains($0)}).last.map({$0.trimmingCharacters(in:.whitespaces)}),!last.isEmpty {
+        return last
+    }
+    if language.resolved == .en, let last=full.split(separator:" ").last {return String(last)}
+    return full
+}

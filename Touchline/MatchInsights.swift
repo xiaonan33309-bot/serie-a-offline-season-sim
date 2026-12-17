@@ -41,6 +41,13 @@ struct TeamStatsComparison: View {
             guard let h = home[key], let a = away[key], h + a > 0 else { return }
             out.append(Line(id: key, title: l.statLabel(key), home: h, away: a, digits: digits))
         }
+        // Goals (own goals count for the other side) and cards are listed even at 0,
+        // whenever the report counts them.
+        func counted(_ key: String) -> Bool { simulated || home[key] != nil || away[key] != nil }
+        if counted("goals") {
+            out.append(Line(id: "goals", title: l.statLabel("goals"),
+                            home: (home["goals"] ?? 0) + (away["ownGoals"] ?? 0), away: (away["goals"] ?? 0) + (home["ownGoals"] ?? 0), digits: 0))
+        }
         if let hp = home["passes"], let ap = away["passes"], hp + ap > 0 {
             out.append(Line(id: "share", title: l.tr("传球占比", "Share of passes", "パス比率"),
                             home: hp / (hp + ap) * 100, away: ap / (hp + ap) * 100, digits: 0, suffix: "%"))
@@ -51,7 +58,10 @@ struct TeamStatsComparison: View {
         if let h = home.passAccuracy, let a = away.passAccuracy {
             out.append(Line(id: "accuracy", title: l.tr("传球成功率", "Pass accuracy", "パス成功率"), home: h, away: a, digits: 0, suffix: "%"))
         }
-        add("tackles"); add("interceptions"); add("saves"); add("fouls"); add("offsides"); add("yellow"); add("red")
+        add("tackles"); add("interceptions"); add("saves"); add("fouls"); add("offsides")
+        for key in ["yellow", "red"] where counted(key) {
+            out.append(Line(id: key, title: l.statLabel(key), home: home[key] ?? 0, away: away[key] ?? 0, digits: 0))
+        }
         return out
     }
 
@@ -129,12 +139,13 @@ struct MatchStandouts: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Label(item.title, systemImage: item.icon).font(.caption.weight(.semibold)).foregroundStyle(Ink.quiet)
                             Text(item.value).font(.title3.weight(.heavy).monospacedDigit())
-                            Text(item.player.name(l.language)).font(.caption.weight(.semibold)).lineLimit(1)
+                            Text(item.player.name(l.language)).font(.caption.weight(.semibold))
+                                .lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
                             if let club = l.club(item.player.club) {
                                 Text(club.name(l.language)).font(.caption2).foregroundStyle(Ink.quiet).lineLimit(1)
                             }
                         }
-                        .padding(10).frame(width: 132, alignment: .leading)
+                        .padding(10).frame(width: 150, alignment: .leading).frame(maxHeight: .infinity, alignment: .top)
                         .background(Ink.paper, in: RoundedRectangle(cornerRadius: 12))
                         .accessibilityElement(children: .combine)
                     }
@@ -257,6 +268,117 @@ struct SeasonStatLeaders: View {
                 Spacer()
                 Text(value).font(.headline.monospacedDigit())
             }
+        }
+    }
+}
+
+/// Goals and cards of one simulated match, in order, each with the player's full name,
+/// the minute and the team: the summary under the score (scorers, assists, bookings).
+struct MatchGoalsAndCards: View {
+    @EnvironmentObject private var l: LeagueStore
+    let game: LiveGame
+    /// Goals and cards, oldest first.
+    let events: [MatchEvent]
+    var dark = false
+
+    struct Item: Identifiable {
+        let id: Int
+        let stamp: String
+        let kind: String
+        let player: String
+        let detail: String
+        /// The side the item counts for: the scoring side for goals, the player's side for cards.
+        let side: Int
+    }
+
+    /// Goals and cards, oldest first, with a second caution shown once, as the sending-off.
+    static func keyEvents(_ events: [MatchEvent]) -> [MatchEvent] {
+        var out: [MatchEvent] = []
+        for event in events where ["goal", "ownGoal", "yellow", "red"].contains(event.kind) {
+            if event.kind == "red", event.reason == "secondYellow", let prior = out.last, prior.kind == "yellow",
+               prior.a == event.a, prior.time == event.time, prior.half == event.half {
+                out.removeLast()
+            }
+            out.append(event)
+        }
+        return out
+    }
+
+    private var items: [Item] {
+        func person(_ id: String?) -> String? {
+            guard let id, let p = game.teams.lazy.compactMap({ $0.players.first { $0.id == id } }).first else { return nil }
+            return (p.number.map { "#\($0) " } ?? "") + p.name(l.language)
+        }
+        func team(_ side: Int) -> String {
+            guard game.teams.indices.contains(side) else { return "" }
+            let club = game.teams[side].club
+            return l.club(club)?.name(l.language) ?? club
+        }
+        var score = [0, 0]
+        return Self.keyEvents(events).compactMap { e in
+            guard let name = person(e.a), game.teams.indices.contains(e.side) else { return nil }
+            switch e.kind {
+            case "goal":
+                score[e.side] += 1
+                var parts = [team(e.side), "\(score[0])–\(score[1])"]
+                if e.shotOrigin == "penalty" || e.shotType == "penalty" { parts.append(l.tr("点球", "Penalty", "PK")) }
+                else if e.shotOrigin == "freeKick" { parts.append(l.tr("直接任意球", "Direct free kick", "直接FK")) }
+                if let assist = person(e.b), e.b != e.a { parts.append(l.tr("助攻：", "Assist: ", "アシスト：") + assist) }
+                return Item(id: e.id, stamp: e.stamp, kind: "goal", player: name, detail: parts.joined(separator: " · "), side: e.side)
+            case "ownGoal":
+                let scoring = 1 - e.side
+                score[scoring] += 1
+                return Item(id: e.id, stamp: e.stamp, kind: "ownGoal", player: name,
+                            detail: [l.tr("乌龙球", "Own goal", "オウンゴール"), l.tr("\(team(scoring))得分", "for \(team(scoring))", "\(team(scoring))の得点"),
+                                     "\(score[0])–\(score[1])"].joined(separator: " · "), side: scoring)
+            case "yellow":
+                return Item(id: e.id, stamp: e.stamp, kind: "yellow", player: name,
+                            detail: team(e.side) + " · " + l.tr("黄牌", "Yellow card", "警告"), side: e.side)
+            default:
+                let ruling = e.reason == "secondYellow" ? l.tr("两黄变一红，罚下", "Second yellow, sent off", "警告2回で退場")
+                                                       : l.tr("红牌罚下", "Red card", "退場")
+                return Item(id: e.id, stamp: e.stamp, kind: "red", player: name, detail: team(e.side) + " · " + ruling, side: e.side)
+            }
+        }
+    }
+
+    var body: some View {
+        let rows = items
+        VStack(alignment: .leading, spacing: 10) {
+            if rows.isEmpty {
+                Text(l.tr("暂无进球和红黄牌。", "No goals or cards yet.", "得点・警告・退場はまだありません。"))
+                    .font(.subheadline).foregroundStyle(dark ? Ink.leaf : .secondary)
+            }
+            ForEach(rows) { row in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(row.stamp).font(.subheadline.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(dark ? Ink.leaf : Ink.green).frame(minWidth: 44, alignment: .leading)
+                    icon(row.kind)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.player).font(.subheadline.weight(.semibold))
+                            .foregroundStyle(dark ? .white : .primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(row.detail).font(.caption).foregroundStyle(dark ? Ink.leaf : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    @ViewBuilder private func icon(_ kind: String) -> some View {
+        switch kind {
+        case "goal", "ownGoal":
+            Image(systemName: "soccerball").font(.subheadline)
+                .foregroundStyle(kind == "ownGoal" ? Color.orange : (dark ? Color.white : Color.primary))
+                .frame(width: 18)
+                .accessibilityLabel(Text(kind == "ownGoal" ? l.tr("乌龙球", "Own goal", "オウンゴール") : l.tr("进球", "Goal", "ゴール")))
+        default:
+            RoundedRectangle(cornerRadius: 2).fill(kind == "red" ? Color.red : Color.yellow)
+                .frame(width: 10, height: 14).frame(width: 18)
+                .accessibilityLabel(Text(kind == "red" ? l.tr("红牌", "Red card", "レッドカード") : l.tr("黄牌", "Yellow card", "イエローカード")))
         }
     }
 }

@@ -1438,11 +1438,7 @@ struct LineupView:View{
         let id=draft.ids.indices.contains(index) ? draft.ids[index]:nil
         let p=id.flatMap{id in people.first{$0.id==id}}
         let keeper=index==0,kit=keeper ? "F6D27D":club.homeKit
-        let name=p.map{p -> String in
-            let full=p.name(l.language)
-            if l.language == .en,let last=full.split(separator:" ").last {return String(last)}
-            return full
-        } ?? "—"
+        let name=p.map{pitchName($0.name(l.language),language:l.language)} ?? "—"
         let position=slots.indices.contains(index) ? boardPositionName(slots[index],l:l):""
         let flagged=flaggedSlots.contains(index)
         return VStack(spacing:2){
@@ -1457,7 +1453,8 @@ struct LineupView:View{
                     if flagged {Image(systemName:"exclamationmark.circle.fill").font(.system(size:13)).foregroundStyle(Color(hex:"FF8A3D"),.white).offset(x:6,y:-4)}
                 }
                 .shadow(color:.black.opacity(0.3),radius:1.5,y:1.5)
-            Text(name).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            Text(name).font(.caption2.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6).multilineTextAlignment(.center)
+                .fixedSize(horizontal:false,vertical:true)
                 .foregroundStyle(.white).frame(maxWidth:74)
                 .padding(.horizontal,4).background(.black.opacity(0.35),in:Capsule())
         }.frame(width:78)

@@ -404,6 +404,30 @@ struct ReportView:View{
                 } else {
                     RealReportSummary(fixture:f,hasPlayerRows:!rows.isEmpty)
                 }
+                if sim, let archive {
+                    Section(l.tr("进球与红黄牌","Goals & cards","得点・警告・退場")){
+                        MatchGoalsAndCards(game:archive.game,events:archive.keyEvents)
+                    }
+                } else if sim, checkedArchive==id, !rows.isEmpty {
+                    // The match log is unavailable: name scorers and booked players from the report rows.
+                    Section(l.tr("进球与红黄牌","Goals & cards","得点・警告・退場")){
+                        ForEach(rows.filter{($0.stats["goals"] ?? 0)+($0.stats["ownGoals"] ?? 0)+($0.stats["yellow"] ?? 0)+($0.stats["red"] ?? 0)>0}){p in
+                            HStack(alignment:.firstTextBaseline){
+                                VStack(alignment:.leading,spacing:2){
+                                    Text(p.name(l.language)).font(.subheadline.weight(.semibold))
+                                    Text(l.club(p.club)?.name(l.language) ?? p.club).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text([("⚽",p.stats["goals"]),(l.tr("乌龙","OG","OG"),p.stats["ownGoals"]),("🟨",p.stats["yellow"]),("🟥",p.stats["red"])]
+                                        .compactMap{(label:String,value:Double?)->String? in
+                                            guard let value,value>0 else{return nil}
+                                            return "\(label)×\(Int(value))"
+                                        }.joined(separator:"  "))
+                                    .font(.subheadline.monospacedDigit())
+                            }
+                        }
+                    }
+                }
                 if rows.contains(where:{$0.club==f.home}) && rows.contains(where:{$0.club==f.away}) {
                     Section(l.tr("全场数据","Match stats","試合スタッツ")){
                         TeamStatsComparison(home:TeamTotals(rows.filter{$0.club==f.home}),away:TeamTotals(rows.filter{$0.club==f.away}),simulated:sim)
@@ -467,8 +491,9 @@ struct ReportView:View{
                 case .commentary: ArchiveCommentary(id:id)
                 }
             }
-            .onChange(of:expanded,initial:true){_,player in
-                guard sim,player != nil,checkedArchive != id else{return}
+            .onChange(of:expanded,initial:true){_,_ in
+                // Loaded at once: the goals-and-cards summary and each player's incidents need it.
+                guard sim,checkedArchive != id else{return}
                 checkedArchive=id
                 archive=(try? l.archived(id)).map{ReportIncidents(game:$0.0,events:$0.1)}
             }
@@ -697,8 +722,11 @@ extension LeagueStore {
 private struct ReportIncidents {
     let game:LiveGame
     let byPlayer:[String:[MatchEvent]]
+    /// Goals and cards, oldest first.
+    let keyEvents:[MatchEvent]
     init(game:LiveGame,events:[MatchEvent]){
         self.game=game
+        keyEvents=game.keyEvents ?? Array(events.reversed())
         var indexed:[String:[MatchEvent]]=[:]
         // Saved commentary is newest-first. Keep one dismissal line for the second caution.
         for event in events.reversed() where ["yellow","red","injury","sub"].contains(event.kind) {

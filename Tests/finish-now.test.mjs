@@ -49,3 +49,19 @@ test('a managed side makes planned substitutions only when handed to the assista
   Device.autoManage(f.id,99400+3*3600/4,false);
   assert.equal(JSON.parse(Device.save(f.id)).autoManage,undefined);
 });
+
+test('the match view lists every goal and card with its player, beyond the last 35 commentary lines',()=>{
+  start(71429);
+  Device.tick(f.id,99700);
+  Device.finishNow(f.id,99701);
+  const view=Device.finalView(f.id),log=Device.log(f.id).slice().reverse();
+  const expected=log.filter(e=>['goal','ownGoal','yellow','red'].includes(e.kind));
+  assert.deepEqual(view.keyEvents.map(e=>e.id),expected.map(e=>e.id));
+  assert.ok(view.events.length<=35&&log.length>35);
+  const goals=[0,0];
+  for(const e of view.keyEvents){
+    assert.ok(e.a,'each goal and card names a player');
+    if(e.kind==='goal')goals[e.side]++;else if(e.kind==='ownGoal')goals[1-e.side]++;
+  }
+  assert.deepEqual(goals,view.score);
+});

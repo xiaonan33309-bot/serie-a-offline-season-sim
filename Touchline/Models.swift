@@ -140,7 +140,9 @@ private enum MainlandPlayerNames {
         "Q124880786": "阿尔法乔·西塞",
         "Q117263625": "弗朗切斯科·卡玛尔达",
         "Q99304192": "尤纳斯·穆萨",
-        "Q130316144": "洛伦佐·托里亚尼"
+        "Q130316144": "洛伦佐·托里亚尼",
+        // Joined after the 2026-12-02 check; the Wikidata label is the Hong Kong "赫捷臣".
+        "Q111145131": "奥马里·哈钦森"
     ]
 }
 private enum BundledTraditionalNames {

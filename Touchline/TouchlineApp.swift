@@ -817,6 +817,46 @@ private struct StartSimulationButton:View {
         }
     }
 }
+/// The simulated result of a finished fixture, with its replay and report as two equal rows.
+private struct SimulatedResultCard:View {
+    @EnvironmentObject private var l:LeagueStore
+    let fixture:Fixture
+    let score:[Int]
+    let managed:Bool
+    var body:some View {
+        VStack(alignment:.leading,spacing:12){
+            SectionTitle(title:l.tr("模拟结果","Simulated result","シミュレーション結果"),detail:managed ? l.tr("你执教","You managed","あなたが指揮") : l.tr("观战","Watched","観戦"),systemImage:"checkmark.circle")
+            HStack(spacing:10){
+                Text(l.club(fixture.home)?.name(l.language) ?? fixture.home).font(.subheadline.weight(.semibold)).lineLimit(2).frame(maxWidth:.infinity,alignment:.trailing)
+                Text("\(score[0]) – \(score[1])").font(.title2.weight(.heavy).monospacedDigit()).foregroundStyle(Ink.black)
+                Text(l.club(fixture.away)?.name(l.language) ?? fixture.away).font(.subheadline.weight(.semibold)).lineLimit(2).frame(maxWidth:.infinity,alignment:.leading)
+            }.foregroundStyle(Ink.black)
+            VStack(spacing:0){
+                NavigationLink{SavedMatchReplay(id:fixture.id)}label:{
+                    row(l.tr("比赛回放","Match replay","試合リプレイ"),l.tr("在球场上重看整场比赛","Watch the whole match again on the pitch","ピッチで試合全体を見直す"),"play.rectangle.fill")
+                }.accessibilityIdentifier("fixture.replay")
+                Divider().padding(.leading,52)
+                NavigationLink{ReportView(sim:true,id:fixture.id)}label:{
+                    row(l.tr("赛后统计","Match report","試合記録"),l.tr("进球、数据和球员表现","Goals, stats and player ratings","得点・データ・選手評価"),"chart.bar.doc.horizontal.fill")
+                }.accessibilityIdentifier("fixture.report")
+            }
+            .background(Ink.paper,in:RoundedRectangle(cornerRadius:12))
+        }.card()
+    }
+    private func row(_ title:String,_ detail:String,_ icon:String)->some View {
+        HStack(spacing:12){
+            Image(systemName:icon).font(.body).foregroundStyle(.white)
+                .frame(width:32,height:32).background(Ink.green,in:RoundedRectangle(cornerRadius:8))
+            VStack(alignment:.leading,spacing:2){
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(Ink.black)
+                Text(detail).font(.caption).foregroundStyle(Ink.quiet)
+            }
+            Spacer(minLength:4)
+            Image(systemName:"chevron.forward").font(.footnote.bold()).foregroundStyle(Ink.quiet)
+        }
+        .padding(.horizontal,10).frame(minHeight:56).contentShape(Rectangle())
+    }
+}
 private struct FixtureActionButton:View {
     @EnvironmentObject private var l:LeagueStore
     let f:Fixture
@@ -1054,6 +1094,11 @@ struct FixtureView:View{
                         ForecastPanel(fixture:f).card()
                     }
                     FixturePreviewCard(fixture:f)
+                    if let result=l.saved.first(where:{$0.id==id}),result.score.count==2 {
+                        // A finished simulation: the result, then its two views side by side as
+                        // equal rows (TestFlight feedback: one huge button and a bare text link).
+                        SimulatedResultCard(fixture:f,score:result.score,managed:managed)
+                    } else {
                     VStack(alignment:.leading,spacing:10){
                         SectionTitle(title:l.tr("模拟比赛","Simulation","シミュレーション"),detail:managed ? l.tr("你执教","You manage","あなたが指揮") : l.tr("观战","Watch","観戦"),systemImage:"play.circle")
                         FixtureActionButton(f:f,action:action).buttonStyle(.borderedProminent).tint(Ink.green)
@@ -1069,10 +1114,8 @@ struct FixtureView:View{
                                  : l.tr("观战模式：双方由电脑执教。每场比赛只能模拟一次。","Watch mode: the computer manages both sides. Each fixture can be simulated once.","観戦モード：両チームをコンピューターが指揮します。各試合のシミュレーションは1回だけです。"))
                                 .font(.footnote).foregroundStyle(Ink.quiet)
                         }
-                        if l.saved.contains(where:{$0.id==id}){
-                            NavigationLink(l.tr("模拟赛后统计","Simulated match report","シミュレーション試合記録")){ReportView(sim:true,id:id)}
-                        }
                     }.card()
+                    }
                     if f.status=="final" {
                         VStack(alignment:.leading,spacing:8){
                             SectionTitle(title:l.tr("真实比赛","Real fixture","実際の試合"),systemImage:"list.bullet.rectangle")
@@ -1318,6 +1361,8 @@ struct LineupView:View{
     @State private var draft=Draft()
     @State private var readiness:[String:LineupReadiness]=[:]
     @State private var issues:[LineupIssue]=[]
+    /// The board slot whose player is being chosen.
+    @State private var choosingSlot:Int?
     /// Board slots whose saved player can't play: marked until the lineup is saved again.
     private var flaggedSlots:Set<Int> {
         let out=Set(issues.filter(\.starter).map(\.id))
@@ -1363,15 +1408,15 @@ struct LineupView:View{
             return !onPitch.contains{$0.number==p.number && $0.id != p.id && $0.id != draft.ids[index]}
         }.sorted{($0.number ?? 100,$0.id)<($1.number ?? 100,$1.id)}
     }
-    private func condition(_ p:Player)->String{
-        readiness[p.id]?.label(l.language) ?? l.tr("体能 —","Fitness —","体力 —")
-    }
     /// Who is missing this fixture because of an earlier simulated match.
     var seasonAbsent:[Player]{
         people.filter{$0.seasonAbsence != nil}.sorted{($0.number ?? 100,$0.id)<($1.number ?? 100,$1.id)}
     }
     private func selectionDetail(_ p:Player)->String{
-        [positionName(p.role,l:l),condition(p),selectionTrait(p,l.language)].compactMap{$0}.joined(separator:" · ")
+        // Fitness only when it is known; the natural position is labelled so it is not
+        // mistaken for the slot the player stands in.
+        let natural=selectionTrait(p,l.language).map{l.tr("擅长","Plays","得意")+" "+$0}
+        return [positionName(p.role,l:l),readiness[p.id]?.label(l.language),natural].compactMap{$0}.joined(separator:" · ")
     }
     private func benchLabel(_ p:Player)->some View{
         VStack(alignment:.leading,spacing:2){
@@ -1398,6 +1443,11 @@ struct LineupView:View{
             draft=l.draft(club.id);draft.ids=l.lineup(club.id,draft,before:fixtureID)
         }
         .onChange(of:l.draftRevision){_,_ in issues=l.lineupIssues(club.id,before:fixtureID)}
+        .sheet(isPresented:Binding(get:{choosingSlot != nil},set:{if !$0 {choosingSlot=nil}})){
+            if let index=choosingSlot {
+                NavigationStack{playerChooser(index)}.presentationDetents([.large])
+            }
+        }
         .safeAreaInset(edge:.top) {
             if !issues.isEmpty {
                 VStack(alignment:.leading,spacing:6) {
@@ -1591,17 +1641,9 @@ struct LineupView:View{
                 Section(boardLineName(role,l:l)){
                 ForEach(indices.filter{draft.ids.indices.contains($0)},id:\.self){index in
                     let id=draft.ids[index];let current=people.first{$0.id==id}
-                    Menu{
-                        ForEach(starters(for:index)){p in
-                            Button{
-                                if let other=draft.ids.firstIndex(of:p.id){draft.ids.swapAt(index,other)}else{draft.ids[index]=p.id}
-                                save()
-                            }label:{
-                                Text("#\(p.number ?? 0) \(p.name(l.language))")
-                                Text(selectionDetail(p))
-                            }
-                        }
-                    }label:{
+                    // A full-height chooser, not a menu: the whole squad, grouped, with who
+                    // can't play and why (TestFlight feedback: "AC Milan's squad is missing players").
+                    Button{choosingSlot=index}label:{
                         HStack(spacing:12){
                             SquadNumber(number:current?.number,keeper:index==0)
                             VStack(alignment:.leading,spacing:2){
@@ -1621,6 +1663,7 @@ struct LineupView:View{
                             }.foregroundStyle(Ink.green)
                         }.frame(minHeight:44)
                     }
+                    .buttonStyle(.plain)
                     .accessibilityHint(l.tr("选择这个位置的球员","Choose the player for this position","このポジションの選手を選ぶ"))
                 }
                 }
@@ -1642,11 +1685,88 @@ struct LineupView:View{
             Section {
                 if let kickoff {
                     let time=l.language.kickoffLabel(kickoff)
-                    Text(l.tr("按 \(time) 开球时估计体能（0–100）。— 表示资料不足。","Estimated fitness at kickoff (\(time)), 0–100. A dash means insufficient data.","\(time) のキックオフ時点の推定体力（0–100）。資料不足は「—」で表示します。"))
+                    Text(l.tr("按 \(time) 开球时估计体能（0–100）。没有显示体能的球员是资料不足。","Estimated fitness at kickoff (\(time)), 0–100. Players without a figure have too little data.","\(time) のキックオフ時点の推定体力（0–100）。表示のない選手は資料不足です。"))
                 }else{
-                    Text(l.tr("显示当前估计体能（0–100）。— 表示资料不足。","Current estimated fitness, 0–100. A dash means insufficient data.","現在の推定体力（0–100）。資料不足は「—」で表示します。"))
+                    Text(l.tr("开球前 24 小时内会显示每名球员的估计体能（0–100）。","Each player's estimated fitness (0–100) appears within 24 hours of kickoff.","キックオフ24時間前から各選手の推定体力（0–100）を表示します。"))
                 }
             }.font(.footnote).foregroundStyle(.secondary)
+    }
+    /// Everyone in the squad for one slot: who can play it (on the pitch players swap),
+    /// then who can't and why, so no player seems to be missing.
+    private func playerChooser(_ index:Int)->some View{
+        let slots=board
+        let slot=slots.indices.contains(index) ? boardPositionName(slots[index],l:l):""
+        let keeper=index==0
+        let options=starters(for:index)
+        let optionIDs=Set(options.map(\.id))
+        let sorted={(ps:[Player]) in ps.sorted{($0.number ?? 100,$0.id)<($1.number ?? 100,$1.id)}}
+        let wrongRole=sorted(people.filter{eligible($0) && !optionIDs.contains($0.id) && (keeper ? $0.role != "GK":$0.role=="GK")})
+        let blocked=sorted(people.filter{!eligible($0) || (!optionIDs.contains($0.id) && (keeper ? $0.role=="GK":$0.role != "GK"))})
+        let groups=["GK","DF","MF","FW","UNK"].map{role in (role,options.filter{($0.role.isEmpty ? "UNK":$0.role)==role})}.filter{!$0.1.isEmpty}
+        return List{
+            Section{
+                Text(l.tr("全队 \(people.count) 人，其中 \(people.filter(eligible).count) 人可出场。","\(people.count) in the squad, \(people.filter(eligible).count) available.","登録\(people.count)人のうち出場可能\(people.filter(eligible).count)人。"))
+                    .font(.footnote).foregroundStyle(Ink.quiet)
+            }
+            ForEach(groups,id:\.0){role,ps in
+                Section(positionName(role,l:l)){
+                    ForEach(ps){p in
+                        Button{
+                            if let other=draft.ids.firstIndex(of:p.id){draft.ids.swapAt(index,other)}else{draft.ids[index]=p.id}
+                            save();choosingSlot=nil
+                        }label:{
+                            HStack(spacing:12){
+                                SquadNumber(number:p.number,keeper:p.role=="GK")
+                                VStack(alignment:.leading,spacing:2){
+                                    Text(p.name(l.language)).font(.body.weight(.semibold)).foregroundStyle(Ink.black)
+                                        .fixedSize(horizontal:false,vertical:true)
+                                    Text(selectionDetail(p)).font(.caption).foregroundStyle(Ink.quiet)
+                                }
+                                Spacer(minLength:6)
+                                if draft.ids[index]==p.id {Image(systemName:"checkmark.circle.fill").foregroundStyle(Ink.green)}
+                                else if let at=draft.ids.firstIndex(of:p.id),slots.indices.contains(at) {
+                                    Text(l.tr("首发·","XI · ","先発・")+boardPositionName(slots[at],l:l)+l.tr(" 互换"," swap"," 入替"))
+                                        .font(.caption2.weight(.semibold)).foregroundStyle(Ink.green)
+                                }
+                            }.frame(minHeight:48).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            if !wrongRole.isEmpty && keeper {
+                Section(l.tr("门将位置只能放门将","Only a goalkeeper can play in goal","GKの位置にはGKのみ")){
+                    ForEach(wrongRole){p in unavailableRow(p,reason:nil)}
+                }
+            }
+            if !blocked.isEmpty {
+                Section(l.tr("不能出场","Unavailable","出場不可")){
+                    ForEach(blocked){p in unavailableRow(p,reason:blockReason(p,keeper:keeper))}
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle(l.tr("选择 \(slot)","Choose \(slot)","\(slot)を選ぶ")).navigationBarTitleDisplayMode(.inline)
+        .toolbar{ToolbarItem(placement:.topBarLeading){Button(l.tr("关闭","Close","閉じる")){choosingSlot=nil}}}
+    }
+    private func blockReason(_ p:Player,keeper:Bool)->String{
+        if p.seasonAbsence != nil {return seasonAbsenceText(p,l:l)}
+        switch p.availability {
+        case "out":return l.tr("伤缺","Injured","負傷離脱")
+        case "suspended":return l.tr("停赛","Suspended","出場停止")
+        default:break
+        }
+        if !(p.number.map{(1...99).contains($0)} ?? false) {return l.tr("未登记号码","No registered number","背番号未登録")}
+        if !keeper && p.role=="GK" {return l.tr("门将只能打门将位置","Goalkeepers only play in goal","GKはGKの位置のみ")}
+        return l.tr("号码和场上球员重复","Shirt number clashes with a starter","先発と背番号が重複")
+    }
+    private func unavailableRow(_ p:Player,reason:String?)->some View{
+        HStack(spacing:12){
+            SquadNumber(number:p.number,keeper:p.role=="GK")
+            VStack(alignment:.leading,spacing:2){
+                Text(p.name(l.language)).font(.body.weight(.semibold)).fixedSize(horizontal:false,vertical:true)
+                Text([positionName(p.role,l:l),reason].compactMap{$0}.joined(separator:" · ")).font(.caption)
+            }
+        }.foregroundStyle(.secondary).frame(minHeight:44).accessibilityElement(children:.combine)
     }
     private var benchSection:some View{
             Section{

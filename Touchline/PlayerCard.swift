@@ -144,7 +144,7 @@ enum CardRole {
             "reflexes":"REF","handling":"HAN","distribution":"DST","longShots":"LSH","power":"POW","technique":"TEC","freeKicks":"FK",
             "penalties":"PEN","longPassing":"LPA","marking":"MAR","interceptions":"INT","blocking":"BLK","strength":"STR","sliding":"SLI",
             "recovery":"REC","diving":"DIV","oneOnOne":"1V1","sweeping":"SWP","commanding":"CMD","kicking":"KIC"]
-        if l.language.resolved == .en { return en[key] ?? key }
+        if l.language.resolved == .en || l.language.usesCatalog { return en[key] ?? key }
         return label(key,l)
     }
 }

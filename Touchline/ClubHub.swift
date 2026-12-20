@@ -102,7 +102,7 @@ extension LeagueStore {
     }
 
     func placeLabel(_ place: Int) -> String {
-        tr("第 \(place) 名", ordinal(place), "\(place)位")
+        language.ordinal(place) ?? tr("第 \(place) 名", ordinal(place), "\(place)位")
     }
     private func ordinal(_ n: Int) -> String {
         let suffix = (11...13).contains(n % 100) ? "th" : n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th"

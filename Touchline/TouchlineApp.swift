@@ -716,7 +716,7 @@ private struct MatchdayCountdown: View {
                     }
                     return league.tr("\(minutes)分钟", "\(minutes)m", "\(minutes)分")
                 }()
-                Text(league.tr("距开球 "+value, "Kickoff in "+value, "開始まで "+value))
+                Text(league.tr("距开球 \(value)", "Kickoff in \(value)", "開始まで \(value)"))
                     .font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(Ink.leaf)
             }
         }

@@ -10,7 +10,7 @@ Serie A: Offline Season Sim is an iPhone-only, client-side simulation of the cur
 | Player behaviour, rules, formations or probability | [engine.js](Touchline/Resources/engine.js), [match-engine guide](docs/MATCH_ENGINE.md) | Identical seeds and squads, current and legacy checkpoints, event totals and a whole-season distribution |
 | Live frames, background catch-up or the match clock | [device.js](Touchline/Resources/device.js), [Runtime.swift](Touchline/Runtime.swift), [PitchScene.swift](Touchline/PitchScene.swift) | A substitution at a stoppage, half-time, suspension and restoration near full time |
 | Results, standings or player history | [Storage.swift](Touchline/Storage.swift), [LeagueViews.swift](Touchline/LeagueViews.swift) | Duplicate writes, existing saved data, incomplete real reports and the real/simulated origin |
-| Names, settings, commentary or controls | [Models.swift](Touchline/Models.swift), [MatchRoom.swift](Touchline/MatchRoom.swift) | English, Simplified Chinese, Traditional Chinese, Japanese, the system-language fallback and a small iPhone screen |
+| Names, settings, commentary or controls | [Models.swift](Touchline/Models.swift), [MatchRoom.swift](Touchline/MatchRoom.swift) | English, Simplified Chinese, Traditional Chinese, Japanese, a catalog language (French, German, Spanish, Italian, Portuguese, Korean), the system-language fallback and a small iPhone screen |
 
 ## Data and time contracts
 
@@ -32,7 +32,7 @@ Personal data-provider tokens belong in the iOS Keychain. Apple signing keys, ce
 
 ## Localization
 
-The app supports English, Simplified Chinese, Traditional Chinese and Japanese and follows the system language by default. Supply Simplified Chinese, English and Japanese strings to the existing language helpers. The Traditional Chinese interface uses system script conversion. Player names can also carry a regional Traditional Chinese reading. Resolve names by player ID at display time, including for saved matches. Keep shirt numbers paired with the actual actor and distinguish an unknown number from zero. Test a longer Japanese name, both Chinese scripts, a missing translation and an event reopened from an older match.
+The app supports English, Simplified Chinese, Traditional Chinese and Japanese and follows the system language by default. Supply Simplified Chinese, English and Japanese strings to the existing language helpers. The Traditional Chinese interface uses system script conversion. French, German, Spanish, Italian, Portuguese and Korean come from `Tools/ui-translations.tsv`, keyed by the English text (interpolations become `{0}`, `{1}` …): after adding or changing an English string, add its row there and run `node Tools/ui-strings.mjs --write`; `Tests/ui-translations.test.mjs` fails until every string has all six translations. Player and club names stay in their English form in those languages. Player names can also carry a regional Traditional Chinese reading. Resolve names by player ID at display time, including for saved matches. Keep shirt numbers paired with the actual actor and distinguish an unknown number from zero. Test a longer Japanese name, both Chinese scripts, a missing translation and an event reopened from an older match.
 
 ## Tests and changes to the model
 

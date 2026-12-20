@@ -506,17 +506,30 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(Language.preference(stored:"zh"),.zh)
         XCTAssertEqual(Language.preference(stored:"zh-Hant"),.zhHant)
         for (tag,expected) in [("zh-Hans-CN",Language.zh),("zh_Hant_TW",.zhHant),("zh-Hans-HK",.zh),("zh-Hant-CN",.zhHant),
-                               ("zh-TW",.zhHant),("zh-HK",.zhHant),("zh-MO",.zhHant),("zh-SG",.zh),("JA-jp",.ja),("en-SG",.en),("it-IT",.en)] {
+                               ("zh-TW",.zhHant),("zh-HK",.zhHant),("zh-MO",.zhHant),("zh-SG",.zh),("JA-jp",.ja),("en-SG",.en),("it-IT",.it),("fr-CA",.fr),("de-AT",.de),("es-MX",.es),("pt-BR",.pt),("pt-PT",.pt),("ko-KR",.ko),("ru-RU",.en)] {
             XCTAssertEqual(Language.system.resolve(preferred:[tag]),expected)
             XCTAssertEqual(Language.ja.resolve(preferred:[tag]),.ja)
         }
-        XCTAssertEqual(Language.system.resolve(preferred:["it-IT","zh-HK","en"]),.zhHant)
+        XCTAssertEqual(Language.system.resolve(preferred:["ru-RU","zh-HK","en"]),.zhHant)
+        XCTAssertEqual(Language.system.resolve(preferred:["ru-RU","it-IT","en"]),.it)
         XCTAssertEqual(Language.system.formattingLocale(preferred:["zh-Hant-JP"],current:Locale(identifier:"zh-Hans-JP")).language.script?.identifier,"Hant")
         XCTAssertEqual(Language.zhHant.text("球员资料","Player details","選手情報"),"球員資料")
         let italian=Locale(identifier:"it_IT")
-        XCTAssertEqual(Language.system.formattingLocale(preferred:["it-IT"],current:italian).language.languageCode?.identifier,"en")
+        XCTAssertEqual(Language.system.formattingLocale(preferred:["it-IT"],current:italian).language.languageCode?.identifier,"it")
+        XCTAssertEqual(Language.system.formattingLocale(preferred:["ru-RU"],current:Locale(identifier:"ru_RU")).language.languageCode?.identifier,"en")
         XCTAssertEqual(Language.system.formattingLocale(preferred:["ja-JP"],current:italian).language.languageCode?.identifier,"ja")
         XCTAssertEqual(Language.zh.formattingLocale(preferred:["ja-JP"],current:italian).language.languageCode?.identifier,"zh")
+    }
+
+    func testCatalogLanguagesTranslateInterfaceTextAndKeepNames() {
+        XCTAssertEqual(Language.fr.text("比赛日","Matchday \(7)","第7節"),"Journée 7")
+        XCTAssertEqual(Language.de.text("设置","Settings","設定"),"Einstellungen")
+        XCTAssertEqual(Language.ko.text("取消","Cancel","キャンセル"),"취소")
+        XCTAssertEqual(Language.it.text("","Rossi sets up Bianchi, who scores with a volley!",""),"Rossi serve Bianchi, che segna (a volley)!")
+        XCTAssertEqual(Language.es.text("","Some text the catalog has never seen",""),"Some text the catalog has never seen")
+        XCTAssertEqual(PlayerPosition.slot("GK")?.name(.pt),"Goleiro")
+        XCTAssertEqual(Language.de.ordinal(3),"3.")
+        XCTAssertNil(Language.en.ordinal(3))
     }
 
     func testPlayerNameAndShirtNumberFollowTheCurrentCommentaryLanguage() throws {

@@ -8,7 +8,7 @@ enum GameError: LocalizedError {
     var errorDescription: String? { if case .message(let message) = self { return message }; return nil }
 }
 enum Language: String, CaseIterable {
-    case system, zh = "zh-Hans", zhHant = "zh-Hant", en, ja
+    case system, zh = "zh-Hans", zhHant = "zh-Hant", en, ja, fr, de, es, it, pt, ko
 
     static func preference(stored:String?) -> Language {
         if stored == "zh" { return .zh } // Build 2's explicit Chinese preference.
@@ -23,6 +23,41 @@ enum Language: String, CaseIterable {
             return tags.contains(where:{["tw","hk","mo"].contains($0)}) ? .zhHant : .zh
         case "ja": return .ja
         case "en": return .en
+        case "fr": return .fr
+        case "de": return .de
+        case "es": return .es
+        case "it": return .it
+        case "pt": return .pt
+        case "ko": return .ko
+        default: return nil
+        }
+    }
+    /// Interface text in these languages comes from ui-translations.json, keyed by the English text.
+    /// Player and club names stay in their English (Latin-script) form.
+    var usesCatalog: Bool { [.fr,.de,.es,.it,.pt,.ko].contains(resolved) }
+    /// The picker's label for a language, in that language.
+    var nativeName: String {
+        switch self {
+        case .system, .en: return "English"
+        case .zh: return "简体中文"
+        case .zhHant: return "繁體中文"
+        case .ja: return "日本語"
+        case .fr: return "Français"
+        case .de: return "Deutsch"
+        case .es: return "Español"
+        case .it: return "Italiano"
+        case .pt: return "Português"
+        case .ko: return "한국어"
+        }
+    }
+    /// League place as an ordinal ("3e", "3.", "3.º", "3º", "3위") for the catalog languages.
+    func ordinal(_ n:Int) -> String? {
+        switch resolved {
+        case .fr: return n == 1 ? "1er" : "\(n)e"
+        case .de: return "\(n)."
+        case .es: return "\(n).º"
+        case .it, .pt: return "\(n)º"
+        case .ko: return "\(n)위"
         default: return nil
         }
     }
@@ -36,6 +71,7 @@ enum Language: String, CaseIterable {
         case .zh: return zh
         case .zhHant: return ChineseScript.traditional.convert(zh)
         case .ja: return ja
+        case .fr, .de, .es, .it, .pt, .ko: return UICatalog.translate(en,resolved)
         default: return en
         }
     }
@@ -73,6 +109,89 @@ private enum ChineseScript {
         return value
     }
 }
+/// Interface text for French, German, Spanish, Italian, Portuguese and Korean.
+/// Tools/ui-strings.mjs collects the English argument of every language.text/l.tr call and
+/// Tools/ui-translations.tsv holds its translations; the build step writes ui-translations.json.
+/// Keys with "{0}", "{1}" … stand for Swift interpolations, so "Matchday \(n)" arrives here as
+/// "Matchday 7" and is matched against the template "Matchday {0}". Unknown text stays English.
+enum UICatalog {
+    private struct Template {
+        let regex: NSRegularExpression
+        let anchor: String
+        let values: [String]
+    }
+    private struct Table {
+        var languages: [Language] = []
+        var exact: [String:[String]] = [:]
+        var templates: [Template] = []
+    }
+    private static let table: Table = {
+        guard let url=Bundle.main.url(forResource:"ui-translations",withExtension:"json"),
+              let data=try? Data(contentsOf:url),
+              let root=try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+              let codes=root["languages"] as? [String],
+              let strings=root["strings"] as? [String:[String]] else { return Table() }
+        var table=Table()
+        table.languages=codes.compactMap(Language.init(rawValue:))
+        let placeholder=try? NSRegularExpression(pattern:"\\{(\\d+)\\}")
+        var templates:[(length:Int,key:String,template:Template)]=[]
+        for (key,values) in strings {
+            let unescaped={(text:String) in text.replacingOccurrences(of:"{{",with:"{").replacingOccurrences(of:"}}",with:"}")}
+            let range=NSRange(key.startIndex..., in:key)
+            guard let placeholder,placeholder.firstMatch(in:key,range:range) != nil else {
+                table.exact[unescaped(key)]=values; continue
+            }
+            // Literal pieces between placeholders; the longest one is a cheap pre-filter.
+            var pattern="^", literals:[String]=[], last=key.startIndex
+            for match in placeholder.matches(in:key,range:range) {
+                guard let whole=Range(match.range,in:key) else { continue }
+                let literal=unescaped(String(key[last..<whole.lowerBound]))
+                literals.append(literal)
+                pattern+=NSRegularExpression.escapedPattern(for:literal)+"(.*?)"
+                last=whole.upperBound
+            }
+            let tail=unescaped(String(key[last...]))
+            literals.append(tail)
+            pattern+=NSRegularExpression.escapedPattern(for:tail)+"$"
+            guard let regex=try? NSRegularExpression(pattern:pattern,options:[.dotMatchesLineSeparators]) else { continue }
+            let length=literals.reduce(0){$0+$1.count}
+            templates.append((length,key,Template(regex:regex,anchor:literals.max(by:{$0.count<$1.count}) ?? "",values:values)))
+        }
+        // Most specific first: "{0} sets up {1}, who scores with {2}!" before "{0} scores with {1}!".
+        table.templates=templates.sorted{$0.length != $1.length ? $0.length > $1.length : $0.key < $1.key}.map(\.template)
+        return table
+    }()
+    private static let cache=NSCache<NSString,NSString>()
+    private static let configure:Void = { cache.countLimit=4096 }()
+
+    static func exact(_ english:String,_ language:Language) -> String? {
+        guard let column=table.languages.firstIndex(of:language) else { return nil }
+        return table.exact[english].flatMap { column < $0.count ? $0[column] : nil }
+    }
+    static func translate(_ english:String,_ language:Language) -> String {
+        guard !english.isEmpty, let column=table.languages.firstIndex(of:language) else { return english }
+        if let hit=table.exact[english], column < hit.count { return hit[column] }
+        _ = configure
+        let cacheKey="\(language.rawValue)|\(english)" as NSString
+        if let hit=cache.object(forKey:cacheKey) { return hit as String }
+        var result=english
+        let range=NSRange(english.startIndex..., in:english)
+        for template in table.templates where column < template.values.count {
+            if !template.anchor.isEmpty && !english.contains(template.anchor) { continue }
+            guard let match=template.regex.firstMatch(in:english,range:range) else { continue }
+            var output=template.values[column]
+            // Fill from the highest index down so "{1}" is not touched by "{10}".
+            for index in stride(from:match.numberOfRanges-1,through:1,by:-1) {
+                let value=Range(match.range(at:index),in:english).map{String(english[$0])} ?? ""
+                output=output.replacingOccurrences(of:"{\(index-1)}",with:value)
+            }
+            result=output.replacingOccurrences(of:"{{",with:"{").replacingOccurrences(of:"}}",with:"}")
+            break
+        }
+        cache.setObject(result as NSString,forKey:cacheKey)
+        return result
+    }
+}
 protocol Named {
     var id: String { get }
     var en: String { get }
@@ -96,6 +215,9 @@ extension Named {
             if id.hasPrefix("Q"),let regional=BundledTraditionalNames.byID[id] { return regional }
             return usable(zh).map(ChineseScript.traditional.convert) ?? en
         case .ja: return usable(ja) ?? en
+        case .fr, .de, .es, .it, .pt, .ko:
+            // Position names are interface text; people and clubs keep their own names.
+            return self is PlayerPosition ? UICatalog.exact(en,l.resolved) ?? en : en
         default: return en
         }
     }
@@ -169,7 +291,8 @@ struct PlayerCountry: Codable, Equatable {
     func display(_ language: Language) -> String {
         // Some Wikidata place labels exist only in Traditional script.
         let chinese = language.resolved == .zh ? ChineseScript.simplified.convert(zh ?? "") : zh ?? ""
-        let translated = language.text(chinese, name, ja ?? "")
+        // Catalog languages take the system's country name for the ISO code below.
+        let translated = language.usesCatalog ? "" : language.text(chinese, name, ja ?? "")
         if !translated.isEmpty { return translated }
         if let iso2,let local=language.locale.localizedString(forRegionCode:iso2) {
             // A provider may pair a football nation with its sovereign state's ISO code.
@@ -265,21 +388,21 @@ struct PlayerProfile: Codable {
     struct PlayingTendency: Codable {
         let kind,direction: String
         func title(_ language: Language) -> String? {
-            let action: String
+            let action: (zh:String,en:String,ja:String)
             switch kind {
-            case "shotVolume": action=language.text("射门","Shot attempts","シュート")
-            case "passInvolvement": action=language.text("成功传球","Completed passes","パス成功本数")
-            case "dribbleFrequency": action=language.text("过人尝试","Take-on attempts","ドリブル突破の試行")
-            case "longDistribution": action=language.text("长传尝试","Long passes attempted","ロングパスの試行")
-            case "crossing": action=language.text("传中尝试","Crosses attempted","クロスの試行")
-            case "chanceCreation": action=language.text("关键传球","Key passes","キーパス")
-            case "interceptionFrequency": action=language.text("传球拦截","Pass interceptions","パスカット")
+            case "shotVolume": action=("射门","Shot attempts","シュート")
+            case "passInvolvement": action=("成功传球","Completed passes","パス成功本数")
+            case "dribbleFrequency": action=("过人尝试","Take-on attempts","ドリブル突破の試行")
+            case "longDistribution": action=("长传尝试","Long passes attempted","ロングパスの試行")
+            case "crossing": action=("传中尝试","Crosses attempted","クロスの試行")
+            case "chanceCreation": action=("关键传球","Key passes","キーパス")
+            case "interceptionFrequency": action=("传球拦截","Pass interceptions","パスカット")
             default: return nil
             }
             switch direction {
-            case "high": return language.text(action+"较多","More "+action.lowercased(),action+"が多い")
-            case "low": return language.text(action+"较少","Fewer "+action.lowercased(),action+"が少ない")
-            case "typical": return action
+            case "high": return language.text(action.zh+"较多","More "+action.en.lowercased(),action.ja+"が多い")
+            case "low": return language.text(action.zh+"较少","Fewer "+action.en.lowercased(),action.ja+"が少ない")
+            case "typical": return language.text(action.zh,action.en,action.ja)
             default: return nil
             }
         }
@@ -765,7 +888,7 @@ func pitchName(_ full:String,language:Language)->String {
        let last=full.split(whereSeparator:{separators.contains($0)}).last.map({$0.trimmingCharacters(in:.whitespaces)}),!last.isEmpty {
         return last
     }
-    if language.resolved == .en, let last=full.split(separator:" ").last {return String(last)}
+    if language.resolved == .en || language.usesCatalog, let last=full.split(separator:" ").last {return String(last)}
     return full
 }
 

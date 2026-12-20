@@ -801,9 +801,9 @@ struct SettingsView:View{
             Section{
                 Picker(l.tr("语言","Language","言語"),selection:Binding(get:{l.language},set:{l.language($0)})){
                     Text(l.tr("跟随系统","System","システム")).tag(Language.system)
-                    Text(verbatim:"简体中文").tag(Language.zh)
-                    Text(verbatim:"繁體中文").tag(Language.zhHant)
-                    Text("English").tag(Language.en);Text("日本語").tag(Language.ja)
+                    ForEach(Language.allCases.filter{$0 != .system},id:\.self) { language in
+                        Text(verbatim:language.nativeName).tag(language)
+                    }
                 }
             }
             Section{

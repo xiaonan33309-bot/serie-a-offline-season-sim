@@ -81,3 +81,18 @@ test('the bundled roster holds the regular starters the open squad file dropped'
   for(const n of ['INT Manuel Akanji','FRO Patrizio Masini','MIL Omari Hutchinson','CAG Yukinari Sugawara'])assert.ok(names.includes(n),n);
   const ids=seed.players.map(p=>p.id);assert.equal(new Set(ids).size,ids.length);
 });
+
+test('a kickoff from the downloaded open squad file still names the players the club pages added',()=>{
+  // The open file the app downloads has no wikipedia rows; the league keeps them.
+  const milan=Feeds.matchSquad('MIL',open,seed.players);
+  const hutchinson=milan.find(p=>p.en==='Omari Hutchinson');
+  assert.ok(hutchinson);assert.equal(hutchinson.number,20);assert.equal(hutchinson.listedBy,'wikipedia');
+  assert.equal(hutchinson.availability,'unknown');assert.equal(hutchinson.statsCovered,false);
+  assert.equal(milan.length,seed.players.filter(p=>p.club==='MIL').length);
+  // Once the open file lists him (same item), he is not named twice.
+  const later=[...open,{...seed.players.find(p=>p.id===hutchinson.id),id:'MIL-omarihutchinson',listedBy:undefined}];
+  assert.equal(Feeds.matchSquad('MIL',later,seed.players).filter(p=>p.qid===hutchinson.qid).length,1);
+  // Another club's additions stay with that club.
+  assert.ok(!milan.some(p=>p.en==='Manuel Akanji'));
+  assert.ok(Feeds.matchSquad('INT',open,seed.players).some(p=>p.en==='Manuel Akanji'));
+});

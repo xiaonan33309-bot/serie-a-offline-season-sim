@@ -1150,7 +1150,7 @@ final class LeagueStore: ObservableObject {
                cached.players.allSatisfy({$0.club==club && ($0.availabilityUpdatedAt ?? 0)>=kickoff-86400}) {
                 inputs.teams.append(cached.players);observations.append(cached.observed)
             }else{
-                inputs.teams.append(try vm.call("Feeds","openPlayers",[club,base,old],as:[Player].self))
+                inputs.teams.append(try vm.call("Feeds","matchSquad",[club,base,old],as:[Player].self))
             }
         }
         inputs.availabilityAsOf=observations.min()

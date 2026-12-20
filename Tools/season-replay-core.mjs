@@ -49,7 +49,6 @@ function draftFor(side,minutes){
   const cbs=out.filter(centreBack),fbs=out.filter(p=>p.role==='DF'&&wide(p));
   const strikers=out.filter(p=>p.role==='FW'&&['ST','FW'].includes(group(p)));
   const attackers=out.filter(p=>p.role==='FW'&&!strikers.includes(p));
-  const mids=out.filter(p=>p.role==='MF');
   let shape,lines;
   if(cbs.length===3||cbs.length>=5){
     // Back three: wide defenders become wing-backs on the ends of the midfield.
@@ -90,7 +89,6 @@ function squad(side,other,minutes){
     stats:{...p.stats,minutes:minutes.get(p.id)||0},...(PR[p.id]?{ratings:PR[p.id]}:{})}));
 }
 export const matches=D.matches;
-export const ratingsTable=PR;
 export const res=([h,a])=>h>a?0:h===a?1:2;
 const forecastCache=new Map();
 // Walk-forward forecasts for a rating model's parameters (cached: training keeps them fixed).

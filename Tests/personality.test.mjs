@@ -5,7 +5,6 @@ import '../Touchline/Resources/engine.js';
 
 const file=p=>JSON.parse(readFileSync(new URL(p,import.meta.url)));
 const model=file('../Touchline/Resources/model.json'),league=file('../Touchline/Resources/season.json');
-const personality=model.personality??{version:1};
 const clubOf=id=>league.clubs.find(c=>c.id===id);
 const character=v=>({aggression:v,composure:65,flair:65,ambition:65,leadership:65,determination:65});
 const squad=(id,trait)=>league.players.filter(p=>p.club===id).map(p=>({...p,statsCovered:true,availability:'available',ratings:trait?{personality:trait}:undefined}));

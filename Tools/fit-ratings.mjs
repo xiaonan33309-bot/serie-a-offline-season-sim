@@ -47,8 +47,7 @@ const report=(lo,hi)=>{const r=split(evalRows,lo,hi),n=r.length;
 };
 // The shipped static Dixon-Coles ratings on 2025/26 (held out when they were fitted).
 const tm=model.teamModel;delete model.ratingModel;
-const r25=split(evalRows,2025,2025);let sRps=0,sLL=0,n=0;
-for(const x of R.evaluate(history,p,2025).rows.filter(x=>R.seasonOf(x.day)===2025)){}
+let sRps=0,sLL=0,n=0;
 const hist=R.decodeHistory(history).filter(m=>m.league===1&&R.seasonOf(m.day)===2025);
 for(const m of hist){const h=tm.teams[m.home]||[0,0],a=tm.teams[m.away]||[0,0];
   const o=R.outcome(Math.exp(tm.base+tm.home+h[0]+a[1]),Math.exp(tm.base+a[0]+h[1]),tm.rho);

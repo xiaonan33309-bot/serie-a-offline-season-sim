@@ -174,7 +174,7 @@ async function fantavoti(client,log,league){
     log('fantavoti round',round,n,'marks');
     if(!n)break;
   }
-  // rounds: every match mark by round, kept for recent-form tests (Tools/experiments/marks-*.mjs).
+  // rounds: every match mark by round (published as `marks` for recent-form research).
   for(const e of out.values()){if(e.games>=3)e.rates.fanMark=e.sum/e.games;markShape(e,league);e.rounds=e.marks.map(x=>[x.round,+x.mark.toFixed(2)]);delete e.sum;delete e.n;delete e.marks}
   return [...out.values()];
 }

@@ -353,21 +353,6 @@ struct DataUpdateLabel:View {
 }
 enum FootballDataAction {
     case refresh, start(String), resume(String)
-
-    func title(_ language:Language)->String {
-        switch self {
-        case .refresh:return language.text("更新数据","Update data","データの更新")
-        case .start:return language.text("选择开赛数据","Choose data for kickoff","開始時のデータを選ぶ")
-        case .resume:return language.text("选择续赛数据","Choose data to resume","再開時のデータを選ぶ")
-        }
-    }
-    @MainActor func apply(_ channel:DataUpdateChannel,to league:LeagueStore) async {
-        switch self {
-        case .refresh: await league.refresh(channel:channel)
-        case .start(let id): await league.start(id,channel:channel)
-        case .resume(let id): await league.openGame(id,channel:channel)
-        }
-    }
 }
 extension DataUpdateChannel {
     func title(_ language:Language)->String {
@@ -379,17 +364,6 @@ extension DataUpdateChannel {
         case .roster:return "OpenFootballBase"
         case .wikidata:return "Wikidata"
         case .sportmonks:return "Sportmonks"
-        }
-    }
-    func detail(_ language:Language)->String {
-        switch self {
-        case .cached:return language.text("使用本机赛程和名单，资料可能已过时。","Use the fixtures and squads on this iPhone. They may be out of date.","このiPhoneの日程と名簿を使います。最新の情報と異なる場合があります。")
-        case .openData:return language.text("更新赛程、比分、公开赛报、名单及球员档案。","Refresh fixtures, scores, public match reports, squads and player profiles.","日程、スコア、公開試合記録、名簿、選手情報を更新します。")
-        case .openfootball:return language.text("意甲赛程和比分","Serie A fixtures and scores","セリエAの日程とスコア")
-        case .calendar:return language.text("赛程、射手榜、助攻榜及有公开记录的进球和红黄牌","Fixtures, scoring and assist leaders, and documented goals and bookings","日程、得点・アシストランキング、公開記録のある得点・警告・退場")
-        case .roster:return language.text("本赛季各队登记名单及球衣号码","Registered squads and shirt numbers for this season","今季のクラブ登録名簿と背番号")
-        case .wikidata:return language.text("多语言姓名、出生日期、国籍及位置资料","Names, birth dates, nationalities and positions","多言語の選手名、生年月日、国籍、ポジション")
-        case .sportmonks:return language.text("根据个人权限补充伤停、赛季统计和比赛明细","Injuries, suspensions, player statistics and fixture details covered by your account","契約範囲内のけが・出場停止、選手成績、試合詳細")
         }
     }
 }

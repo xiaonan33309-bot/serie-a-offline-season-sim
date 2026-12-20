@@ -60,7 +60,6 @@ const characterArchetypes={
   AM:{aggression:-.4,composure:.1,flair:1,ambition:.5,leadership:-.1,determination:0},
   W:{aggression:-.3,composure:-.2,flair:1.1,ambition:.6,leadership:-.4,determination:.1},
   ST:{aggression:.1,composure:.1,flair:.4,ambition:1.2,leadership:0,determination:.2}};
-const measuredBy={finishing:'goals',vision:'assists',discipline:'cards',experience:'career',stamina:'minutes',reflexes:'conceded',aerial:'height',heading:'height'};
 
 // Archetypes by detailed position (slot codes from player-positions.json), in
 // z-units relative to a typical Serie A outfield player.

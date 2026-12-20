@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import '../Touchline/Resources/ratings.js';
 import '../Touchline/Resources/engine.js';
-import {matches,matchInput,setShape,res,poisson1X2} from './season-replay-core.mjs';
+import {matches,matchInput,setShape,res} from './season-replay-core.mjs';
 const arg=k=>process.argv.find(a=>a.startsWith('--'+k+'='))?.split('=')[1];
 const flag=k=>process.argv.includes('--'+k);
 const read=f=>JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/'+f,import.meta.url)));

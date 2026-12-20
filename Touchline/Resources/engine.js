@@ -1595,7 +1595,7 @@ function setPieceDelivery(s,side,ball,dir,points,op,P){
   const receiver=weighted(s,runners.map(id=>({id,w:attackWeight(id)})),x=>x.w).id;
   taker.stats.passes++;if('crosses' in taker.stats)taker.stats.crosses++;
   s.restart=null;delete s.cornerSide;
-  const keeper=op.squad[op.ids[0]],skill=(taker.ratings?.attrs?.crossing??65)/65;
+  const skill=(taker.ratings?.attrs?.crossing??65)/65;
   if(random(s)<clamp(P.engine.cornerWin*skill*Math.sqrt(aerialWeight(t.squad[receiver],P)/1.4),.05,.8)){
     // The attacker wins the first contact; the next action is a header or shot from a cross.
     taker.stats.completed++;

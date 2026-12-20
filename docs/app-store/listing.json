@@ -1,5 +1,5 @@
 {
- "note": "App Store listing for version 1.4.3 / next build. en-US, zh-Hans, ja: keep current ASC text and append footers[key].",
+ "note": "App Store listing for version 1.4.3 / next build. en-US, zh-Hans, ja: keep current ASC text and append footers[key]. Before the review submission, re-apply pt-PT keywords from this file (ASC got the Brazilian set on 2026-12-20) and write new whatsNew for every locale.",
  "footers": {
   "en": [
    "App languages: English, Simplified Chinese, Traditional Chinese, Japanese, French, German, Spanish, Italian and Portuguese.",
@@ -135,7 +135,7 @@
    "name": "Treinador Serie A: Temporada",
    "subtitle": "Plantéis reais. A tua tática.",
    "promotionalText": "Comanda qualquer clube na época 2026/27. Calendário, plantéis, lesões e castigos reais, atualizados todos os dias. Consegues bater a previsão?",
-   "keywords": "futebol,técnico,treinador,manager,tática,escalação,formação,simulação,temporada,itália,palpites",
+   "keywords": "futebol,treinador,manager,tática,onze,formação,simulação,época,itália,previsões",
    "description": "Assume o comando. Escolhe o teu onze. Muda o jogo.\n\nEscolhe um dos 20 clubes e comanda-o durante a época real 2026/27 da primeira divisão italiana: 38 rodadas e 380 jogos, com o calendário real no teu fuso horário.\n\nPLANTÉIS REAIS, ATUALIZADOS TODO DIA\n• Jogadores inscritos e números de camisa atualizados diariamente\n• Lesões e suspensões reais: quem está na lista fica de fora, e os cartões reais decidem as suspensões\n• Cada jogo começa com a situação real do plantel: as tuas escolhas contam\n\nTU DECIDES\n• Escolhe titulares e reservas, entre seis formações ou posicionando os jogadores à mão\n• Durante o jogo muda formação, mentalidade, pressão, ritmo e amplitude\n• Faz substituições conforme lesões, cartões e resultado\n\nACOMPANHE O JOGO\n• Campo 2D ao vivo com números dos jogadores e narração completa\n• Velocidade do tempo real até 16×, ou o resultado final em um segundo\n• Relatórios com finalizações, cabeceios, cruzamentos e golos esperados (xG) de cada jogador\n\nUM MOTOR FEITO COM FUTEBOL DE VERDADE\n• Passes, dribles e finalizações aprendidos de cerca de 1.900 jogos reais\n• Previsão antes de cada jogo: chances de vitória, empate e derrota, golos esperados e resultados mais prováveis\n• Ranking de força dos 20 clubes, recalculado após cada resultado\n• Palpites travados um minuto antes do apito inicial e comparados ao resultado real\n\nA TUA ÉPOCA, A TUA TABELA\n• Simula qualquer jogo, antes ou depois do real, uma vez cada\n• A tua tabela ao lado da oficial\n• Joga offline: tudo roda no teu iPhone\n\nIdiomas da aplicação: inglês, chinês simplificado, chinês tradicional, japonês, francês, alemão, espanhol, italiano e português.\nJogo independente, sem afiliação nem aprovação da liga ou dos seus clubes.",
    "whatsNew": "Corrigido: alguns jogadores (por exemplo, Hutchinson) não apareciam na convocatória do jogo."
   },

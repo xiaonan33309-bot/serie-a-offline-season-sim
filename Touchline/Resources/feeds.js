@@ -78,7 +78,9 @@ function openPlayers(club,roster,previous){
 // added (listedBy "wikipedia", kept in the league between roster refreshes). The open file
 // alone left them out of every match squad once the app had downloaded it (Hutchinson, 2026-12).
 function matchSquad(club,roster,previous){
-  const open=roster.filter(p=>p.club===club),ids=new Set(open.map(p=>p.id)),items=new Set(open.map(p=>p.qid).filter(Boolean));
+  // Identity is checked against the whole open file: a player it registers at another club
+  // has moved there, and the club page that still lists him here lags behind.
+  const open=roster.filter(p=>p.club===club),ids=new Set(roster.map(p=>p.id)),items=new Set(roster.map(p=>p.qid).filter(Boolean));
   const added=previous.filter(p=>p.club===club&&p.listedBy==='wikipedia'&&!ids.has(p.id)&&!(p.qid&&items.has(p.qid)));
   const listed=new Set(added.map(p=>p.id));
   return openPlayers(club,[...open,...added],previous).map(p=>listed.has(p.id)?{...p,listedBy:'wikipedia'}:p);

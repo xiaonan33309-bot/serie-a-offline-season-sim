@@ -92,6 +92,10 @@ test('a kickoff from the downloaded open squad file still names the players the 
   // Once the open file lists him (same item), he is not named twice.
   const later=[...open,{...seed.players.find(p=>p.id===hutchinson.id),id:'MIL-omarihutchinson',listedBy:undefined}];
   assert.equal(Feeds.matchSquad('MIL',later,seed.players).filter(p=>p.qid===hutchinson.qid).length,1);
+  // A move the open file already shows (to Inter) takes him out of Milan's squad.
+  const moved=[...open,{...seed.players.find(p=>p.id===hutchinson.id),club:'INT',listedBy:undefined}];
+  assert.ok(!Feeds.matchSquad('MIL',moved,seed.players).some(p=>p.qid===hutchinson.qid));
+  assert.equal(Feeds.matchSquad('INT',moved,seed.players).filter(p=>p.qid===hutchinson.qid).length,1);
   // Another club's additions stay with that club.
   assert.ok(!milan.some(p=>p.en==='Manuel Akanji'));
   assert.ok(Feeds.matchSquad('INT',open,seed.players).some(p=>p.en==='Manuel Akanji'));

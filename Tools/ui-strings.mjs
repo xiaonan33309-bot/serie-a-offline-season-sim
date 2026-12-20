@@ -23,7 +23,7 @@ export const extraKeys=[
   'Defensive midfielder','Central midfielder','Left midfielder','Right midfielder','Wide midfielder','Midfielder',
   'Attacking midfielder','Playmaker','Wing half','Left winger','Right winger','Winger','Inside forward',
   'Striker','Centre-forward','Forward',
-  ...tendencies.flatMap(a=>['More '+a.toLowerCase(),'Fewer '+a.toLowerCase()]),
+  ...tendencies.flatMap(a=>[a,'More '+a.toLowerCase(),'Fewer '+a.toLowerCase()]),
 ]
 
 // Reads one Swift string literal starting at src[i]=='"'. Returns {end, parts:[string|{expr}]}.

@@ -11,8 +11,8 @@
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
-<!-- Relay for shared simulations (Tools/sim-relay). Empty: the app neither asks nor sends. -->
-<key>TouchlineSimShareURL</key><string></string>
+<!-- Relay for shared simulations (Tools/sim-relay, free Cloudflare Worker). Empty: the app neither asks nor sends. -->
+<key>TouchlineSimShareURL</key><string>https://touchline-sim-relay.xiaonan33309.workers.dev/v1/simulations</string>
 <key>ITSAppUsesNonExemptEncryption</key><false/>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>UILaunchScreen</key><dict/>

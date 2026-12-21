@@ -1,0 +1,51 @@
+name: Export shared simulations
+
+# Once a day, copies new simulations that players shared (Tools/sim-relay, free Cloudflare
+# Worker + D1) into the sim-data branch. Pushes with this run's own GITHUB_TOKEN: no secrets.
+# No workflow runs on sim-data, so the commit starts nothing else.
+on:
+  schedule:
+    - cron: '40 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sim-data-export
+  cancel-in-progress: false
+
+env:
+  SIM_RELAY_URL: https://touchline-sim-relay.xiaonan33309.workers.dev
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: code
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check out sim-data (created empty the first time)
+        run: |
+          if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" sim-data >/dev/null; then
+            git clone --depth 1 --branch sim-data "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" data
+          else
+            mkdir data && cd data && git init -q -b sim-data
+            git remote add origin "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git"
+            printf '# Shared simulations\n\nAnonymous finished-match records that players chose to share from the app (see PRIVACY.md on main). One JSON object per line, one file per day.\n' > README.md
+          fi
+      - name: Export new records
+        run: node code/Tools/export-sim-data.mjs data
+      - name: Commit
+        working-directory: data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit -q -m "Add shared simulations $(date -u +%F)"
+          git push origin HEAD:sim-data

@@ -1,14 +1,10 @@
+# Reference only: the Worker is created and edited in the Cloudflare dashboard (no API token).
 name = "touchline-sim-relay"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
 
-[vars]
-REPO = "xiaonan33309-bot/serie-a-offline-season-sim"
-BRANCH = "sim-data"
-
-# Free-plan rate limit: at most 10 uploads per IP per minute.
-[[ratelimits]]
-name = "LIMITER"
-namespace_id = "1001"
-simple = { limit = 10, period = 60 }
+[[d1_databases]]
+binding = "DB"
+database_name = "touchline-sim-data"
+database_id = "set-in-dashboard"

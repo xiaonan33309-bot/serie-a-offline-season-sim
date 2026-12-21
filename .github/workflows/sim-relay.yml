@@ -1,0 +1,40 @@
+name: Deploy sim relay
+
+# Deploys Tools/sim-relay (a free Cloudflare Worker) that receives shared simulations
+# from the app and commits them to the sim-data branch. Run by hand after changing it.
+# Needs repository secrets CLOUDFLARE_API_TOKEN (Workers edit), CLOUDFLARE_ACCOUNT_ID and
+# SIM_DATA_TOKEN (fine-grained GitHub token: this repository only, Contents read/write).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the relay
+        run: node --test Tests/sim-relay.test.mjs
+      - name: Make sure the sim-data branch exists
+        env:
+          GH_TOKEN: ${{ secrets.SIM_DATA_TOKEN }}
+        run: |
+          if ! gh api "repos/${GITHUB_REPOSITORY}/branches/sim-data" >/dev/null 2>&1; then
+            sha=$(gh api "repos/${GITHUB_REPOSITORY}/git/refs/heads/main" --jq .object.sha)
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" -f ref=refs/heads/sim-data -f sha="$sha"
+          fi
+      - name: Deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: Tools/sim-relay
+          secrets: |
+            SIM_DATA_TOKEN
+        env:
+          SIM_DATA_TOKEN: ${{ secrets.SIM_DATA_TOKEN }}

@@ -844,6 +844,14 @@ struct SettingsView:View{
                     Button(l.tr("断开 Sportmonks","Disconnect Sportmonks","Sportmonksの接続を解除"),role:.destructive){confirmDisconnect=true}
                 }
             }
+            if l.simShareAvailable {
+                Section{
+                    Toggle(l.tr("分享模拟数据","Share simulation data","シミュレーションデータを共有"),
+                           isOn:Binding(get:{l.simShare==true},set:{l.setSimShare($0)}))
+                }footer:{
+                    Text(l.tr("比赛结束后，把匿名的比赛记录（阵容、战术、换人、比分和球员数据）发送到本项目的公开 GitHub 仓库，用来改进比赛模型。不含设备编号或个人信息。","After each match, an anonymous match record (lineups, tactics, substitutions, score and player stats) is sent to this project's public GitHub repository to improve the match model. It contains no device identifier or personal information.","試合終了後、匿名の試合記録（先発、戦術、交代、スコア、選手成績）を本プロジェクトの公開GitHubリポジトリへ送り、試合モデルの改善に使います。端末IDや個人情報は含みません。"))
+                }
+            }
             Section{
                 Button(role:.destructive){confirmReset=true}label:{
                     Label(l.tr("重开赛季存档","Restart season save","シーズンを最初から"),systemImage:"arrow.counterclockwise")

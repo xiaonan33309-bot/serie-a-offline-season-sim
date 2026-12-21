@@ -55,6 +55,9 @@ test('archived movements match the original game through pauses, tactical change
   const pitch=Device.replayPitch(f.id);
   assert.deepEqual(pitch,archived.replayPitch);
   delete archived.replayPitch;
+  // Device-only bookkeeping for the shared match record (Device.share).
+  assert.deepEqual(archived.managerLog.map(d=>d.kind),['shape','sub']);assert.equal(archived.shareStart.length,2);
+  delete archived.managerLog;delete archived.shareStart;
   assert.deepEqual(archived,JSON.parse(JSON.stringify(expected)));
   assert.equal(pitch.version,1);
   assert.equal(pitch.frames[0][0],0);

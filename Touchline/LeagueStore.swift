@@ -275,6 +275,7 @@ final class LeagueStore: ObservableObject {
         boot()
         refreshLocalIdentity()
         monitorNetwork()
+        Task{await sendSharedSimulations()}
     }
     func refreshLocalIdentity() {
         guard localPlayerID == nil, let db, UIApplication.shared.isProtectedDataAvailable else { return }
@@ -1375,6 +1376,57 @@ final class LeagueStore: ObservableObject {
               let object=try? JSONSerialization.jsonObject(with:data) as? [String:Any] else{return false}
         return object["autoManage"] as? Bool == true
     }
+    // MARK: Shared simulations
+    // With the player's consent, each finished simulation is sent as an anonymous record
+    // (Device.share: model version, seed, lineups, manager decisions, key events, player
+    // report; no device or profile identifier) to the project's relay, which stores it in the
+    // public repository for model training. Without a relay address in Info.plist nothing is
+    // asked or sent. Records wait in a small local queue until a send succeeds.
+    static let simShareKey="simShare",simShareQueueKey="simShareQueue"
+    static let simShareEndpoint:URL?={
+        guard let raw=Bundle.main.object(forInfoDictionaryKey:"TouchlineSimShareURL") as? String,
+              let url=URL(string:raw),url.scheme=="https" else{return nil}
+        return url
+    }()
+    var simShareAvailable:Bool {Self.simShareEndpoint != nil}
+    /// nil until the player answers the one-time question.
+    @Published var simShare:Bool?=UserDefaults.standard.object(forKey:LeagueStore.simShareKey) as? Bool
+    @Published var askSimShare=false
+    private var simShareSending=false
+    func setSimShare(_ on:Bool) {
+        simShare=on;askSimShare=false
+        UserDefaults.standard.set(on,forKey:Self.simShareKey)
+        if on {Task{await sendSharedSimulations()}}
+        else {try? db?.set(Self.simShareQueueKey,[String]())}
+    }
+    private func queueShare(_ id:String) {
+        guard simShareAvailable,simShare != false,let vm,let db else{return}
+        let app=(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")+" ("+(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "")+")"
+        guard let record:String=try? vm.call("Device","share",[id,["app":app,"policy":policyVersionInUse] as [String:Any]]) else{return}
+        var queue=(try? db.get(Self.simShareQueueKey,as:[String].self)) ?? []
+        queue.append(record)
+        if queue.count>40 {queue.removeFirst(queue.count-40)}
+        try? db.set(Self.simShareQueueKey,queue)
+        if simShare==nil {askSimShare=true}else{Task{await sendSharedSimulations()}}
+    }
+    /// Sends up to ten queued records. Kept on network errors, server errors and rate limits;
+    /// dropped once stored or refused as invalid.
+    func sendSharedSimulations() async {
+        guard simShare==true,!simShareSending,let url=Self.simShareEndpoint,let db else{return}
+        let batch=Array(((try? db.get(Self.simShareQueueKey,as:[String].self)) ?? []).prefix(10))
+        guard !batch.isEmpty else{return}
+        simShareSending=true;defer{simShareSending=false}
+        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20)
+        request.httpMethod="POST"
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        request.setValue("TouchlineFootball/0.1 (iOS; Serie A)",forHTTPHeaderField:"User-Agent")
+        request.httpBody=Data(("{\"records\":["+batch.joined(separator:",")+"]}").utf8)
+        guard let (_,raw)=try? await URLSession.shared.data(for:request),let status=(raw as? HTTPURLResponse)?.statusCode else{return}
+        guard (200..<300).contains(status) || ((400..<500).contains(status) && status != 429) else{return}
+        let sent=Set(batch)
+        let rest=((try? db.get(Self.simShareQueueKey,as:[String].self)) ?? []).filter{!sent.contains($0)}
+        try? db.set(Self.simShareQueueKey,rest)
+    }
     /// Starts the season save again: every simulated result, unfinished simulation and
     /// abandoned attempt is deleted, so each fixture can be simulated once more. Real data,
     /// lineups and settings stay.
@@ -1537,7 +1589,7 @@ final class LeagueStore: ObservableObject {
             let raw:String=try vm.call("Device","save",[id])
             if final {
                 let report:[ReportPlayer]=try vm.call("Device","report",[id])
-                if try db.finish(id,at:t,state:raw,score:score,report:report){reportVersion+=1}
+                if try db.finish(id,at:t,state:raw,score:score,report:report){reportVersion+=1;queueShare(id)}
                 saved=try db.saved();matches=try db.drafts();lastSave[id]=nil
                 if visibleID==id && !display {live=try vm.call("Device","tick",[id,t])}
                 if visibleID != id && !display {release(id)}

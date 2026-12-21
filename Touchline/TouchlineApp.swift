@@ -96,6 +96,14 @@ struct RootView: View {
             case .none:break
             }
         }
+        // Asked once, after the first finished simulation, when no match or notice is on screen.
+        .alert(l.tr("帮助改进比赛模型？","Help improve the match model?","試合モデルの改善に協力しますか？"),
+               isPresented:Binding(get:{l.askSimShare && selectedGame == nil && !showOnboarding && l.notice.isEmpty},set:{if !$0 && l.askSimShare {l.askSimShare=false}})){
+            Button(l.tr("分享","Share","共有する")){l.setSimShare(true)}
+            Button(l.tr("不分享","Don't share","共有しない"),role:.cancel){l.setSimShare(false)}
+        }message:{
+            Text(l.tr("把你模拟的比赛匿名发送到本项目的公开 GitHub 仓库（阵容、战术、换人、比分和球员数据），不含设备编号或个人信息。之后可以在设置里随时关闭。","Your simulated matches are sent anonymously to this project's public GitHub repository (lineups, tactics, substitutions, score and player stats), with no device identifier or personal information. You can turn this off in Settings at any time.","シミュレーションした試合を匿名で本プロジェクトの公開GitHubリポジトリへ送ります（先発、戦術、交代、スコア、選手成績）。端末IDや個人情報は含みません。設定でいつでもオフにできます。"))
+        }
         .sheet(isPresented:Binding(get:{fixingLineup != nil},set:{if !$0 {fixingLineup=nil}})){
             if let team=l.club(l.clubID) {
                 NavigationStack{

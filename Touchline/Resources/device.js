@@ -38,6 +38,7 @@ function rosterPlayer(p){
 // Goals and cards shown so far, oldest first: the commentary keeps only the last 35
 // events, so the match summary (scorers, bookings) needs its own complete list.
 const KEY_EVENTS=new Set(['goal','ownGoal','yellow','red']);
+const SHARED_EVENTS=new Set(['goal','ownGoal','yellow','red','sub','injury','penaltyAwarded','save','miss','offside','corner']);
 function keyEvents(s,count){return s.events.slice(0,count).filter(e=>KEY_EVENTS.has(e.kind))}
 function brief(s,now,timing=clock(s,now)){
   const view=visible(s,timing.elapsed);
@@ -67,6 +68,8 @@ g.Device={
     const state=Engine.make(input);
     if(speeds.includes(input.speed)&&input.speed!==1)state.pace={speed:input.speed,wall:state.start,sim:state.start};
     state.replayPitch={version:1,players:state.teams.flatMap(team=>Object.keys(team.squad)),frames:[]};
+    // The kickoff choices of both sides, kept for the optional shared match record (Device.share).
+    state.shareStart=state.teams.map(t=>({club:t.club,shape:t.shape,layout:t.layout??null,ids:t.ids.slice(),bench:t.bench.slice(),instructions:t.instructions??null}));
     return JSON.stringify(state);
   },
   restore(raw){const s=JSON.parse(raw);if(s.version!==1)throw Error('version');sessions.set(s.fixture,s);return s.fixture},
@@ -186,6 +189,8 @@ g.Device={
     const [s,at]=sessionAt(id,now);
     if(s.pausedAt!=null||![0,1].includes(side))throw Error('control');
     Engine.tactics(s,side,kind,value,at);
+    // Every accepted manager decision, with the match moment, for the shared match record.
+    (s.managerLog??=[]).push({half:s.half,second:Math.max(0,Math.round(at-s.start)),side,kind,value});
     commands.set(s,(commands.get(s)||0)+1);deadlines.delete(s);
     return brief(s,at);
   },
@@ -206,6 +211,22 @@ g.Device={
   replayPitch(id){
     const s=sessions.get(id);
     return s?.phase==='final'&&s.replayPitch?.version===1?s.replayPitch:null;
+  },
+  // A compact, anonymous record of a finished match for model training: model and rules
+  // versions, seed, the pre-match plan, both sides' kickoff and final choices, every manager
+  // decision, key events and the player report. No device, profile or user identifier.
+  share(id,meta){
+    const s=sessions.get(id);
+    if(s?.phase!=='final')throw Error('missing');
+    return JSON.stringify({schema:1,app:meta?.app??null,policy:meta?.policy??null,fixture:s.fixture,realKickoff:s.realKickoff??null,
+      model:s.model??null,rulesVersion:s.rulesVersion,seed:s.seed,controlled:s.controlled,dataMode:s.dataMode??null,
+      rosterAsOf:s.rosterAsOf??null,availabilityAsOf:s.availabilityAsOf??null,usedCachedData:!!s.usedCachedData,
+      plan:s.strengthPlan?.goals??null,score:s.score,
+      kickoff:s.shareStart??null,
+      final:s.teams.map(t=>({club:t.club,shape:t.shape,layout:t.layout??null,ids:t.ids,instructions:t.instructions??null,subs:t.subs})),
+      decisions:s.managerLog??[],autoManaged:!!s.autoManage,
+      events:s.events.filter(e=>SHARED_EVENTS.has(e.kind)).map(e=>({side:e.side,half:e.half,minute:e.minute,added:e.added,kind:e.kind,a:e.a??null,b:e.b??null,shotType:e.shotType,shotOrigin:e.shotOrigin})),
+      report:Engine.report(s).map(p=>({id:p.id,club:p.club,role:p.role,started:p.started,appeared:p.appeared,entered:p.entered,exited:p.exited,stats:p.stats,injury:p.injury}))});
   },
   release(id){sessions.delete(id);return true},eligible(f,now,used){return Engine.windowReason(f,now,used)},
   projection(clubs,games){return Engine.table(clubs,games)},

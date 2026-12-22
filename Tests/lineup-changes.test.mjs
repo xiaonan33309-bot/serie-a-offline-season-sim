@@ -18,10 +18,14 @@ test('the manager swaps two outfield players and the pitch follows the new slots
   const [left,striker]=[t.ids[1],t.ids[10]],slots=Engine.slots(t.shape);
   Engine.tactics(s,0,'lineup',{ids:swapped(t.ids,1,10)});
   assert.equal(t.ids[1],striker);assert.equal(t.ids[10],left);assert.equal(t.subs,0);assert.equal(t.windows,0);
-  Engine.advance(s,s.start+600);
-  const marker=id=>s.motion.to.find(p=>p.id===id);
-  // Attacking direction flips by half; the former full-back now plays higher than the former striker.
-  assert.ok(Math.abs(marker(left).x-marker(striker).x)>10);
+  // Players run freely, so the slots show over ten minutes, not in one moment.
+  let ahead=0,moments=0;const mirrored=s.half===2;
+  while(s.elapsed<1200){
+    Engine.advance(s,s.start+Math.max(s.next,s.elapsed+1));if(s.elapsed<420)continue;
+    const x=id=>s.motion.to.find(p=>p.id===id)?.x;ahead+=(x(left)-x(striker))*(mirrored?-1:1);moments++;
+  }
+  // The former full-back now plays higher than the former striker.
+  assert.ok(ahead/moments>10,String(ahead/moments));
   assert.ok(slots[10].x>slots[1].x);
 });
 test('shape and positions change together; the goalkeeper slot and the set of players are fixed',()=>{

@@ -43,11 +43,13 @@ test('in the box the shot goes to the better chance, and saves and blocks can be
       if(e.shotBody==='head'&&s.events[j-1]?.passType==='cutback')r.cutbackHeader++;
     }}
     return {...r,meanXG:r.xg/r.box}};
-  const tactics={...model.playTypes.tactics,boxQuality:0,parry:0,cutbackHeader:.4};
+  const tactics={...model.playTypes.tactics,parry:0,cutbackHeader:.4};
   const off=run({...model,playTypes:{...model.playTypes,tactics}}),on=run(model);
-  // Better-placed shots: chances from tight angles are passed on instead.
-  // (Forwards now also lean towards a pass to midfielders arriving in the box, so the gain is smaller than before.)
-  assert.ok(on.meanXG>off.meanXG*1.03,JSON.stringify({off,on}));
+  // Better-placed shots: chances from tight angles are passed on instead. The learned shot
+  // decision (decisionModel.shot) weighs the chance itself; blind to it, shots get worse.
+  const {coef}=model.decisionModel.shot,[base,,,...rest]=coef;
+  const blind=run({...model,decisionModel:{...model.decisionModel,shot:{...model.decisionModel.shot,coef:[base,0,0,...rest]}}});
+  assert.ok(on.meanXG>blind.meanXG*1.03,JSON.stringify({blind,on}));
   assert.ok(on.rebound>off.rebound*2,JSON.stringify({off,on}));
   assert.equal(on.cutbackHeader,0);
 });

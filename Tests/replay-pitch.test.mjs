@@ -125,7 +125,7 @@ test('background catch-up produces the same recording and legacy or abandoned sa
 test('drawn players move as real ones do and never change the match',()=>{
   // Real values from the same measurements on tracking data (Tools/fit-movement.py): 0.7% of
   // players more than 2 m offside, defenders spread 5.2 m in depth, side 33-36 m long, 2.1 m/s.
-  const sum={beyond:0,n:0,engine:0,depth:0,lines:0,long:0,sides:0,way:0,time:0,covered:0};
+  const sum={beyond:0,n:0,depth:0,lines:0,long:0,sides:0,way:0,time:0,covered:0};
   for(const seed of [71429,5]){
     const plain=Engine.make({...input,seed});Engine.advance(plain,plain.start+3*3600);
     Device.restore(Device.start({...input,seed}));
@@ -134,12 +134,13 @@ test('drawn players move as real ones do and never change the match',()=>{
       Engine.advance(s,s.start+Math.max(s.next,s.elapsed+1));
       if(s.phase!=='playing'||s.referee?.waiting||s.motion.end<=s.motion.begin)continue;
       const view=Engine.pitchMotion(s),{receiverID,sourceID,ballTo}=s.motion;
-      assert.equal(Engine.pitchMotion(s),view);
-      for(const m of [view,s.motion])for(const p of m.to){
+      // What is drawn is what the engine decided on.
+      assert.equal(view,s.motion);
+      for(const m of [view])for(const p of m.to){
         if(p.keeper||p.id===receiverID||p.id===sourceID)continue;
         const flipped=(s.half===2?1:0)^p.side,x=q=>flipped?105-q.x:q.x;
         const line=Math.max(52.5,x(ballTo),m.to.filter(q=>q.side!==p.side).map(x).sort((a,b)=>b-a)[1]);
-        if(m===view)sum.n++;if(x(p)>line+2)sum[m===view?'beyond':'engine']++;
+        sum.n++;if(x(p)>line+2)sum.beyond++;
       }
       view.to.forEach((p,i)=>{
         const from=view.from[i],way=Math.hypot(p.x-from.x,p.y-from.y);
@@ -157,7 +158,7 @@ test('drawn players move as real ones do and never change the match',()=>{
     assert.deepEqual([s.score,s.events,s.motion,s.rng],[plain.score,plain.events,plain.motion,plain.rng]);
   }
   const share=sum.beyond/sum.n,depth=sum.depth/sum.sides,long=sum.long/sum.sides,pace=sum.way/sum.time;
-  assert.ok(share<.015&&sum.engine/sum.n>.03,`offside ${share}, engine ${sum.engine/sum.n}`);
+  assert.ok(share<.015,`offside ${share}`);
   assert.ok(depth>3.2&&depth<7,`back line depth ${depth}`);
   assert.ok(long>27&&long<42,`side length ${long}`);
   assert.ok(pace>1.5&&pace<2.7,`pace ${pace}`);

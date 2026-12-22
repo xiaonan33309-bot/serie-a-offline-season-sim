@@ -123,8 +123,8 @@ test('every board has goal offsets and they reach the strength plan (model.shape
   assert.equal(plain.strengthPlan.shapeOffset,undefined);
   const g=Engine.make({f:fixture,clubs,players,seed:9,verified:true,now:99800,strength,drafts:[{shape:'4-2-3-1'},{shape:'3-4-3'}]});
   const off=(s,k)=>goals[s][k],want=[Math.exp(-(off('4-2-3-1','own')+off('3-4-3','opponent'))),Math.exp(-(off('3-4-3','own')+off('4-2-3-1','opponent')))];
-  assert.ok(g.strengthPlan.shot[0]>plain.strengthPlan.shot[0]&&g.strengthPlan.shot[1]<plain.strengthPlan.shot[1]);
-  assert.ok(want[0]>1&&want[1]<1);
+  // Each side's plan moves the way its board's offset says.
+  for(const side of [0,1])assert.equal(Math.sign(g.strengthPlan.shot[side]-plain.strengthPlan.shot[side]),Math.sign(want[side]-1));
 });
 
 test('a board changed during play moves the plan as if the match had kicked off on it',()=>{

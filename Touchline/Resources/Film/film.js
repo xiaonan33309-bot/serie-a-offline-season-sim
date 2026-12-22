@@ -389,7 +389,8 @@ export class MatchFilm{
   }
   async load(){
     const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    this.bodies=await Promise.all([0,1,2].map(i=>loader.loadAsync(`${this.assets}p${i}.glb`)));
+    this.squad=await loader.loadAsync(this.assets+'players.glb');
+    this.squad.scene.traverse(o=>{const m=o.material;if(!m)return;if(m.name==='Kit'&&m.emissiveMap){m.userData.parts=m.emissiveMap;m.userData.rest=m.metalnessMap;m.userData.parts.colorSpace=T.NoColorSpace;m.emissiveMap=m.metalnessMap=m.roughnessMap=null;m.emissive.set(0);m.roughness=.82;m.metalness=0;m.normalScale.set(1.2,1.2)}});
     this.moves=new Moves(await (await fetch(`${this.assets}moves.bin`)).arrayBuffer());
     this.stadium();return this;
   }
@@ -493,17 +494,24 @@ export class MatchFilm{
     this.script=new Script(clip,this.moves);this.people?.forEach(p=>this.scene.remove(p.root));this.dressed?.forEach(v=>v.dispose());this.dressed=[];const kits=clip.kits;
     const lum=c=>{const q=new T.Color('#'+c);return q.r*.3+q.g*.59+q.b*.11};
     const keeperKit=['f2b632','7d6bd6'],shorts=kits.map(k=>lum(k)>.35?'1a2233':'f2f3f5'),number=new Map();
-    const patch=(n,ink)=>{const id=n+ink;if(!number.has(id))number.set(id,this.dressing(texture(canvas(256,256,(c,w)=>{c.font='900 190px "Avenir Next Condensed","Helvetica Neue",Arial';c.textAlign='center';c.textBaseline='middle';c.lineWidth=12;c.strokeStyle=ink==='#ffffff'?'rgba(0,0,0,.35)':'rgba(255,255,255,.55)';c.strokeText(n,w/2,w/2+8);c.fillStyle=ink;c.fillText(n,w/2,w/2+8)}))));return number.get(id)};
-    const materials=new Map(),dye=(m,color)=>{const id=m.uuid+color;if(!materials.has(id)){const c=m.clone();c.color=new T.Color('#'+color);c.metalness=0;c.roughness=Math.max(.68,c.roughness);materials.set(id,c);this.dressed.push(c)}return materials.get(id)};
+    // Numbers are printed into the shirt; shirt, shorts, socks, trim and boots take the club's colours in the shader.
+    const patch=n=>{if(!number.has(n))number.set(n,this.dressing(texture(canvas(256,256,(c,w)=>{c.font='900 215px "Avenir Next Condensed","Helvetica Neue",Arial';c.textAlign='center';c.textBaseline='middle';c.fillStyle='#fff';c.fillText(n,w/2,w/2+12,w-20)}),false)));return number.get(n)};
+    const dyed=c=>new T.Color('#'+c),dark=new T.Color('#10151f'),light=new T.Color('#f4f6f8');
+    const dress=(base,t,skin)=>{const kit=t.keeper?keeperKit[t.side]:kits[t.side],pants=t.keeper?'20242c':shorts[t.side],m=this.dressing(base.clone());
+      const U={parts:{value:base.userData.parts},rest:{value:base.userData.rest},number:{value:patch(String(t.number))},shirt:{value:dyed(kit)},pants:{value:dyed(pants)},sock:{value:dyed(kit)},trim:{value:lum(kit)>.5?dark:light},boot:{value:dyed(['f2f4f5','1c2026','e8472e','d9f04a'][Math.floor(noise(t.number,t.side+21)*3.99)])},ink:{value:lum(kit)>.42?dark:light},skin:{value:new T.Vector3(...skin.map((v,i)=>((v/255)**2.2)/(([193,136,109][i]/255)**2.2)))}};
+      m.onBeforeCompile=s=>{Object.assign(s.uniforms,U);s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D parts,rest,number;uniform vec3 shirt,pants,sock,trim,boot,ink,skin;').replace('#include <map_fragment>',`#include <map_fragment>
+        vec3 a=texture2D(parts,vMapUv).rgb,b=texture2D(rest,vMapUv).rgb,cloth=diffuseColor.rgb;
+        vec2 n=(vec2(.5+.118,.28+.118)-vMapUv)/.236;float print=n.x>0.&&n.x<1.&&n.y>0.&&n.y<1.?texture2D(number,vec2(n.x,1.-n.y)).a*a.r:0.;
+        vec3 dyed=cloth*(mix(shirt,ink,print)*a.r+pants*a.g+sock*a.b+trim*b.r+boot*b.g+skin*b.b);
+        diffuseColor.rgb=mix(cloth,dyed,clamp(a.r+a.g+a.b+b.r+b.g+b.b,0.,1.));`);};
+      m.customProgramCacheKey=()=>'kit';return m};
     this.people=this.script.tracks.map((t,i)=>{
-      const body=this.bodies[Math.floor(noise(t.number+t.side*50,9)*2.999)],root=new T.Group(),model=clone(body.scene);root.add(model);
-      const kit=t.keeper?keeperKit[t.side]:kits[t.side],pants=t.keeper?'20242c':shorts[t.side];
-      model.traverse(o=>{if(!o.isMesh)return;o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false;const n=o.material.name;
-        if(/^Football shirt$/.test(n))o.material=dye(o.material,kit);else if(/shorts/.test(n))o.material=dye(o.material,pants);else if(/collar/.test(n))o.material=dye(o.material,lum(kit)>.5?'2a2f3a':'f5f5f5');else if(/socks/.test(n))o.material=dye(o.material,kit);else if(/Hair|hair/.test(n)){o.material.transparent=false;o.material.alphaTest=.45;o.material.side=T.DoubleSide}});
-      const chest=model.getObjectByName('Spine2'),g=new T.CylinderGeometry(.17,.17,.26,14,1,true,Math.PI-.86,1.72),tag=new T.Mesh(g,new T.MeshStandardMaterial({map:patch(String(t.number),lum(kit)>.42?'#10151f':'#ffffff'),transparent:true,roughness:.8,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4}));
-      model.updateMatrixWorld(true);tag.applyMatrix4(new T.Matrix4());const holder=new T.Group();holder.position.set(0,1.31,-.005);holder.scale.set(1,1,.86);holder.add(tag);model.add(holder);model.updateMatrixWorld(true);chest.attach(holder);
+      const root=new T.Group(),model=clone(this.squad.scene),face=Math.floor(noise(t.number+t.side*50,9)*6.999);root.add(model);
+      let skin=[193,136,109];const spare=[];model.traverse(o=>{const h=/^head(\d)/.exec(o.name);if(h&&+h[1]!==face)spare.push(o)});spare.forEach(o=>o.removeFromParent());
+      model.traverse(o=>{if(o.isMesh&&o.material.userData.skin)skin=o.material.userData.skin});
+      model.traverse(o=>{if(!o.isMesh)return;o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false;if(o.material.name==='Kit')o.material=dress(o.material,t,skin)});
       // Relaxed fingers from the prepared idle; everything else comes from the captured moves.
-      const mixer=new T.AnimationMixer(model);mixer.clipAction(this.bodies[0].animations.find(a=>a.name==='Idle')).play();mixer.setTime(.4);
+      for(const s of ['Left','Right'])for(const f of ['Index','Middle','Ring','Pinky'])for(let d=1;d<4;d++)model.getObjectByName(`${s}Hand${f}${d}`)?.rotateX(.28);
       root.scale.setScalar(.985+noise(t.number,t.side+7)*.06);this.scene.add(root);return {t,root,joints:this.moves.bones.map(n=>model.getObjectByName(n)),body0:{},legs:['Left','Right'].map(n=>({up:model.getObjectByName(n+'UpLeg'),low:model.getObjectByName(n+'Leg'),foot:model.getObjectByName(n+'Foot'),toe:model.getObjectByName(n+'ToeBase'),shift:V3(),lock:null})),undo:[],arms:['Left','Right'].map(n=>['Arm','ForeArm','Hand'].map(k=>model.getObjectByName(n+k))),body:{spine:['Spine','Spine1','Spine2'].map(n=>model.getObjectByName(n)).filter(Boolean),neck:model.getObjectByName('Neck'),head:model.getObjectByName('Head')},bones:{feet:['LeftFoot','RightFoot','LeftLeg','RightLeg','LeftHand','RightHand','Hips','Head'].map(n=>model.getObjectByName(n)).filter(Boolean),hands:['LeftHand','RightHand'].map(n=>model.getObjectByName(n)),hips:model.getObjectByName('Hips'),head:model.getObjectByName('Head')}};
     });
     const c=this.boardCanvas.getContext('2d'),A='#'+kits[this.script.attack];c.fillStyle='#0a0f18';c.fillRect(0,0,1024,64);c.font='800 40px "Helvetica Neue",Arial';c.textBaseline='middle';

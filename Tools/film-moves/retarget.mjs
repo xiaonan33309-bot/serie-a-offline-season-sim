@@ -5,7 +5,7 @@ import {chromium} from 'playwright';import http from 'node:http';import fs from 
 const [,,clips,three,out]=process.argv,film=path.resolve(import.meta.dirname,'../../Touchline/Resources/Film'),names=fs.readdirSync(clips).filter(f=>f.endsWith('.fbx')).map(f=>f.slice(0,-4));
 const html=`<script type="importmap">{"imports":{"three":"/nm/three/build/three.module.js","three/addons/":"/nm/three/examples/jsm/"}}</script><script type="module">
 import * as T from 'three';import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
-const m=(await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/p0.glb')).scene;m.updateMatrixWorld(true);const V=n=>n.getWorldPosition(new T.Vector3()),Q=n=>n.getWorldQuaternion(new T.Quaternion()),B=n=>m.getObjectByName(n);
+const m=(await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/players.glb')).scene;m.updateMatrixWorld(true);const V=n=>n.getWorldPosition(new T.Vector3()),Q=n=>n.getWorldQuaternion(new T.Quaternion()),B=n=>m.getObjectByName(n);
 const map=[['Hips','hip'],['Spine','abdomen'],['Spine1','abdomen','chest'],['Spine2','chest'],['Neck','neck'],['Head','head'],...['Left','Right'].flatMap(s=>{const p=s[0].toLowerCase();return [[s+'Shoulder',p+'Collar',,s+'Arm',p+'Shldr'],[s+'Arm',p+'Shldr',,s+'ForeArm',p+'ForeArm'],[s+'ForeArm',p+'ForeArm',,s+'Hand',p+'Hand'],[s+'Hand',p+'Hand',,s+'HandMiddle1',p+'Mid1'],[s+'UpLeg',p+'Thigh',,s+'Leg',p+'Shin'],[s+'Leg',p+'Shin',,s+'Foot',p+'Foot'],[s+'Foot',p+'Foot']]})];
 const rest=new Map(map.map(([t])=>[t,Q(B(t))])),out={};window.bones=map.map(q=>q[0]);
 for(const name of ${JSON.stringify(names)}){try{

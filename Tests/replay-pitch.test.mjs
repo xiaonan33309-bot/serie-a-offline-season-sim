@@ -63,7 +63,7 @@ test('archived movements match the original game through pauses, tactical change
   assert.equal(pitch.frames[0][0],0);
   assert.equal(pitch.frames.at(-1)[1],expected.elapsed);
   const indexOf=id=>pitch.players.indexOf(id);
-  let previousEnd=0;
+  const place=new Map();let restarted=false,previousEnd=0;
   for(const frame of pitch.frames){
     const [begin,end,travel,delay,source,receiver,...points]=frame;
     assert.equal(begin,previousEnd);
@@ -73,6 +73,7 @@ test('archived movements match the original game through pauses, tactical change
     const original=samples.get(begin);
     if(!original){
       assert.ok(begin===halfStart||begin===halfStart+200);
+      restarted=true;
       const ids=frame.filter((_,i)=>i>=10&&(i-10)%5===0)
         .map(index=>pitch.players[index<0?-index-1:index]);
       assert.ok(ids.includes(begin===halfStart?swap.out:swap.in));
@@ -84,9 +85,15 @@ test('archived movements match the original game through pauses, tactical change
     assert.deepEqual(points.slice(0,4),[original.ballFrom.x,original.ballFrom.y,original.ballTo.x,original.ballTo.y].map(tenth));
     assert.equal(points.length-4,original.to.length*5);
     original.to.forEach((to,i)=>{
-      const from=original.from[i],index=indexOf(to.id);
-      assert.deepEqual(points.slice(4+i*5,9+i*5),[to.keeper ? -index-1 : index,...[from.x,from.y,to.x,to.y].map(tenth)]);
+      // Outfield players draw their own runs (Engine.pitchMotion); keepers stay the engine's.
+      const from=original.from[i],index=indexOf(to.id),drawn=points.slice(4+i*5,9+i*5);
+      assert.equal(drawn[0],to.keeper ? -index-1 : index);
+      if(to.keeper)assert.deepEqual(drawn.slice(1),[from.x,from.y,to.x,to.y].map(tenth));
+      // Everyone starts a movement where the previous one left him.
+      if(!to.keeper&&place.has(index)&&begin!==0&&!restarted)assert.deepEqual(drawn.slice(1,3),place.get(index));
+      place.set(index,drawn.slice(3));
     });
+    restarted=false;
   }
   assert.ok(Buffer.byteLength(JSON.stringify(pitch))<700000);
   assert.deepEqual(Device.finalView(f.id).score,expected.score);
@@ -113,4 +120,41 @@ test('background catch-up produces the same recording and legacy or abandoned sa
   assert.equal(Device.replayPitch(f.id),null);
   Device.release(f.id);
   assert.equal(Device.replayPitch(f.id),null);
+});
+
+test('drawn players stay onside, keep off the keeper and never change the match',()=>{
+  const drawn={beyond:0,close:0,n:0},engine={beyond:0,close:0,n:0};
+  let covered=0,steps=0,still=0;
+  for(const seed of [71429,5,902]){
+    const plain=Engine.make({...input,seed});Engine.advance(plain,plain.start+3*3600);
+    Device.restore(Device.start({...input,seed}));
+    const s=JSON.parse(Device.save(f.id));Device.release(f.id);
+    while(s.phase!=='final'){
+      Engine.advance(s,s.start+Math.max(s.next,s.elapsed+1));
+      if(s.phase!=='playing'||s.referee?.waiting||s.motion.end<=s.motion.begin)continue;
+      const view=Engine.pitchMotion(s);
+      assert.equal(Engine.pitchMotion(s),view);
+      const {receiverID,sourceID,ballTo}=s.motion;
+      for(const [m,sum] of [[view,drawn],[s.motion,engine]])for(const p of m.to){
+        if(p.keeper||p.id===receiverID||p.id===sourceID)continue;
+        const flipped=(s.half===2?1:0)^p.side,x=q=>flipped?105-q.x:q.x;
+        const opponents=m.to.filter(q=>q.side!==p.side),keeper=opponents.find(q=>q.keeper);
+        const line=Math.max(52.5,x(ballTo),opponents.map(x).sort((a,b)=>b-a)[1]);
+        sum.n++;if(x(p)>line+2)sum.beyond++;
+        if(keeper&&Math.hypot(keeper.x-p.x,keeper.y-p.y)<10&&Math.abs(keeper.x-ballTo.x)>30&&x(p)>70)sum.close++;
+      }
+      view.to.forEach((p,i)=>{
+        const from=view.from[i],way=Math.hypot(p.x-from.x,p.y-from.y);
+        assert.ok(p.x>=0&&p.x<=105&&p.y>=0&&p.y<=68);
+        if(!p.keeper){assert.ok(way<=9*(view.end-view.begin)+.01);steps++;if(way<.6)still++}
+        for(let j=0;j<i;j++)if(Math.hypot(p.x-view.to[j].x,p.y-view.to[j].y)<2)covered++;
+      });
+    }
+    assert.deepEqual([s.score,s.events,s.motion,s.rng],[plain.score,plain.events,plain.motion,plain.rng]);
+  }
+  assert.ok(engine.beyond/engine.n>.03,'the engine alone leaves players offside');
+  assert.ok(drawn.beyond/drawn.n<.005,`offside ${drawn.beyond}/${drawn.n}`);
+  assert.ok(drawn.close<=engine.close/3,`beside the keeper ${drawn.close} (engine ${engine.close})`);
+  assert.ok(covered/steps<.001,`covered shirts ${covered}`);
+  assert.ok(still/steps>.1,`standing ${still/steps}`);
 });

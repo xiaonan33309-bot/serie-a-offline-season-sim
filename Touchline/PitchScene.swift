@@ -153,7 +153,11 @@ final class PitchScene:SKScene{
             // The receiver times the run to meet the ball and slows to take it;
             // everyone else keeps running through the end point into the next movement.
             let receives=b.id==m.receiverID && catchAt<1
-            let share=receives ? CGFloat(max(0.2,catchAt)):1
+            // Not everyone runs for the whole movement: some reach their place early and
+            // stand, so the players do not all start and stop together.
+            let settles=!receives && b.id != m.sourceID ? settle(b.id,m.begin):nil
+            let rest=settles.map{max($0,min(1,hypot(to.x-from.x,to.y-from.y)/CGFloat(36*remaining)))} ?? 1
+            let share=receives ? CGFloat(max(0.2,catchAt)):rest
             let span=remaining*Double(share)
             let chord=CGVector(dx:to.x-from.x,dy:to.y-from.y),length=hypot(chord.dx,chord.dy)
             var leave=running[b.id].map{CGVector(dx:$0.dx*CGFloat(span),dy:$0.dy*CGFloat(span))} ?? chord
@@ -161,7 +165,7 @@ final class PitchScene:SKScene{
             // curve never loops past its end point.
             let cap=1.5*length+6,size=hypot(leave.dx,leave.dy)
             if size>cap {leave=CGVector(dx:leave.dx*cap/size,dy:leave.dy*cap/size)}
-            let arrive=receives ? CGVector(dx:chord.dx*0.3,dy:chord.dy*0.3):chord
+            let arrive=receives ? CGVector(dx:chord.dx*0.3,dy:chord.dy*0.3):share<1 ? .zero:chord
             return Run(id:b.id,node:node,start:from,end:to,leave:leave,arrive:arrive,share:share,span:max(0.01,span))
         }
         func marker(_ id:String?,at second:Double)->CGPoint? {
@@ -171,6 +175,15 @@ final class PitchScene:SKScene{
         flightStart=marker(m.sourceID,at:m.delay) ?? pt(m.ballFrom.x,m.ballFrom.y)
         flightEnd=marker(m.receiverID,at:m.delay+m.travel) ?? pt(m.ballTo.x,m.ballTo.y)
         launch=nil
+    }
+    /// The share of a movement after which this player stands still, for about half of the
+    /// runs; nil when he keeps running into the next movement. Fixed per player and movement.
+    private func settle(_ id:String,_ begin:Double)->CGFloat? {
+        var hash=UInt64(max(0,begin)) &* 0x9E3779B97F4A7C15 &+ 0xCBF29CE484222325
+        for byte in id.utf8 {hash=(hash ^ UInt64(byte)) &* 0x100000001B3}
+        hash ^= hash>>32
+        let value=CGFloat(hash%1000)/1000
+        return value<0.5 ? 0.5+value*0.8:nil
     }
     /// Progress through the part of the movement still to be drawn.
     private func local(_ progress:Double)->Double {

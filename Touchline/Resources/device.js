@@ -42,7 +42,7 @@ const SHARED_EVENTS=new Set(['goal','ownGoal','yellow','red','sub','injury','pen
 function keyEvents(s,count){return s.events.slice(0,count).filter(e=>KEY_EVENTS.has(e.kind))}
 function brief(s,now,timing=clock(s,now)){
   const view=visible(s,timing.elapsed);
-  return {fixture:s.fixture,rulesVersion:s.rulesVersion,dataMode:s.dataMode,dataChannel:s.dataChannel,verifiedAt:s.verifiedAt,rosterAsOf:s.rosterAsOf,availabilityAsOf:s.availabilityAsOf,usedCachedData:s.usedCachedData,start:s.start,half:s.half,phase:s.phase,...timing,added:s.added,score:view.score,controlled:s.controlled,confirmed:s.kitConfirmed,motion:s.motion,
+  return {fixture:s.fixture,rulesVersion:s.rulesVersion,dataMode:s.dataMode,dataChannel:s.dataChannel,verifiedAt:s.verifiedAt,rosterAsOf:s.rosterAsOf,availabilityAsOf:s.availabilityAsOf,usedCachedData:s.usedCachedData,start:s.start,half:s.half,phase:s.phase,...timing,added:s.added,score:view.score,controlled:s.controlled,confirmed:s.kitConfirmed,motion:Engine.pitchMotion(s),
     events:s.events.slice(Math.max(0,view.count-35),view.count).reverse(),keyEvents:keyEvents(s,view.count),teams:s.teams.map((t,i)=>({club:t.club,shape:t.shape,layout:t.layout,kit:t.kit,ids:t.ids,bench:t.bench,subs:t.subs,windows:t.windows,injuryVacancies:t.injuryVacancies,instructions:t.instructions,players:Object.values(t.squad).map(rosterPlayer),pending:!!s.pending[i]}))};
 }
 // Squad order and translated names are frozen when a match starts. A display cursor
@@ -100,13 +100,13 @@ g.Device={
     const known=old && old.revision===previous && old.start===s.start && seen.count>=old.count;
     const segmentChanged=!known || old.elapsed!==s.elapsed || old.phase!==s.phase || old.command!==command;
     if(known && !segmentChanged && seen.count===old.count)return {...timing,revision:old.revision};
-    const revision=String(++nextDisplayRevision);
-    displays.set(s,{revision,start:s.start,elapsed:s.elapsed,phase:s.phase,count:seen.count,command,motion:s.motion});
+    const revision=String(++nextDisplayRevision),motion=Engine.pitchMotion(s);
+    displays.set(s,{revision,start:s.start,elapsed:s.elapsed,phase:s.phase,count:seen.count,command,motion});
     if(!known)return {...timing,revision,game:brief(s,at,timing)};
     const first=Math.max(old.count,seen.count-35);
     const update={half:s.half,phase:s.phase,added:s.added,score:seen.score,
       events:s.events.slice(first,seen.count).reverse(),keyEvents:keyEvents(s,seen.count)};
-    if(s.motion!==old.motion)update.motion=s.motion;
+    if(motion!==old.motion)update.motion=motion;
     if(segmentChanged)update.teams=[teamUpdate(s,0),teamUpdate(s,1)];
     return {...timing,revision,update};
   },

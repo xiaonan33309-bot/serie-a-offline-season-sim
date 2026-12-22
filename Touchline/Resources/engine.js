@@ -1465,6 +1465,102 @@ function setMotion(s,points,ball,start,end,travel=1,sourceID=null){
   const receiver=s.restart?null:to.find(p=>p.id===s.owner);
   s.motion={begin:start,end,from,to,ballFrom:old.ballTo,ballTo:receiver?pos(receiver.x,receiver.y):ball,travel:clamp(travel,.4,dt),delay:Math.max(0,(dt-travel)*.45),sourceID,receiverID:receiver?.id??null};
 }
+// The live pitch and the replay draw their own movement (s.replayPitch.view), built from
+// s.motion. The engine keeps s.motion for every decision, so nothing here can change a
+// result, and calibration runs (no replayPitch) skip it. The ball, its carrier, the
+// receiver and the keepers follow the engine; the other players
+//  - stay onside: attackers hold the line, and forwards without the ball drop back level
+//    with the last defender instead of waiting beside the keeper;
+//  - keep a loose line: the defender nearest the ball steps out, the others cover;
+//  - move for themselves: each reacts at his own pace, makes his own small runs and
+//    stands still while he is already well placed;
+//  - keep a little distance, so shirts seldom cover each other.
+const drift={DF:1.1,MF:2,FW:2.3};
+function pitchMotion(s){
+  const track=s.replayPitch,m=s.motion;
+  if(!track)return m;
+  const last=track.view;
+  if(last&&last.begin===m.begin&&last.end===m.end&&last.to.length===m.to.length&&
+    last.to.every((p,i)=>p.id===m.to[i].id&&p.keeper===m.to[i].keeper))return last;
+  const dt=m.end-m.begin,marker=(p,q)=>({id:p.id,side:p.side,number:p.number,keeper:p.keeper,x:q.x,y:q.y});
+  const ball={ballFrom:m.ballFrom,ballTo:m.ballTo,travel:m.travel,delay:m.delay,sourceID:m.sourceID??null,receiverID:m.receiverID??null};
+  // Kick-offs place everyone afresh.
+  if(!last||dt<=0)return track.view={begin:m.begin,end:m.end,from:m.from.map(p=>marker(p,p)),to:m.to.map(p=>marker(p,p)),...ball};
+  // A substitution inside a movement rebuilds it from the same starting points.
+  const before=new Map((last.begin===m.begin?last.from:last.to).map(p=>[p.id,p]));
+  const from=m.from.map(p=>marker(p,p.keeper?p:before.get(p.id)||p));
+  if(m.from===m.to)return track.view={begin:m.begin,end:m.end,from,to:from,...ball};
+  const mirrors=[0,1].map(side=>(s.half===2?1:0)^side);
+  const roles=s.teams.map(team=>new Map(teamSlots(team).map((slot,i)=>[team.ids[i],slot.role])));
+  const runs=m.to.map((p,i)=>{
+    const mirror=mirrors[p.side],spot=flip(p,mirror),start=flip(from[i],mirror);
+    return {id:p.id,side:p.side,keeper:p.keeper,role:roles[p.side].get(p.id)||'MF',seed:track.players.indexOf(p.id)+1,start,
+      fixed:p.keeper||p.id===m.sourceID||p.id===m.receiverID||p.id===s.owner,x:spot.x,y:spot.y};
+  });
+  const other=p=>({x:105-p.x,y:68-p.y}),share=(run,k)=>{const v=Math.sin(run.seed*k)*43758.5453;return v-Math.floor(v)};
+  const holder=runs.find(r=>r.id===(m.receiverID??s.owner)),attacking=holder?holder.side:s.side;
+  const balls=mirrors.map(mirror=>flip(m.ballTo,mirror));
+  for(const run of runs){
+    if(run.fixed)continue;
+    const swing=drift[run.role],a=share(run,12.9898)*6.28,b=share(run,78.233)*6.28,pace=9+5*share(run,37.719);
+    run.x+=swing*(Math.sin(m.end/pace+a)+.6*Math.sin(m.end/(pace*.43)+b));
+    run.y+=swing*(.8*Math.sin(m.end/(pace*1.27)+b)+.5*Math.sin(m.end/(pace*.51)+a));
+    if(run.side===attacking)continue;
+    const near=balls[run.side];
+    if(run.role==='DF'&&near.x-run.x>8)run.x+=1.8-.13*Math.min(28,Math.abs(run.y-near.y));
+    if(run.role!=='FW'){
+      // Pick up the closest opponent, goal side of him.
+      let man=null,reach=11;
+      for(const r of runs)if(r.side!==run.side&&!r.keeper){
+        const q=other(r),d=dist(q,run);if(d<reach){man=q;reach=d}
+      }
+      if(man){run.x+=.3*(Math.max(5,man.x-2)-run.x);run.y+=.3*(man.y-run.y)}
+    }
+  }
+  // How far forward each player may stand, given where the opponents end up.
+  const deepest=side=>runs.reduce((x,r)=>r.side!==side&&!r.keeper?Math.max(x,105-r.x):x,0);
+  const presser=nearest(runs.filter(r=>r.side!==attacking&&!r.keeper),other(balls[attacking]));
+  const limit=()=>{
+    const line=Math.max(52.5,balls[attacking].x,runs.filter(r=>r.side!==attacking).map(r=>105-r.x).sort((a,b)=>b-a)[1]??0);
+    const back=Math.max(45,deepest(1-attacking));
+    for(const run of runs){
+      if(run.fixed)continue;
+      const slack=.6+2.6*share(run,53.531);
+      if(run.side===attacking)run.x=Math.min(run.x,line-slack);
+      // One player may press the ball beyond the last defender, but not stand on the keeper.
+      else run.x=Math.min(run.x,Math.max(back-slack,run===presser?balls[run.side].x-(holder?.keeper?12:2):0));
+    }
+    return {line,back};
+  };
+  const ahead=limit();
+  for(const run of runs){
+    if(run.keeper)continue;
+    const dx=run.x-run.start.x,dy=run.y-run.start.y,way=Math.hypot(dx,dy);
+    let part=1;
+    if(!run.fixed){
+      // Players near the ball react at once; the far side follows later and less.
+      const far=clamp((dist(run,balls[run.side])-12)/35,0,1),mood=share(run,m.begin+7.77);
+      const offside=run.start.x>(run.side===attacking?ahead.line:ahead.back);
+      if(!offside&&way<1.2+(1.5+3*far)*mood)part=0;
+      else part=1-Math.exp(-dt/(offside?1.5:1.2+2.5*mood+5*far*share(run,m.begin+3.31)));
+    }
+    part=Math.min(part,(run.fixed?8.8:7.4)*dt/Math.max(.01,way));
+    run.x=run.start.x+dx*part;run.y=run.start.y+dy*part;
+  }
+  for(let pass=0;pass<3;pass++)for(let i=0;i<runs.length;i++)for(let j=0;j<i;j++){
+    const a=runs[i],b=runs[j];if(a.fixed&&b.fixed)continue;
+    const same=a.side===b.side,q=same?b:other(b),dx=a.x-q.x,dy=a.y-q.y,d=Math.hypot(dx,dy),room=same?6:3.6;
+    if(d>=room)continue;
+    const push=(room-d)/(a.fixed||b.fixed?1:2),ux=d>.01?dx/d:0,uy=d>.01?dy/d:1,sign=same?-1:1;
+    if(!a.fixed){a.x+=ux*push;a.y+=uy*push}
+    if(!b.fixed){b.x+=sign*ux*push;b.y+=sign*uy*push}
+  }
+  const to=runs.map((run,i)=>{
+    const dx=run.x-run.start.x,dy=run.y-run.start.y,part=run.keeper?1:Math.min(1,8.8*dt/Math.max(.01,Math.hypot(dx,dy)));
+    return marker(m.to[i],flip(pos(run.start.x+dx*part,run.start.y+dy*part),mirrors[run.side]));
+  });
+  return track.view={begin:m.begin,end:m.end,from,to,...ball};
+}
 // Concurrent delays at a single restart overlap (e.g. both teams making substitutions).
 function delayRestart(s,seconds){s.referee.delay=Math.max(s.referee.delay,seconds)}
 function holdForRestart(s){
@@ -1475,6 +1571,7 @@ function holdForRestart(s){
   const ball=s.motion.ballTo;
   s.motion={begin:s.elapsed,end:s.elapsed+seconds,from:markers,to:markers,ballFrom:ball,ballTo:ball,travel:1,delay:0,sourceID:null,receiverID:null};
   clock.waiting=true;s.next=s.elapsed+seconds;
+  pitchMotion(s);
 }
 function finishCard(s){
   const card=s.pendingCard;
@@ -1639,6 +1736,8 @@ function action(s){
     const line=flip(pos(104.3,34),dir);
     const ready=s.motion.to.map(p=>p.id===s.owner?{...p,...spot}:p.id===op.ids[0]?{...p,...line}:p);
     s.motion={...s.motion,to:ready,ballTo:spot};s.restart=null;s.assist=null;
+    // The drawn taker also steps up to the spot.
+    const taker=s.replayPitch?.view?.to.find(p=>p.id===s.owner);if(taker)Object.assign(taker,spot);
   }
   const beforeEvents=s.events.length,beforeScore=s.score.slice(),firstOwner=s.restart?null:s.owner;
   let ball=s.motion.ballTo,points=[...anchors(s,0,ball,start),...anchors(s,1,ball,start)];
@@ -2007,6 +2106,7 @@ function action(s){
     // While the kicker approaches the stationary ball, its position is the place of the offence.
     s.motion.ballFrom=ball;s.motion.ballTo=ball;s.motion.receiverID=null;
   }
+  pitchMotion(s);
   s.deadAfter=s.rulesVersion===2?dead:dead||random(s)<.065;
   const touch=s.pendingCard?dt:clamp(Math.ceil(s.motion.delay+s.motion.travel),1,dt);
   s.reveal={at:start+touch,count:beforeEvents,score:beforeScore};
@@ -2021,7 +2121,7 @@ function action(s){
 // Coordinates are decimeters. A keeper marker uses -(index+1); ball IDs use -1 for none.
 const replayIndices=new WeakMap();
 function recordPitch(s,begin,end,stationary=false){
-  const track=s.replayPitch,m=s.motion;
+  const track=s.replayPitch,m=pitchMotion(s);
   let indices=replayIndices.get(track);
   if(!indices){
     indices=new Map(track.players.map((id,index)=>[id,index]));
@@ -2254,6 +2354,6 @@ function withPolicy(base,policy){
     ...(l9.mood&&base.personality?{personality:{...base.personality,...l9.mood}}:{}),
     strengthResponse:{...base.strengthResponse,...strength,...(strength.dominance?{dominance:{...strength.dominance}}:{})},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }
-g.Engine={configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:(shape,layout)=>(layout?customSlots(layout):slots(shape)).map(slot=>({...slot})),normalizeLayout,reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,seasonConsequences,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,positionFit,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
+g.Engine={pitchMotion,configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:(shape,layout)=>(layout?customSlots(layout):slots(shape)).map(slot=>({...slot})),normalizeLayout,reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,seasonConsequences,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,positionFit,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
 })(globalThis);
 

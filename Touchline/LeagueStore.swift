@@ -116,12 +116,14 @@ final class LeagueStore: ObservableObject {
     @Published private(set) var lastUpdateChannel: DataUpdateChannel?
     @Published var hasProvider=Credential.read() != nil
     @Published var reportVersion=0 {
-        didSet {leaderCache.removeAll();lastReport=nil;lastHistory=nil}
+        didSet {leaderCache.removeAll();lastReport=nil;lastHistory=nil;ratedReport=nil;ratedHistory=nil}
     }
     private var leaderCache:[String:[ScoringLeader]]=[:]
     private var bundledLeaders:[String:PublicLeaderboard]=[:]
     private var lastReport:(sim:Bool,id:String,rows:[ReportPlayer])?
     private var lastHistory:(sim:Bool,id:String,rows:[String:ReportPlayer])?
+    private var ratedReport:(id:String,ratings:[String:Double])?
+    private var ratedHistory:(id:String,ratings:[String:Double])?
     private var db: Database?
     private let databaseURL: URL?
     private var vm: Runtime?
@@ -191,7 +193,7 @@ final class LeagueStore: ObservableObject {
     func boot(systemWake: Bool=false) {
         guard book==nil else{return}
         do {
-            let disk=try Database(url:databaseURL);db=disk;vm=try Runtime(policy:(try? disk.get(Self.policyKey,as:String.self)).flatMap{$0});loadPlayerRatings(disk);loadAvailability(disk)
+            let disk=try Database(url:databaseURL);db=disk;vm=try Runtime(policy:(try? disk.get(Self.policyKey,as:String.self)).flatMap{$0});loadPlayerRatings(disk);loadAvailability(disk);loadMatchRatings(disk)
             var current:Season
             let decoder=JSONDecoder()
             let bundled=try decoder.decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
@@ -743,6 +745,7 @@ final class LeagueStore: ObservableObject {
     static let policyKey="match-policy-v1"
     static let ratingsKey="player-ratings-v1"
     static let availabilityKey="availability-v1"
+    static let matchRatingsKey="match-ratings-v1"
     /// Version of the match policy in use (bundled or downloaded), shown in Settings → Sync details.
     var policyVersionInUse:Int {vm?.policyVersion ?? 0}
     /// The downloadable updates that failed or were refused on the last check ("policy 17",
@@ -780,6 +783,17 @@ final class LeagueStore: ObservableObject {
                 seasonSquadCache.removeAll()
             } catch {issues.append("availability \(entry.version)")}
         }
+        if let entry=manifest.matchRatings,entry.version>(matchRatings?.version ?? 0) {
+            do {
+                let data=try await verified(entry)
+                let file=try JSONDecoder().decode(MatchRatingsFile.self,from:data)
+                guard file.format==1,file.version==entry.version,
+                      file.fixtures.values.allSatisfy({$0.values.allSatisfy{$0.values.allSatisfy{(1...10).contains($0)}}})
+                else{throw GameError.message("match ratings")}
+                try db.set(Self.matchRatingsKey,String(decoding:data,as:UTF8.self))
+                matchRatings=file
+            } catch {issues.append("match ratings \(entry.version)")}
+        }
         if let entry=manifest.players,entry.version>(playerRatings?.version ?? 0) {
             do {
                 let data=try await verified(entry)
@@ -792,6 +806,47 @@ final class LeagueStore: ObservableObject {
                 applyPlayerRatings()
             } catch {issues.append("ratings \(entry.version)")}
         }
+    }
+    /// Ratings of real matches, downloaded on every open when newer ones are published.
+    @Published private(set) var matchRatings: MatchRatingsFile?
+    private func loadMatchRatings(_ db:Database) {
+        matchRatings=(try? db.get(Self.matchRatingsKey,as:String.self)).flatMap{$0}.flatMap{try? JSONDecoder().decode(MatchRatingsFile.self,from:Data($0.utf8))}
+    }
+    /// Published ratings of a real match by club and player; empty until it has been played and rated.
+    func realRatings(_ fixture:Fixture)->[String:[String:Double]] {
+        guard fixture.status=="final" else{return [:]}
+        return matchRatings?.fixtures[fixture.id] ?? [:]
+    }
+    /// Post-match ratings of a simulated match by player, computed from its saved report
+    /// (Engine.matchRatings), so matches saved by older versions have them too.
+    func simulatedRatings(_ id:String)->[String:Double] {
+        if let hit=ratedReport,hit.id==id{return hit.ratings}
+        let rows=report(true,id),values=rate(rows)
+        let ratings=Dictionary(zip(rows,values).compactMap{row,value in value.map{(row.id,$0)}},uniquingKeysWith:{a,_ in a})
+        if !rows.isEmpty{ratedReport=(id,ratings)}
+        return ratings
+    }
+    /// One player's ratings by fixture, simulated or real.
+    func ratingHistory(_ player:Player,simulated:Bool)->[String:Double] {
+        guard simulated else{
+            let ids=[player.id,player.qid].compactMap{$0}
+            var out:[String:Double]=[:]
+            for fixture in book?.fixtures ?? [] {
+                let sides=realRatings(fixture)
+                out[fixture.id]=sides.values.lazy.compactMap{side in ids.lazy.compactMap{side[$0]}.first}.first
+            }
+            return out
+        }
+        if let hit=ratedHistory,hit.id==player.id{return hit.ratings}
+        let entries=Array(appearances(true,player.id)),values=rate(entries.map(\.value))
+        let ratings=Dictionary(uniqueKeysWithValues:zip(entries,values).compactMap{entry,value in value.map{(entry.key,$0)}})
+        ratedHistory=(player.id,ratings)
+        return ratings
+    }
+    private func rate(_ rows:[ReportPlayer])->[Double?] {
+        guard !rows.isEmpty,let vm,let input=try? rows.object(),
+              let values=try? vm.call("Engine","matchRatings",[input],as:[Double?].self),values.count==rows.count else{return []}
+        return values
     }
     /// Real injuries and suspensions, downloaded on every open when a newer list is published.
     private(set) var availability: AvailabilityFile?

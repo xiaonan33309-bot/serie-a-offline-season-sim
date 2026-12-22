@@ -535,6 +535,13 @@ struct AvailabilityFile: Codable {
     let generatedAt: String
     let players: [String: Entry]
 }
+/// Ratings of real matches out of 10 (Models/match-ratings.json, Tools/build-match-ratings.mjs):
+/// fixture id, club id, player id. The club is the player's club on the day.
+struct MatchRatingsFile: Codable {
+    let format: Int
+    let version: Int
+    let fixtures: [String: [String: [String: Double]]]
+}
 struct PlayerRatingsFile: Codable {
     let format: Int
     let version: Int

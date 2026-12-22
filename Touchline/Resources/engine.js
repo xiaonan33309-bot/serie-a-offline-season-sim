@@ -2344,6 +2344,35 @@ function table(clubs,rows){
   }
   return Array.from(map.values()).map(t=>({...t,mini:mini(t)})).sort((a,b)=>b.pts-a.pts||b.mini[0]-a.mini[0]||b.mini[1]-a.mini[1]||b.gd-a.gd||b.gf-a.gf||a.club.localeCompare(b.club)).map((r,i)=>({...r,rank:i+1}));
 }
+// Post-match rating of one player's report row, out of 10 (one decimal), or null when the
+// player had under 15 minutes and no decisive event. Read from the row's own counts, so
+// matches saved by older versions are rated too. Everything is measured against a usual
+// match of the same line (ratingUsual: weighted actions per 90 minutes over a simulated
+// season), so 6.6 is an ordinary match in every position; the spread follows the spread
+// of real Serie A match marks (Tests/match-rating.test.mjs).
+const ratingWeights={
+  GK:{goals:1.2,assists:.7,saves:.27,claims:.08,conceded:-.42},
+  DF:{goals:1.1,assists:.7,keyPasses:.12,tackles:.09,interceptions:.09,clearances:.06,aerialWon:.05,recoveries:.02,concededOnPitch:-.3},
+  MF:{goals:1.1,assists:.75,keyPasses:.16,onTarget:.1,tackles:.09,interceptions:.08,clearances:.04,aerialWon:.03,recoveries:.03,dribbleAttempts:.04,concededOnPitch:-.15},
+  FW:{goals:1.1,assists:.75,keyPasses:.17,onTarget:.16,tackles:.07,interceptions:.05,aerialWon:.06,recoveries:.03,dribbleAttempts:.06,crosses:.03,concededOnPitch:-.08}};
+const ratingCosts={ownGoals:-1,yellow:-.25,red:-1.3,fouls:-.05,offsides:-.05};
+const ratingUsual={GK:.37,DF:.25,MF:.61,FW:.49};
+const ratingDecisive=['goals','assists','red','ownGoals'];
+function ratingValue(row,role){
+  const v=k=>Number.isFinite(row.stats?.[k])?row.stats[k]:0;let total=0;
+  for(const weights of [ratingWeights[role],ratingCosts])for(const k in weights)total+=weights[k]*v(k);
+  // Chances wasted, and passing accuracy once there are enough passes to judge.
+  total-=.35*Math.max(0,v('simXG')-v('goals'));
+  if(role!=='GK'&&v('passes')>0)total+=2*(v('completed')/v('passes')-.84)*Math.min(1,v('passes')/30);
+  return total;
+}
+function matchRating(row){
+  const minutes=row?.stats?.minutes;
+  if(!row||row.appeared===false||!Number.isFinite(minutes)||minutes<=0)return null;
+  if(minutes<15&&!ratingDecisive.some(k=>row.stats[k]>0))return null;
+  const role=ratingWeights[row.role]?row.role:'MF';
+  return Math.round(10*clamp(6.6+ratingValue(row,role)-ratingUsual[role]*minutes/90,3,10))/10;
+}
 function report(s){return s.teams.flatMap(t=>Object.values(t.squad).filter(p=>p.appeared||t.bench.includes(p.id)).map(p=>{
   const row={id:p.id,en:p.en,zh:p.zh,ja:p.ja,number:p.number,role:p.role,club:t.club,stats:p.stats,started:p.started,appeared:p.appeared,entered:p.entered,exited:p.exited};
   if(p.injury)row.injury=p.injury;
@@ -2481,6 +2510,6 @@ function withPolicy(base,policy){
     ...(l9.mood&&base.personality?{personality:{...base.personality,...l9.mood}}:{}),
     strengthResponse:{...base.strengthResponse,...strength,...(strength.dominance?{dominance:{...strength.dominance}}:{})},processModel:{...pm,engine:{...pm.engine,...engine},...(policy.net?{net:policy.net}:{}),selfPlay}};
 }
-g.Engine={pitchMotion,configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:(shape,layout)=>(layout?customSlots(layout):slots(shape)).map(slot=>({...slot})),normalizeLayout,reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,seasonConsequences,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,positionFit,table,report,normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
+g.Engine={pitchMotion,configure:m=>{model=m},passTypeOf,shotTypeOf,withPolicy,policyLevel,formations:Object.keys(formations),slots:(shape,layout)=>(layout?customSlots(layout):slots(shape)).map(slot=>({...slot})),normalizeLayout,reshape,windowReason,lineup,ability,playerProfile,applyTraitReferences,fitnessProfile,matchFitness,seasonConsequences,arrival,xG,xT,threatOnPass,offsideLine,interceptPass,kitPair,make,advance,tactics,positionFit,table,report,matchRatings:rows=>rows.map(matchRating),normalizeInstructions,instructionKeys,publicEstimate,lineupEffect};
 })(globalThis);
 

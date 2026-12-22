@@ -1,15 +1,16 @@
-name: Real injuries and suspensions
+name: Real injuries, suspensions and match ratings
 
 # Twice a day: read the public Serie A injury and suspension lists
-# (Tools/build-availability.mjs, polite access only) and publish Models/availability.json,
-# which installed apps download on their next open. Nothing is committed when no source
+# (Tools/build-availability.mjs) and the marks of the latest matches
+# (Tools/build-match-ratings.mjs), polite access only, and publish Models/availability.json
+# and Models/match-ratings.json, which installed apps download on their next open. Nothing is committed when no source
 # was usable or nothing changed.
 on:
   schedule:
     - cron: '0 8,16 * * *'
   push:
     branches: ['claude/**']
-    paths: ['Tools/build-availability.mjs', '.github/workflows/availability.yml']
+    paths: ['Tools/build-availability.mjs', 'Tools/build-match-ratings.mjs', '.github/workflows/availability.yml']
   workflow_dispatch:
 
 permissions:
@@ -31,6 +32,9 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node Tools/build-availability.mjs
+      # One commit for both files: they share Models/manifest.json.
+      - run: node Tools/build-match-ratings.mjs
+        continue-on-error: true
       # Nothing is published unless the engine and data tests pass with the new list.
       - run: npm test
       - name: Publish
@@ -39,7 +43,7 @@ jobs:
           if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Update real injuries and suspensions"
+          git commit -m "Update real injuries, suspensions and match ratings"
           for i in 1 2 3 4; do
             git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
             git fetch origin "${GITHUB_REF_NAME}" && git rebase -X theirs FETCH_HEAD || git rebase --abort

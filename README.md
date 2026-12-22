@@ -23,6 +23,8 @@ Player season statistics come from the club season articles on Wikipedia, which 
 
 Openfootball and the Italian Wikipedia season article provide fixtures and scores. The Wikipedia channel also updates kickoff times and published scoring leaders from the Italian season article and assist leaders from its Hungarian counterpart. Real match reports include goal times from Italian club season articles and bookings where English club season articles record them. Each report links to the source revisions for the events it displays. You can read the bundled event records offline. Minutes played, shot totals and pass totals require separate coverage. OpenFootballBase supplies registered squads and shirt numbers, and Wikidata supplies names and biographical records. You can simulate any fixture with public data. Real injuries and suspensions come from a published list that the app downloads when it is updated. The game charges no fee per simulation.
 
+Every player gets a post-match rating out of 10, where 6.6 is an ordinary match, and each report names the player of the match. Simulated matches are rated from the player's own simulated statistics. Ratings of real matches are converted from the average of Italian press marks, published in `Models/match-ratings.json` and downloaded on open.
+
 After every update the app rebuilds the ratings and forecasts. Offline it keeps the saved season and the bundled ratings history, so nothing is blocked.
 
 When iOS suspends the app in the background, the engine catches up from the saved state on a system wake or on return. Leaving the match room or force-quitting pauses the checkpoint with its score, lineup and random state. Only full time commits simulated points and player reports.

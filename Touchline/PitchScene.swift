@@ -242,6 +242,34 @@ final class PitchScene:SKScene{
         }
         render(at:now,step:step)
     }
+    /// One kick of a player running with the ball: it rolls on ahead of him, slows, and is kicked
+    /// again only when he has caught up with it.
+    private struct Touch {let id:String,from,to:CGPoint,begin,span:Double}
+    private var touch:Touch?
+    /// Where the ball was last drawn on the grass.
+    private var rolling = CGPoint.zero
+    private func dribble(_ id:String,_ node:SKNode,at now:Double)->CGPoint {
+        let body=node.position,rate=max(1,playbackRate),run=velocities[id] ?? .zero
+        // Points per match second; one metre is six points.
+        let vx=run.dx/CGFloat(rate),vy=run.dy/CGFloat(rate),pace=hypot(vx,vy)
+        func gap(_ p:CGPoint)->CGFloat {hypot(p.x-body.x,p.y-body.y)}
+        var from=gap(rolling)<34 ? rolling:CGPoint(x:body.x+9,y:body.y-8)
+        if let kick=touch,kick.id==id {
+            let u=(now-kick.begin)/kick.span,k=CGFloat(1-pow(1-max(0,min(1,u)),2))
+            from=CGPoint(x:kick.from.x+(kick.to.x-kick.from.x)*k,y:kick.from.y+(kick.to.y-kick.from.y)*k)
+            let far=gap(from)
+            if u>=0,far<34 {
+                // Still rolling, not caught yet, or standing over it.
+                if u<1 || (far>16 && u<1.7) || (pace<5 && far<22) {return from}
+            }else if far>=34 {from=CGPoint(x:body.x+9,y:body.y-8)}
+        }
+        guard playbackRate>0 else{touch=nil;return from}
+        // Fast playback takes longer strides, so every kick can still be seen.
+        let span=max(0.8,0.3*rate),reach=CGFloat(span)
+        let to=pace<5 ? from:CGPoint(x:body.x+vx*reach+vx/pace*13,y:body.y+vy*reach+vy/pace*13)
+        touch=Touch(id:id,from:from,to:to,begin:now,span:span)
+        return from
+    }
     private func render(at now:Double,step:TimeInterval){
         guard let m=movement else{return}
         shown=now
@@ -277,14 +305,19 @@ final class PitchScene:SKScene{
         }
         let raw=max(0,min(1,(now-m.begin-m.delay)/max(0.1,m.travel)))
         var ground:CGPoint,height:CGFloat=0,fast=false
-        if raw==0,let source=m.sourceID,let node=markers[source] {ground=node.position;launch=nil}
-        else if raw==1,let receiver=m.receiverID,let node=markers[receiver] {ground=node.position}
+        if raw==0 || m.sourceID==m.receiverID,let source=m.sourceID,let node=markers[source] {ground=dribble(source,node,at:now);launch=nil}
+        else if raw==1,let receiver=m.receiverID,let node=markers[receiver] {ground=dribble(receiver,node,at:now)}
         else {
             // The ball leaves the passer's drawn marker and lands on the receiver's, so it
             // never jumps at either end of a pass. Long balls rise in an arc (the ball
             // grows and its shadow stays on the grass); fast ones leave a short trail.
-            if launch==nil {launch=m.sourceID.flatMap{markers[$0]?.position} ?? flightStart}
-            let from=launch ?? flightStart,to=m.receiverID.flatMap{markers[$0]?.position} ?? flightEnd
+            if launch==nil {launch=touch==nil ? m.sourceID.flatMap{markers[$0]?.position} ?? flightStart:rolling;touch=nil}
+            let from=launch ?? flightStart
+            // He takes it on the near side, a step in front of him.
+            let to=m.receiverID.flatMap{markers[$0]?.position}.map{body->CGPoint in
+                let dx=from.x-body.x,dy=from.y-body.y,far=max(1,hypot(dx,dy)),near=min(12,far)
+                return CGPoint(x:body.x+dx/far*near,y:body.y+dy/far*near)
+            } ?? flightEnd
             ground=CGPoint(x:from.x+(to.x-from.x)*raw,y:from.y+(to.y-from.y)*raw)
             let length=hypot(to.x-from.x,to.y-from.y)
             if raw>0 && raw<1 {
@@ -292,6 +325,7 @@ final class PitchScene:SKScene{
                 fast=Double(length)/max(0.1,m.travel)>150
             }
         }
+        rolling=ground
         ball.position=CGPoint(x:ground.x,y:ground.y+height)
         ball.setScale(1+height/70)
         shadow.position=ground

@@ -9,7 +9,9 @@ enum PitchCue: Equatable {
         switch event.kind {
         case "goal", "ownGoal": self = .goal
         // Only a real chance makes a save or a miss dramatic.
-        case "save" where (event.expectedGoals ?? 0) >= 0.2: self = .save
+        case "save" where (event.expectedGoals ?? 0) >= (event.shotBody == "head" ? 0.14 : 0.2): self = .save
+        // A direct free kick is an event of its own, however long the odds.
+        case "save" where event.shotOrigin == "freeKick" && (event.expectedGoals ?? 0) >= 0.03: self = .save
         case "miss" where (event.expectedGoals ?? 0) >= 0.3: self = .miss
         case "pass" where ["through","counterLong","switch","cutback"].contains(event.passType ?? ""): self = .pass
         case "carry" where event.move == "takeOn" && !(event.b ?? "").isEmpty: self = .takeOn

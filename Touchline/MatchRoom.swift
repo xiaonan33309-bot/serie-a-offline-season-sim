@@ -61,6 +61,13 @@ struct MatchRoom:View{
                     HStack(spacing:22){resultLinks(g)}
                     VStack(alignment:.leading,spacing:0){resultLinks(g)}
                 }.font(.subheadline.weight(.semibold)).foregroundStyle(Ink.leaf)
+                if let f=l.fixture(g.fixture),
+                   let best=l.bestRated(f,ratings:l.simulatedRatings(g.fixture),rows:l.report(true,g.fixture),simulated:true) {
+                    Text(l.tr("本场最佳","Player of the match","マン・オブ・ザ・マッチ")).font(.headline).foregroundStyle(.white)
+                    BestRatedRow(best:best,dark:true)
+                        .padding(10).frame(maxWidth:.infinity,alignment:.leading)
+                        .background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
+                }
             }
             Text(l.tr("进球与红黄牌","Goals & cards","得点・警告・退場")).font(.headline).foregroundStyle(.white)
             MatchGoalsAndCards(game:g,events:g.keyEvents ?? Array(g.events.reversed()),dark:true)

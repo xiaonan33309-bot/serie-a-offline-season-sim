@@ -390,6 +390,8 @@ struct ReportView:View{
     private enum ReportDestination:Hashable { case replay, commentary }
     var body:some View{
         let rows=l.report(sim,id)
+        let published=sim ? [:] : l.fixture(id).map(l.realRatings) ?? [:]
+        let ratings=sim ? l.simulatedRatings(id) : Dictionary(published.values.flatMap{$0.map{($0.key,$0.value)}},uniquingKeysWith:{a,_ in a})
         List{
             if let f=l.fixture(id){
                 MatchScoreboard(home:l.club(f.home)?.name(l.language) ?? f.home,
@@ -399,10 +401,14 @@ struct ReportView:View{
                                      + " · " + (f.kickoff.map(l.language.kickoffLabel) ?? f.day))
                     .listRowInsets(EdgeInsets(top:4,leading:16,bottom:6,trailing:16))
                     .listRowSeparator(.hidden)
+                if let best=l.bestRated(f,ratings:ratings,rows:rows,simulated:sim) {
+                    Section(l.tr("本场最佳","Player of the match","マン・オブ・ザ・マッチ")){BestRatedRow(best:best)}
+                }
                 if sim {
                     if rows.isEmpty {Text(l.tr("此存档没有球员统计。","No player statistics in this save.","このセーブには選手記録がありません。")).foregroundStyle(.secondary)}
                 } else {
-                    RealReportSummary(fixture:f,hasPlayerRows:!rows.isEmpty)
+                    RealReportSummary(fixture:f,hasPlayerRows:!rows.isEmpty,hasRatings:!ratings.isEmpty)
+                    if rows.isEmpty {RealMatchRatings(fixture:f,ratings:published)}
                 }
                 if sim, let archive {
                     Section(l.tr("进球与红黄牌","Goals & cards","得点・警告・退場")){
@@ -463,7 +469,7 @@ struct ReportView:View{
                                     LabeledContent(l.statLabel(key),value:reportStatValue(p.stats[key],key:key,language:l.language))
                                         .font(.subheadline.monospacedDigit())
                                 }
-                            }label:{HStack{Text(p.number.map{"#\($0)"} ?? "—").font(.caption.monospacedDigit());Text(p.name(l.language));Spacer();Text(positionName(p.role,l:l)).font(.caption)}}
+                            }label:{HStack{Text(p.number.map{"#\($0)"} ?? "—").font(.caption.monospacedDigit());Text(p.name(l.language));Spacer();Text(positionName(p.role,l:l)).font(.caption);if let rating=ratings[p.id]{MatchRatingBadge(value:rating)}}}
                         }
                     }
                 }
@@ -504,6 +510,7 @@ private struct RealReportSummary:View {
     @EnvironmentObject private var l:LeagueStore
     let fixture:Fixture
     let hasPlayerRows:Bool
+    let hasRatings:Bool
 
     var body:some View {
         let report=l.publicReport(fixture)
@@ -527,21 +534,28 @@ private struct RealReportSummary:View {
         }
         if !hasPlayerRows {
             Section {
-                Text(report == nil && bookings == nil
+                Text(report == nil && bookings == nil && !hasRatings
                      ? l.tr("本机已有终场比分，尚未收录本场的球员明细。","The final score is saved. Individual match records are unavailable on this device.","最終スコアは保存済みです。この試合の選手記録はまだ収録されていません。")
                      : l.tr("逐人出场时间、射门和传球统计尚未收录。","Individual minutes, shot and pass totals are unavailable for this match.","この試合の選手別出場時間・シュート数・パス数は未収録です。"))
                     .font(.footnote).foregroundStyle(.secondary)
+                if !hasRatings {
+                    Text(l.tr("球员评分通常在赛后一天内更新。","Player ratings usually arrive within a day of the match.","選手採点は通常、試合後1日以内に更新されます。"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 DataChoiceButton(action:.refresh){Label(l.tr("更新比赛资料","Update match data","試合データを更新"),systemImage:"arrow.clockwise")}
                     .disabled(l.syncing)
             } header: { Text(l.tr("球员统计","Player statistics","選手成績")) }
         }
-        if report?.sourceURL != nil || report?.officialURL != nil || bookings != nil {
+        if report?.sourceURL != nil || report?.officialURL != nil || bookings != nil || hasRatings {
             DisclosureGroup(l.tr("赛事资料来源","Match sources","試合データの出典")) {
                 if let official=report?.officialURL {
                     Link(l.tr("查看官方赛报","Official match report","公式マッチレポート"),destination:official)
                 }
                 if let source=report?.sourceURL {
                     Link(l.tr("进球 · 维基百科贡献者 · CC BY-SA 4.0","Goals · Wikipedia contributors · CC BY-SA 4.0","得点 · Wikipedia 執筆者 · CC BY-SA 4.0"),destination:source)
+                }
+                if hasRatings {
+                    Text(l.tr("评分 · 由意大利媒体的赛后打分平均后换算","Ratings · converted from the average of Italian press marks","採点 · イタリアメディアの採点平均から換算"))
                 }
                 if let bookings,let source=URL(string:"https://en.wikipedia.org/w/index.php?oldid=" + String(bookings.revision)) {
                     Link("Wikipedia · " + bookings.updated + " · CC BY-SA 4.0",destination:source)
@@ -688,13 +702,14 @@ struct PlayerMatchHistoryEntry:Identifiable {
     let fixture:Fixture
     let appearance:ReportPlayer?
     let events:[Event]
+    var rating:Double?=nil
     var id:String {fixture.id}
 }
 
 extension LeagueStore {
     func playerMatchHistory(_ player:Player,simulated:Bool)->[PlayerMatchHistoryEntry] {
         let rows=self.appearances(simulated,player.id)
-        let ids=Set([player.id,player.qid].compactMap{$0})
+        let ids=Set([player.id,player.qid].compactMap{$0}),ratings=ratingHistory(player,simulated:simulated)
         return (book?.fixtures ?? []).compactMap{ fixture -> PlayerMatchHistoryEntry? in
             let appearance=rows[fixture.id]
             var events:[PlayerMatchHistoryEntry.Event]=[]
@@ -712,9 +727,9 @@ extension LeagueStore {
                     }
                 }
             }
-            guard appearance != nil || !events.isEmpty else {return nil}
+            guard appearance != nil || !events.isEmpty || ratings[fixture.id] != nil else {return nil}
             events.sort{($0.minute,$0.added)<($1.minute,$1.added)}
-            return PlayerMatchHistoryEntry(fixture:fixture,appearance:appearance,events:events)
+            return PlayerMatchHistoryEntry(fixture:fixture,appearance:appearance,events:events,rating:ratings[fixture.id])
         }.sorted { ($0.fixture.day,$0.fixture.round,$0.id)>($1.fixture.day,$1.fixture.round,$1.id) }
     }
 }
@@ -1026,6 +1041,12 @@ struct PlayerView:View{
             Section(l.tr("逐场记录","Match history","出場記録")){
                 Picker("",selection:$sim){Text(l.tr("真实","Real","実際")).tag(false);Text(l.tr("模拟","Simulated","シミュレーション")).tag(true)}.pickerStyle(.segmented)
                 if history.isEmpty{Text(l.tr("暂无记录","No matches yet","記録はありません")).foregroundStyle(.secondary)}
+                let rated=history.compactMap(\.rating)
+                if !rated.isEmpty {
+                    LabeledContent(l.tr("平均评分","Average rating","平均採点")){
+                        MatchRatingBadge(value:rated.reduce(0,+)/Double(rated.count))
+                    }
+                }
                 ForEach(history){entry in
                     NavigationLink{ReportView(sim:sim,id:entry.id)}label:{
                         VStack(alignment:.leading,spacing:4){
@@ -1035,6 +1056,7 @@ struct PlayerView:View{
                                 if let minutes=entry.appearance?.stats["minutes"] {
                                     Text(l.tr("出场 \(Int(minutes))′","\(Int(minutes)) min played","出場 \(Int(minutes))分")).font(.caption.monospacedDigit())
                                 }
+                                if let rating=entry.rating {MatchRatingBadge(value:rating)}
                             }
                             let line=matchLine(entry,group:group)
                             if !line.isEmpty {

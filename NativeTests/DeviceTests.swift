@@ -1215,6 +1215,12 @@ extension DeviceTests {
         store.boot()
         store.clubID = fixture.home
         XCTAssertEqual(store.report(true, fixture.id).count, rows.count)
+        let ratings = store.simulatedRatings(fixture.id)
+        XCTAssertGreaterThanOrEqual(ratings.count, 20)
+        XCTAssertTrue(ratings.values.allSatisfy { (3...10).contains($0) })
+        XCTAssertEqual(store.bestRated(fixture, ratings: ratings, rows: store.report(true, fixture.id), simulated: true)?.rating, ratings.values.max())
+        let rated = try XCTUnwrap(season.players.first { ratings[$0.id] != nil })
+        XCTAssertEqual(store.ratingHistory(rated, simulated: true), [fixture.id: try XCTUnwrap(ratings[rated.id])])
         store.language = .zh
         let replay = try store.replayTimeline(fixture.id)
         XCTAssertEqual(replay.score(at: 0), [0,0])
@@ -1269,11 +1275,21 @@ extension DeviceTests {
         // Keep matchday on December 1 even when CI runs later in the season.
         let decemberFirst = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-01T07:30:00Z"))
         try database.set("clock", [decemberFirst.timeIntervalSince1970, uptime, Date().timeIntervalSince1970 - uptime])
+        let squad = try JSONDecoder().decode(Season.self, from: Data(Runtime.resource("season", "json").utf8)).players
+        let marks = Dictionary(uniqueKeysWithValues: ["CAG", "MIL"].map { club in
+            (club, Dictionary(uniqueKeysWithValues: squad.filter { $0.club == club }.prefix(14).enumerated().map { ($1.id, 5.4 + Double($0) / 5) }))
+        })
+        let published = MatchRatingsFile(format: 1, version: 1, fixtures: ["26-CAG-MIL": marks])
+        try database.set(LeagueStore.matchRatingsKey, String(decoding: JSONEncoder().encode(published), as: UTF8.self))
         let store = LeagueStore(databaseURL: url)
         store.boot()
         store.clubID = "MIL"
         store.language = .zh
         let fixture = try XCTUnwrap(store.book?.fixtures.first { $0.home == "CAG" && $0.away == "MIL" })
+        XCTAssertEqual(store.realRatings(fixture)["MIL"]?.count, 14)
+        let best = try XCTUnwrap(store.bestRated(fixture, ratings: marks.values.reduce(into: [:]) { $0.merge($1) { a, _ in a } }, rows: [], simulated: false))
+        XCTAssertEqual(best.rating, 8, accuracy: 0.001)
+        XCTAssertEqual(best.club, "MIL")  // Equal ratings: the winning side.
         XCTAssertEqual(fixture.score, [0, 1])
         XCTAssertEqual(store.nextFixture?.away, "PAR")
         let goal = try XCTUnwrap(store.publicReport(fixture.id)?.events.first)

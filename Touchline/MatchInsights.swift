@@ -155,6 +155,110 @@ struct MatchStandouts: View {
     }
 }
 
+/// A post-match rating out of 10, coloured by how good the match was.
+struct MatchRatingBadge: View {
+    @EnvironmentObject private var l: LeagueStore
+    let value: Double
+
+    static func colour(_ value: Double) -> Color {
+        switch value {
+        case 8...: return Ink.forest
+        case 7..<8: return Ink.green
+        case 6..<7: return Ink.quiet
+        default: return Color(hex: "B0432B")
+        }
+    }
+
+    var body: some View {
+        let shown = (value * 10).rounded() / 10
+        let text = shown.formatted(.number.precision(.fractionLength(1)).locale(l.language.locale))
+        Text(text)
+            .font(.subheadline.weight(.heavy).monospacedDigit()).foregroundStyle(.white)
+            .padding(.horizontal, 6).padding(.vertical, 3).frame(minWidth: 38)
+            .background(Self.colour(shown), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.25), lineWidth: 1))
+            .accessibilityLabel(l.tr("评分 \(text)", "Rating \(text)", "採点 \(text)"))
+    }
+}
+
+struct BestRated: Equatable {
+    let name: String
+    let club: String
+    let rating: Double
+}
+
+extension LeagueStore {
+    /// The highest-rated player. Equal ratings go to more goals, then the winning side.
+    func bestRated(_ fixture: Fixture, ratings: [String: Double], rows: [ReportPlayer], simulated: Bool) -> BestRated? {
+        guard let top = ratings.values.max() else { return nil }
+        var clubs: [String: String] = [:], goals: [String: Double] = [:]
+        for row in rows { clubs[row.id] = row.club; goals[row.id] = row.stats["goals"] ?? 0 }
+        if !simulated {
+            for (club, side) in realRatings(fixture) { for id in side.keys { clubs[id] = club } }
+            for goal in publicReport(fixture)?.events ?? [] where goal.kind != "ownGoal" {
+                if let id = goal.playerID, rows.isEmpty { goals[id, default: 0] += 1 }
+            }
+        }
+        let score = simulated ? saved.first { $0.id == fixture.id }?.score : fixture.score
+        var winner: String?
+        if let score, score.count == 2, score[0] != score[1] { winner = score[0] > score[1] ? fixture.home : fixture.away }
+        let tied = ratings.filter { $0.value == top }.map(\.key).sorted()
+        let best = tied.max { a, b in
+            let first = (goals[a] ?? 0, clubs[a] == winner ? 1 : 0), second = (goals[b] ?? 0, clubs[b] == winner ? 1 : 0)
+            return first < second
+        }
+        guard let best, let club = clubs[best],
+              let name = rows.first(where: { $0.id == best })?.name(language) ?? player(best)?.name(language) else { return nil }
+        return BestRated(name: name, club: club, rating: top)
+    }
+}
+
+struct BestRatedRow: View {
+    @EnvironmentObject private var l: LeagueStore
+    let best: BestRated
+    var dark = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "star.fill").foregroundStyle(dark ? Ink.leaf : Ink.green).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(best.name).font(.subheadline.weight(.semibold)).foregroundStyle(dark ? .white : .primary)
+                Text(l.club(best.club)?.name(l.language) ?? best.club).font(.caption).foregroundStyle(dark ? Ink.leaf : .secondary)
+            }
+            Spacer(minLength: 4)
+            MatchRatingBadge(value: best.rating)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Both sides' ratings of a real match, best first. Real matches have no other player rows.
+struct RealMatchRatings: View {
+    @EnvironmentObject private var l: LeagueStore
+    let fixture: Fixture
+    let ratings: [String: [String: Double]]
+
+    var body: some View {
+        ForEach([fixture.home, fixture.away].filter { ratings[$0]?.isEmpty == false }, id: \.self) { club in
+            let side = (ratings[club] ?? [:]).compactMap { id, value in l.player(id).map { (player: $0, value: value) } }
+                .sorted { ($0.value, $1.player.id) > ($1.value, $0.player.id) }
+            Section(l.tr("球员评分", "Match ratings", "選手採点") + " · " + (l.club(club)?.name(l.language) ?? club)) {
+                ForEach(side, id: \.player.id) { entry in
+                    NavigationLink { PlayerView(p: entry.player) } label: {
+                        HStack {
+                            Text(entry.player.number.map { "#\($0)" } ?? "—").font(.caption.monospacedDigit())
+                            Text(entry.player.name(l.language))
+                            Spacer()
+                            Text(positionName(entry.player.role, l: l)).font(.caption)
+                            MatchRatingBadge(value: entry.value)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// One player's season total for a statistic.
 struct StatLeader: Identifiable, Equatable {
     let id: String

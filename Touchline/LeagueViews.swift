@@ -449,31 +449,7 @@ struct ReportView:View{
                 ForEach([f.home,f.away].filter{side in rows.contains{$0.club==side}},id:\.self){side in
                     Section(l.club(side)?.name(l.language) ?? side){
                         ForEach(rows.filter{$0.club==side}.sorted{($0.number ?? 100)<($1.number ?? 100)}){p in
-                            DisclosureGroup(isExpanded:Binding(get:{expanded==p.club+p.id},set:{expanded=$0 ? p.club+p.id:nil})){
-                                let incidents=archive?.byPlayer[p.id] ?? []
-                                if p.appeared==false{Text(l.tr("未出场","Unused substitute","出場なし"))}
-                                else if let started=p.started{Text(started ? l.tr("首发","Starter","先発"):l.tr("替补","Substitute","途中出場")).font(.caption)}
-                                if p.started==false,let entered=p.entered,!incidents.contains(where:{$0.kind=="sub" && $0.b==p.id}){Text(l.tr("换入","On","出場")+"  \(entered/60)′")}
-                                if let exited=p.exited,!incidents.contains(where:{$0.a==p.id && ($0.kind=="sub" || $0.kind=="red" || ($0.kind=="injury" && $0.reason != "continues"))}){Text(l.tr("离场","Off","退場・交代")+"  \(exited/60)′")}
-                                if let archive {
-                                    ForEach(incidents){event in
-                                        HStack(alignment:.firstTextBaseline,spacing:8){
-                                            Text(event.stamp).font(.caption.monospacedDigit())
-                                            Text(matchCommentary(event,archive.game,l)).font(.footnote)
-                                        }.accessibilityElement(children:.combine)
-                                    }
-                                }
-                                if sim, let entry=p.fitnessAtEntry, let exit=p.fitnessAtExit {
-                                    let label=p.fitnessHistory == true
-                                        ? l.tr("预计体能（上场 → 离场）","Est. condition (on → off)","推定体力（出場 → 終了）")
-                                        : l.tr("体能估算（仅本场）","Condition (this match only)","推定体力（今試合のみ）")
-                                    LabeledContent(label,value:"\(entry) → \(exit) / 100")
-                                }
-                                ForEach(reportStatKeys(p.stats,simulated:sim),id:\.self){key in
-                                    LabeledContent(l.statLabel(key),value:reportStatValue(p.stats[key],key:key,language:l.language))
-                                        .font(.subheadline.monospacedDigit())
-                                }
-                            }label:{RatedPlayerLabel(number:p.number,name:p.name(l.language),role:p.role,rating:ratings[p.id])}
+                            ReportPlayerLine(p:p,sim:sim,rating:ratings[p.id],archive:archive,expanded:$expanded)
                         }
                     }
                 }
@@ -507,6 +483,59 @@ struct ReportView:View{
                 checkedArchive=id
                 archive=(try? l.archived(id)).map{ReportIncidents(game:$0.0,events:$0.1)}
             }
+    }
+}
+
+/// One player in a match report: the rating line, which opens to incidents and statistics.
+private struct ReportPlayerLine:View {
+    @EnvironmentObject private var l:LeagueStore
+    let p:ReportPlayer
+    let sim:Bool
+    let rating:Double?
+    let archive:ReportIncidents?
+    @Binding var expanded:String?
+    private var key:String {p.club+p.id}
+    private var isExpanded:Binding<Bool> {
+        Binding(get:{expanded==key},set:{open in expanded=open ? key:nil})
+    }
+    var body:some View {
+        DisclosureGroup(isExpanded:isExpanded) {
+            appearance
+            incidentLines
+            statistics
+        } label:{
+            RatedPlayerLabel(number:p.number,name:p.name(l.language),role:p.role,rating:rating)
+        }
+    }
+    @ViewBuilder private var appearance:some View {
+        let incidents=archive?.byPlayer[p.id] ?? []
+        if p.appeared==false{Text(l.tr("未出场","Unused substitute","出場なし"))}
+        else if let started=p.started{Text(started ? l.tr("首发","Starter","先発"):l.tr("替补","Substitute","途中出場")).font(.caption)}
+        if p.started==false,let entered=p.entered,!incidents.contains(where:{$0.kind=="sub" && $0.b==p.id}){Text(l.tr("换入","On","出場")+"  \(entered/60)′")}
+        if let exited=p.exited,!incidents.contains(where:{$0.a==p.id && ($0.kind=="sub" || $0.kind=="red" || ($0.kind=="injury" && $0.reason != "continues"))}){Text(l.tr("离场","Off","退場・交代")+"  \(exited/60)′")}
+    }
+    @ViewBuilder private var incidentLines:some View {
+        let incidents=archive?.byPlayer[p.id] ?? []
+        if let archive {
+            ForEach(incidents){event in
+                HStack(alignment:.firstTextBaseline,spacing:8){
+                    Text(event.stamp).font(.caption.monospacedDigit())
+                    Text(matchCommentary(event,archive.game,l)).font(.footnote)
+                }.accessibilityElement(children:.combine)
+            }
+        }
+    }
+    @ViewBuilder private var statistics:some View {
+        if sim, let entry=p.fitnessAtEntry, let exit=p.fitnessAtExit {
+            let label=p.fitnessHistory == true
+                ? l.tr("预计体能（上场 → 离场）","Est. condition (on → off)","推定体力（出場 → 終了）")
+                : l.tr("体能估算（仅本场）","Condition (this match only)","推定体力（今試合のみ）")
+            LabeledContent(label,value:"\(entry) → \(exit) / 100")
+        }
+        ForEach(reportStatKeys(p.stats,simulated:sim),id:\.self){stat in
+            LabeledContent(l.statLabel(stat),value:reportStatValue(p.stats[stat],key:stat,language:l.language))
+                .font(.subheadline.monospacedDigit())
+        }
     }
 }
 

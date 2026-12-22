@@ -1590,6 +1590,8 @@ function rollMotion(s,m,from,memory,M){
     }
     for(const n of [...man,...mate])n.d=n.d===Infinity?0:Math.sqrt(n.d);
     const balls=mirrors.map(mirror=>flip(spot,mirror)),fresh=Math.exp(-since/4),clock=m.begin+second,waves=[normals(900,clock),normals(901,clock)];
+    let presser=null;
+    if(M.space?.press){let nearest=16;for(const p of players)if(p.side!==side&&!p.keeper&&!p.led){const b=balls[p.side],d=Math.sqrt((b.x-p.at.x)**2+(b.y-p.at.y)**2);if(d<nearest){nearest=d;presser=p}}}
     const next=players.map((p,i)=>{
       const q=p.at,mirror=mirrors[p.side];
       if(p.led){
@@ -1605,6 +1607,17 @@ function rollMotion(s,m,from,memory,M){
       p.ex=N.persist*p.ex+blend*(own*noise[0]+all*waves[p.side][0]);
       p.ey=N.persist*p.ey+blend*(own*noise[1]+all*waves[p.side][1]);
       let vx=v.vx+p.ex*row.sd[0]*N.scale,vy=v.vy+p.ey*row.sd[1]*N.scale;
+      // With the ball a side spreads: nobody crowds the man on the ball or a team-mate, and the
+      // wide men hold their width (movementModel.space, fitted to the distances in tracking data).
+      if(M.space&&p.side===side){
+        const G=M.space,bx=q.x-near.x,by=q.y-near.y,b=Math.sqrt(bx*bx+by*by)||.01,crowd=G.ball*Math.max(0,1-b/G.reach),mx=mate[i].x,my=mate[i].y,d=mate[i].d||.01,close=G.mate*Math.max(0,1-d/G.reach);
+        vx+=(bx/b)*crowd-(mx/d)*close;vy+=(by/b)*crowd-(my/d)*close+G.wide*(p.slot.y-34)/34;
+      }
+      // Without it the nearest man closes the ball down goal-side, the harder the nearer his own goal.
+      if(p===presser){
+        const G=M.space,bx=near.x-1.6-q.x,by=near.y-q.y,b=Math.sqrt(bx*bx+by*by)||.01,go=G.press*Math.min(1,b/5)*clamp(1.15-near.x/75,.15,1);
+        vx+=bx/b*go;vy+=by/b*go;
+      }
       const pace=Math.min(1,8/Math.max(.01,Math.sqrt(vx*vx+vy*vy)));vx*=pace;vy*=pace;
       // Beyond the last defender he turns back; nobody waits there.
       if(q.x+vx>limit)vx=Math.max(limit-q.x-.3,-3);
@@ -1869,7 +1882,7 @@ function action(s){
   // the dynamic ratings. It replaces the static team model, venue share and form.
   const sp=s.strengthPlan;
   const h=tm.teams[t.official]||[0,0],a=tm.teams[op.official]||[0,0];const strength=sp?1:Math.exp(clamp(h[0]+a[1]+(side||plan?0:tm.home),-.9,.9));
-  const run=movementFactor(holder,23500,.72,.42);let target=ball,travel=1,dead=false,offsideReceiver=null;
+  const run=movementFactor(holder,23500,.72,.42);let target=ball,travel=1,dead=false,offsideReceiver=null,flag=null;
   const urgency=s.play>4200 ? clamp(1+.09*(s.score[other]-s.score[side]),.85,1.23):1;
   const closeChance=s.decisionVersion>=3?1+.15*clamp((o.x-67)/26,0,1):1;
   // Level teams can push for a winner from 60' on. The lead obtained from a shot
@@ -2041,6 +2054,7 @@ function action(s){
     }
   }else if(s.restart==='corner'||setPieces&&s.restart==='freeKick'&&o.x>=68&&(Math.abs(o.y-34)>=14||o.x>=80)&&random(s)<P.engine.freeKickCross){netRecord(s,side,'pass',o);
     // Corner or wide free kick: a delivery into the box, contested in the air.
+    if(live&&s.restart==='corner')flag=flip(pos(104.3,s.cornerSide?67.2:.8),dir);
     const res=setPieceDelivery(s,side,ball,dir,points,op,P);
     target=res.target;travel=res.travel;dead=false;
   }else if(s.restart){
@@ -2231,6 +2245,8 @@ function action(s){
     // The players move for themselves until the ball has arrived; that is where the next decision is made.
     const {to,state}=rollMotion(s,s.motion,s.motion.from,s.movement??{side,since:0,run:{}},s.movementModel);
     s.motion.to=to;s.movement=state;
+    // A corner comes from the flag, wherever the ball went out.
+    if(flag)s.motion.ballFrom=flag;
   }
   pitchMotion(s);
   s.deadAfter=s.rulesVersion===2?dead:dead||random(s)<.065;

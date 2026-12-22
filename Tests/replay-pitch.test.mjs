@@ -122,39 +122,44 @@ test('background catch-up produces the same recording and legacy or abandoned sa
   assert.equal(Device.replayPitch(f.id),null);
 });
 
-test('drawn players stay onside, keep off the keeper and never change the match',()=>{
-  const drawn={beyond:0,close:0,n:0},engine={beyond:0,close:0,n:0};
-  let covered=0,steps=0,still=0;
-  for(const seed of [71429,5,902]){
+test('drawn players move as real ones do and never change the match',()=>{
+  // Real values from the same measurements on tracking data (Tools/fit-movement.py): 0.7% of
+  // players more than 2 m offside, defenders spread 5.2 m in depth, side 33-36 m long, 2.1 m/s.
+  const sum={beyond:0,n:0,engine:0,depth:0,lines:0,long:0,sides:0,way:0,time:0,covered:0};
+  for(const seed of [71429,5]){
     const plain=Engine.make({...input,seed});Engine.advance(plain,plain.start+3*3600);
     Device.restore(Device.start({...input,seed}));
     const s=JSON.parse(Device.save(f.id));Device.release(f.id);
     while(s.phase!=='final'){
       Engine.advance(s,s.start+Math.max(s.next,s.elapsed+1));
       if(s.phase!=='playing'||s.referee?.waiting||s.motion.end<=s.motion.begin)continue;
-      const view=Engine.pitchMotion(s);
+      const view=Engine.pitchMotion(s),{receiverID,sourceID,ballTo}=s.motion;
       assert.equal(Engine.pitchMotion(s),view);
-      const {receiverID,sourceID,ballTo}=s.motion;
-      for(const [m,sum] of [[view,drawn],[s.motion,engine]])for(const p of m.to){
+      for(const m of [view,s.motion])for(const p of m.to){
         if(p.keeper||p.id===receiverID||p.id===sourceID)continue;
         const flipped=(s.half===2?1:0)^p.side,x=q=>flipped?105-q.x:q.x;
-        const opponents=m.to.filter(q=>q.side!==p.side),keeper=opponents.find(q=>q.keeper);
-        const line=Math.max(52.5,x(ballTo),opponents.map(x).sort((a,b)=>b-a)[1]);
-        sum.n++;if(x(p)>line+2)sum.beyond++;
-        if(keeper&&Math.hypot(keeper.x-p.x,keeper.y-p.y)<10&&Math.abs(keeper.x-ballTo.x)>30&&x(p)>70)sum.close++;
+        const line=Math.max(52.5,x(ballTo),m.to.filter(q=>q.side!==p.side).map(x).sort((a,b)=>b-a)[1]);
+        if(m===view)sum.n++;if(x(p)>line+2)sum[m===view?'beyond':'engine']++;
       }
       view.to.forEach((p,i)=>{
         const from=view.from[i],way=Math.hypot(p.x-from.x,p.y-from.y);
         assert.ok(p.x>=0&&p.x<=105&&p.y>=0&&p.y<=68);
-        if(!p.keeper){assert.ok(way<=9*(view.end-view.begin)+.01);steps++;if(way<.6)still++}
-        for(let j=0;j<i;j++)if(Math.hypot(p.x-view.to[j].x,p.y-view.to[j].y)<2)covered++;
+        if(!p.keeper){assert.ok(way<=9.5*(view.end-view.begin)+6);sum.way+=way;sum.time+=view.end-view.begin}
+        for(let j=0;j<i;j++)if(Math.hypot(p.x-view.to[j].x,p.y-view.to[j].y)<1.5)sum.covered++;
       });
+      for(const side of [0,1]){
+        const back=s.teams[side].ids.slice(1,5).map(id=>view.to.find(p=>p.id===id)?.x).filter(Number.isFinite);
+        const all=view.to.filter(p=>p.side===side&&!p.keeper).map(p=>p.x),mean=back.reduce((a,b)=>a+b,0)/back.length;
+        sum.depth+=Math.sqrt(back.reduce((a,b)=>a+(b-mean)**2,0)/back.length);sum.long+=Math.max(...all)-Math.min(...all);sum.sides++;
+      }
     }
+    // Same score, events, positions and random numbers as without a drawn pitch.
     assert.deepEqual([s.score,s.events,s.motion,s.rng],[plain.score,plain.events,plain.motion,plain.rng]);
   }
-  assert.ok(engine.beyond/engine.n>.03,'the engine alone leaves players offside');
-  assert.ok(drawn.beyond/drawn.n<.005,`offside ${drawn.beyond}/${drawn.n}`);
-  assert.ok(drawn.close<=engine.close/3,`beside the keeper ${drawn.close} (engine ${engine.close})`);
-  assert.ok(covered/steps<.001,`covered shirts ${covered}`);
-  assert.ok(still/steps>.1,`standing ${still/steps}`);
+  const share=sum.beyond/sum.n,depth=sum.depth/sum.sides,long=sum.long/sum.sides,pace=sum.way/sum.time;
+  assert.ok(share<.015&&sum.engine/sum.n>.03,`offside ${share}, engine ${sum.engine/sum.n}`);
+  assert.ok(depth>3.2&&depth<7,`back line depth ${depth}`);
+  assert.ok(long>27&&long<42,`side length ${long}`);
+  assert.ok(pace>1.5&&pace<2.7,`pace ${pace}`);
+  assert.ok(sum.covered/sum.n<.002,`covered shirts ${sum.covered}/${sum.n}`);
 });

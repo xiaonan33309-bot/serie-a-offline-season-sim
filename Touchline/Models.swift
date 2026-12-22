@@ -755,6 +755,8 @@ struct MatchEvent: Codable, Identifiable {
     var move: String?
     var shotBody,shotOrigin: String?
     var passType,shotType: String?
+    /// Chance of scoring when the shot was taken (shots only).
+    var expectedGoals: Double?
     var stamp: String { added > 0 ? "\(minute)+\(added)′" : "\(minute)′" }
 }
 struct LiveGame: Codable {

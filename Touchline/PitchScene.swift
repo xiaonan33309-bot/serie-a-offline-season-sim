@@ -41,7 +41,15 @@ final class PitchScene:SKScene{
     private var trail:[CGPoint]=[]
     /// Share of the current movement already played when its paths were set up.
     private var anchor=0.0
-    override init(){super.init(size:CGSize(width:660,height:438));scaleMode = .aspectFit;backgroundColor=UIColor(red:0.09,green:0.29,blue:0.21,alpha:1);addChild(field);addChild(players);ball.zPosition=4;ball.fillColor = .white;ball.strokeColor = .black;ball.lineWidth=1.5;addChild(ball);drawField();dressBall()}
+    override init(){super.init(size:CGSize(width:660,height:438));scaleMode = .aspectFit;backgroundColor=UIColor(red:0.09,green:0.29,blue:0.21,alpha:1);addChild(field);addChild(players);ball.zPosition=4;ball.fillColor = .white;ball.strokeColor = .black;ball.lineWidth=1.5;addChild(ball);drawField();dressBall();addChild(effects);lens.position=home;addChild(lens);camera=lens}
+    private let effects=PitchEffects(size:CGSize(width:660,height:438)),lens=SKCameraNode()
+    private let home=CGPoint(x:330,y:219)
+    /// Words shouted over the pitch, in the app's language.
+    var shouts:[PitchCue:String]=[:]
+    /// Reduce Motion: no camera moves, shaking or sparks.
+    var calm=false
+    private var latestEvent:Int?
+    private var shake:CGFloat=0
     private func dressBall(){
         shadow.fillColor=UIColor(white:0,alpha:0.35);shadow.strokeColor = .clear;shadow.zPosition=3;addChild(shadow)
         // A short fading trail behind fast balls (shots, long passes).
@@ -131,6 +139,53 @@ final class PitchScene:SKScene{
             || zip(playerPaths,m.to).contains{path,b in markers[b.id] !== path.node}
         if fresh {start(m,at:elapsed)}
         render(at:elapsed,step:0)
+        react(to:game)
+    }
+    /// New events of a match being watched light up the pitch; opening a match, catching up
+    /// after the background and replays stay quiet.
+    private func react(to game:LiveGame){
+        guard let newest=game.events.first?.id else{latestEvent=nil;return}
+        defer{latestEvent=newest}
+        guard lookup==nil,playbackRate>0,let seen=latestEvent,newest>seen,newest-seen<=6 else{return}
+        for event in game.events.reversed() where event.id>seen {
+            guard let cue=PitchCue(event) else{continue}
+            let m=game.motion,ours=m.sourceID==event.a
+            let color=UIColor(rgb:kits.indices.contains(event.side) ? kits[event.side]:"FFFFFF")
+            let end=pt(m.ballTo.x,m.ballTo.y)
+            switch cue {
+            case .goal:
+                let side=event.kind=="ownGoal" ? 1-event.side:event.side
+                let right=(side==0)==(game.half==1)
+                effects.goal(at:pt(right ? 105:0,34),color:UIColor(rgb:kits.indices.contains(side) ? kits[side]:"FFFFFF"),text:shouts[.goal] ?? "GOAL!",calm:calm)
+                if !calm {shake=9}
+            case .save:
+                effects.save(at:end,text:shouts[.save] ?? "",calm:calm);if !calm {shake=4}
+            case .miss:effects.miss(at:end,text:shouts[.miss] ?? "",calm:calm)
+            // At high speed the next movement may already have begun: no ribbon on the wrong pass.
+            case .pass:if ours {effects.pass(from:pt(m.ballFrom.x,m.ballFrom.y),to:end,color:color,calm:calm)}
+            case .takeOn:if ours {effects.takeOn(at:ball.position,color:color,calm:calm)}
+            }
+        }
+    }
+    /// The boards glow and the camera leans in while the ball is close to a goal.
+    private func follow(_ ground:CGPoint,step:TimeInterval){
+        let x=(ground.x-15)/6,near=min(x,105-x),level=playbackRate>0 ? max(0,min(1,(26-near)/14)):0
+        if let id=movement?.receiverID ?? movement?.sourceID,let side=shirtByPlayer[id]?.side,kits.indices.contains(side){
+            effects.danger(level,color:UIColor(rgb:kits[side]))
+        }
+        guard !calm,step>0 else{if playbackRate==0 || calm {lens.position=home;lens.setScale(1)};return}
+        let ease=CGFloat(1-exp(-step*1.6)),scale=lens.xScale+((1-0.2*level)-lens.xScale)*ease
+        lens.setScale(scale)
+        // The view never leaves the grass.
+        let roomX=330*(1-scale),roomY=219*(1-scale)
+        let aim=CGPoint(x:max(330-roomX,min(330+roomX,ground.x)),y:max(219-roomY,min(219+roomY,ground.y)))
+        let now=CGPoint(x:max(330-roomX,min(330+roomX,lens.position.x+(aim.x-lens.position.x)*ease)),
+                        y:max(219-roomY,min(219+roomY,lens.position.y+(aim.y-lens.position.y)*ease)))
+        lens.position=now
+        if shake>0.3 {
+            lens.position=CGPoint(x:now.x+CGFloat.random(in:-shake...shake),y:now.y+CGFloat.random(in:-shake...shake))
+            shake*=CGFloat(exp(-step*5))
+        }
     }
     private func start(_ m:Movement,at now:Double){
         // How fast each player was running when the new movement takes over.
@@ -153,11 +208,7 @@ final class PitchScene:SKScene{
             // The receiver times the run to meet the ball and slows to take it;
             // everyone else keeps running through the end point into the next movement.
             let receives=b.id==m.receiverID && catchAt<1
-            // Not everyone runs for the whole movement: some reach their place early and
-            // stand, so the players do not all start and stop together.
-            let settles=!receives && b.id != m.sourceID ? settle(b.id,m.begin):nil
-            let rest=settles.map{max($0,min(1,hypot(to.x-from.x,to.y-from.y)/CGFloat(36*remaining)))} ?? 1
-            let share=receives ? CGFloat(max(0.2,catchAt)):rest
+            let share=receives ? CGFloat(max(0.2,catchAt)):1
             let span=remaining*Double(share)
             let chord=CGVector(dx:to.x-from.x,dy:to.y-from.y),length=hypot(chord.dx,chord.dy)
             var leave=running[b.id].map{CGVector(dx:$0.dx*CGFloat(span),dy:$0.dy*CGFloat(span))} ?? chord
@@ -165,7 +216,7 @@ final class PitchScene:SKScene{
             // curve never loops past its end point.
             let cap=1.5*length+6,size=hypot(leave.dx,leave.dy)
             if size>cap {leave=CGVector(dx:leave.dx*cap/size,dy:leave.dy*cap/size)}
-            let arrive=receives ? CGVector(dx:chord.dx*0.3,dy:chord.dy*0.3):share<1 ? .zero:chord
+            let arrive=receives ? CGVector(dx:chord.dx*0.3,dy:chord.dy*0.3):chord
             return Run(id:b.id,node:node,start:from,end:to,leave:leave,arrive:arrive,share:share,span:max(0.01,span))
         }
         func marker(_ id:String?,at second:Double)->CGPoint? {
@@ -175,15 +226,6 @@ final class PitchScene:SKScene{
         flightStart=marker(m.sourceID,at:m.delay) ?? pt(m.ballFrom.x,m.ballFrom.y)
         flightEnd=marker(m.receiverID,at:m.delay+m.travel) ?? pt(m.ballTo.x,m.ballTo.y)
         launch=nil
-    }
-    /// The share of a movement after which this player stands still, for about half of the
-    /// runs; nil when he keeps running into the next movement. Fixed per player and movement.
-    private func settle(_ id:String,_ begin:Double)->CGFloat? {
-        var hash=UInt64(max(0,begin)) &* 0x9E3779B97F4A7C15 &+ 0xCBF29CE484222325
-        for byte in id.utf8 {hash=(hash ^ UInt64(byte)) &* 0x100000001B3}
-        hash ^= hash>>32
-        let value=CGFloat(hash%1000)/1000
-        return value<0.5 ? 0.5+value*0.8:nil
     }
     /// Progress through the part of the movement still to be drawn.
     private func local(_ progress:Double)->Double {
@@ -254,6 +296,7 @@ final class PitchScene:SKScene{
         ball.setScale(1+height/70)
         shadow.position=ground
         shadow.alpha=1-min(0.6,height/60)
+        follow(ground,step:step)
         if fast && playbackRate>0 {
             trail.append(ball.position);if trail.count>8 {trail.removeFirst(trail.count-8)}
             for (i,ghost) in ghosts.enumerated() {
@@ -266,6 +309,12 @@ final class PitchScene:SKScene{
         }
     }
 }
+private extension UIColor {
+    convenience init(rgb:String){
+        let value=Int(rgb,radix:16) ?? 0xFFFFFF
+        self.init(red:CGFloat((value>>16)&255)/255,green:CGFloat((value>>8)&255)/255,blue:CGFloat(value&255)/255,alpha:1)
+    }
+}
 @MainActor private final class PitchOwner:ObservableObject{let scene=PitchScene()}
 struct PitchView:View{
     let game:LiveGame
@@ -274,12 +323,19 @@ struct PitchView:View{
     var lookup:((Double)->Movement)?=nil
     @EnvironmentObject var league:LeagueStore
     @StateObject private var renderer=PitchOwner()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body:some View{
         // Players only move while the match is playing; at half-time and full time
         // the pitch is still, so it redraws a few times a second instead of 60.
         SpriteView(scene:renderer.scene,preferredFramesPerSecond:rate==0 || game.phase != "playing" ? 5:60)
             .aspectRatio(660/438.0,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:12))
-            .onAppear{renderer.scene.receive(game,rate:rate,lookup:lookup)}
+            .onAppear{
+                renderer.scene.calm=reduceMotion
+                renderer.scene.shouts=[.goal:league.tr("进球！","GOAL!","ゴール！"),.save:league.tr("惊险扑救！","WHAT A SAVE!","ビッグセーブ！"),
+                                       .miss:league.tr("错失良机！","BIG CHANCE MISSED!","決定機を逃す！")]
+                renderer.scene.receive(game,rate:rate,lookup:lookup)
+            }
+            .onChange(of:reduceMotion){_,value in renderer.scene.calm=value}
             .onChange(of:game.elapsed){_,_ in renderer.scene.receive(game,rate:rate,lookup:lookup)}
             .onChange(of:rate){_,_ in renderer.scene.receive(game,rate:rate,lookup:lookup)}
             .accessibilityLabel(Text(league.tr("比赛球场","Match pitch","試合ピッチ")))

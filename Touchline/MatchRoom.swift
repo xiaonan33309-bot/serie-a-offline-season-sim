@@ -21,7 +21,7 @@ struct MatchRoom:View{
             MatchScoreboard(home:l.club(g.teams[0].club)?.name(l.language) ?? g.teams[0].club,
                             away:l.club(g.teams[1].club)?.name(l.language) ?? g.teams[1].club,
                             score:g.score,clock:clock(g),
-                            state:g.phase=="final" ? l.tr("全场结束","Full time","試合終了"):g.phase=="break" ? l.tr("中场休息","Half-time","ハーフタイム"):l.tr("比赛进行中","Live match","試合中"))
+                            state:g.phase=="final" ? l.tr("全场结束","Full time","試合終了"):g.phase=="break" ? l.tr("中场休息","Half-time","ハーフタイム"):tense(g) ? l.tr("最后时刻","Closing minutes","終盤"):l.tr("比赛进行中","Live match","試合中"),tense:tense(g))
             MatchPresentation(game:g)
             if g.phase=="playing" || g.phase=="break" {
                 MatchSpeedControl(speed:Int(g.speed ?? 1))
@@ -153,6 +153,10 @@ struct MatchRoom:View{
             Label(l.tr("赛后统计","Match report","試合記録"),systemImage:"list.bullet.rectangle").frame(minHeight:44)
         }
     }
+    /// From the 80th minute with at most one goal between the sides.
+    private func tense(_ g:LiveGame)->Bool {
+        g.phase=="playing" && g.half==2 && g.clock>=2100 && abs(g.score[0]-g.score[1])<=1
+    }
     private func clock(_ g:LiveGame)->String{
         if g.phase=="final"{return "FT"}
         if g.phase=="break"{return "HT  "+String(format:"%02d:%02d",g.interval/60,g.interval%60)}
@@ -219,6 +223,7 @@ struct MatchRoom:View{
             if e.reason=="straight"{return l.tr("\(a) 被直接出示红牌。","A straight red for \(a).","\(a)に一発退場のレッドカード。")}
             return l.tr("\(a) 被罚下。","\(a) is sent off.","\(a)は退場。")
         case "carry":
+            if e.move=="takeOn",!b.isEmpty{return l.tr("\(a) 带球突破，过掉了 \(b)！","\(a) dribbles past \(b)!","\(a)がドリブル突破、\(b)をかわす！")}
             if e.move=="takeOn"{return l.tr("\(a) 面对防守，继续带球推进。","\(a) drives forward under pressure.","\(a)が相手に寄せられながらドリブルで前進。")}
             return l.tr("\(a) 带球向前。","\(a) carries the ball forward.","\(a)がドリブルで前進。")
         case "half":return l.tr("上半场结束。","Half-time.","前半終了。")

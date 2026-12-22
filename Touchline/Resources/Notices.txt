@@ -2,6 +2,8 @@ Licenses for bundled data
 
 The curated season.json snapshot combines a CC0 fixture source, adapted Wikipedia calendar and squad contributions, and Wikidata labels. The adapted compilation is distributed under CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/ . The project's software license does not replace its data licenses.
 
+How players move and choose between shooting, passing and dribbling (movementModel and decisionModel in model.json) was fitted on the IDSSE dataset, tracking and event data from the Deutsche Fußball Liga: Bassek, M. et al. (2025), An integrated dataset of spatiotemporal and event data in elite soccer, Scientific Data 12, 195, https://doi.org/10.1038/s41597-025-04505-y , CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ ; and on SkillCorner Open Data, https://github.com/SkillCorner/opendata , Copyright (c) 2020 SkillCorner, MIT License. Only fitted parameters are included, not the data.
+
 The Wyscout-derived portions of model.json are attributed and made available under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ . The file contains fitted parameters and aggregate validation measurements. Per-match Football-Data.co.uk rows, bookmaker quotes, and provider API responses are not distributed. Independent evaluation scripts may use local, separately obtained data. The serie-a-observatory project's MIT license covers its software only; Lega Serie A match and player reports retain their original rights.
 
 TOUCHLINE / DATA & OPEN SOURCE

@@ -12,7 +12,7 @@ struct MatchMomentCursor {
         latestID = newest.id
         let continuous = previous.map { $0 <= newest.id && $0 >= (events.last?.id ?? newest.id)-1 } ?? false
         let fresh = events.reversed().filter { !continuous || $0.id > (previous ?? -1) }
-        let important = fresh.filter { $0.kind=="kickoff" && $0.id==0 || ["goal","ownGoal","yellow","red","sub","injury","addedTime","half","second","full"].contains($0.kind) }
+        let important = fresh.filter { $0.kind=="kickoff" && $0.id==0 || ["goal","ownGoal","yellow","red","sub","injury","addedTime","half","second","full"].contains($0.kind) || PitchCue($0) == .save || PitchCue($0) == .miss }
         // The yellow immediately preceding a second-yellow dismissal has one combined graphic.
         let merged = important.enumerated().compactMap { index, event -> MatchEvent? in
             if event.kind=="yellow", index+1<important.count {
@@ -36,17 +36,20 @@ struct MatchMomentCursor {
 struct MatchScoreboard: View {
     @EnvironmentObject private var league: LeagueStore
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo:.title) private var scoreSize:CGFloat = 34
     let home, away:String
     let score:[Int]?
     let clock, state:String
+    /// The closing minutes of a match still open: the clock turns amber.
+    var tense=false
 
     var body:some View {
         VStack(alignment:.leading,spacing:4) {
             HStack(spacing:8) {
                 Text(state).font(.caption.weight(.semibold)).foregroundStyle(Ink.leaf)
                 Spacer()
-                Text(clock).font(.subheadline.bold().monospacedDigit())
+                Text(clock).font(.subheadline.bold().monospacedDigit()).foregroundStyle(tense ? Color(hex:"FFB74D"):.white)
             }
             if typeSize.isAccessibilitySize {
                 ForEach(0..<2,id:\.self){ side in
@@ -62,6 +65,8 @@ struct MatchScoreboard: View {
                     HStack(spacing:5){
                         Text(value(0)); Text("–").foregroundStyle(Ink.leaf); Text(value(1))
                     }.font(.system(size:scoreSize,weight:.heavy,design:.rounded)).monospacedDigit().fixedSize()
+                        .contentTransition(.numericText()).animation(.snappy,value:score)
+                        .phaseAnimator([1.0,1.4,1.0],trigger:score){view,size in view.scaleEffect(reduceMotion ? 1:size)} animation:{_ in .spring(duration:0.35,bounce:0.5)}
                     team(1,align:.trailing).frame(maxWidth:.infinity,alignment:.trailing)
                 }
             }
@@ -151,6 +156,16 @@ private struct MatchMomentStrip: View {
             }
             update(reset:false)
         }
+        .sensoryFeedback(trigger:current?.id){_,_ in
+            // Felt only for moments played as they happen, never when a match is opened.
+            guard playing,let event=current else{return nil}
+            switch event.kind {
+            case "goal","ownGoal":return .impact(weight:.heavy,intensity:1)
+            case "red":return .warning
+            case "save","miss":return .impact(weight:.medium,intensity:0.8)
+            default:return nil
+            }
+        }
         .onChange(of:phase){_,newPhase in
             if newPhase == .active {update(reset:true)}
             else {resumeElapsed=game.elapsed;pending=[];playing=false;generation+=1}
@@ -228,6 +243,8 @@ private struct MatchMomentStrip: View {
             let second=event.reason=="secondYellow"
             return Caption(title:second ? text("两黄变红","Second yellow · sent off","警告2回で退場"):text("红牌罚下","Red card","退場"),
                            detail:team+"  "+player(event.a),art:second ? "secondYellow":"red")
+        case "save":return Caption(title:text("惊险扑救","What a save","ビッグセーブ"),detail:player(event.b)+"  "+text("射门 ","Shot by ","シュート ")+player(event.a),symbol:"hand.raised.fill")
+        case "miss":return Caption(title:text("错失良机","Big chance missed","決定機を逃す"),detail:team+"  "+player(event.a),symbol:"exclamationmark.triangle.fill")
         case "ownGoal":
             let credited = game.teams.indices.contains(1-event.side) ? game.teams[1-event.side].club : ""
             return Caption(title:credited+"  "+text("进球","Goal","ゴール"),detail:player(event.a)+" · "+text("乌龙球","Own goal","オウンゴール"),art:"goal")

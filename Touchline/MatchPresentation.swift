@@ -90,10 +90,41 @@ struct MatchScoreboard: View {
 
 struct MatchPresentation: View {
     let game: LiveGame
+    @StateObject private var film=FilmStage()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @State private var goal: MatchEvent?
     var body: some View {
         VStack(spacing: 0) {
-            PitchView(game:game,rate:game.speed ?? 1)
+            PitchView(game:game,rate:game.speed ?? 1).modifier(FilmOverlay(stage:film))
             MatchMomentStrip(game:game).id(game.fixture)
+        }
+        .onAppear{if !reduceMotion {film.prepare()}}
+        .onChange(of:game.motion.begin,initial:true){_,_ in film.note(game.motion)}
+        .onChange(of:game.events.first?.id){old,_ in replay(since:old)}
+        .onChange(of:phase){_,now in
+            if now == .active {if !reduceMotion {film.prepare()}} else {goal=nil;film.stop()}
+        }
+        .task(id:goal?.id){
+            // The celebration on the pitch comes first, then the film.
+            guard let shot=goal else{return}
+            do {try await Task.sleep(for:.milliseconds(1300))}catch{return}
+            film.show(shot,kits:game.teams.map(\.kit),build:(game.speed ?? 1)<=4)
+        }
+    }
+
+    /// Goals fill the pitch while play is stopped; a big save or miss plays in a corner. At the
+    /// highest speed the match does not wait for either.
+    private func replay(since old:Int?) {
+        let speed=game.speed ?? 1
+        guard let old,phase == .active,!reduceMotion,speed<16 else{return}
+        film.note(game.motion)
+        let fresh=game.events.filter{$0.id>old}
+        guard fresh.count<20 else{return}
+        if let shot=fresh.first(where:{PitchCue($0) == .goal}) {
+            film.stop();goal=shot
+        }else if speed<=4,let shot=fresh.first(where:{[.save,.miss].contains(PitchCue($0))}) {
+            film.show(shot,kits:game.teams.map(\.kit),build:false,small:true)
         }
     }
 }

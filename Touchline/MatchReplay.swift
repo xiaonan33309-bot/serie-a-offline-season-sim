@@ -82,6 +82,8 @@ struct ReplayEntry {
     let second: Int
     let stamp, text, kind: String
     let scoringSide: Int?
+    /// The goal itself, when its film can be shown (simulated matches only).
+    var goal: MatchEvent? = nil
 }
 
 struct ReplayTimeline {
@@ -139,7 +141,7 @@ struct ReplayTimeline {
             }
             return ReplayEntry(second: event.time + (event.half == 2 ? interval : 0),
                                stamp: event.stamp, text: matchCommentary(event, game, league, playerNames: playerNames),
-                               kind: event.kind, scoringSide: side)
+                               kind: event.kind, scoringSide: side, goal: side == nil ? nil : event)
         }
         let teams = game.teams.map { league.club($0.club)?.name(league.language) ?? $0.club }
         return ReplayTimeline(home: teams[0], away: teams[1], finalScore: game.score,
@@ -219,9 +221,10 @@ struct MatchReplayPlayer: View {
     @State private var speed = 8
     @State private var scrubbing = false
     @State private var opened = false
+    @StateObject private var film = FilmStage()
 
     private var end: Double { Double(timeline.duration) }
-    private var active: Bool { playing && !scrubbing && scenePhase == .active }
+    private var active: Bool { playing && !scrubbing && scenePhase == .active && film.clip == nil }
     private var showsPitch: Bool {
         if case .simulation(_,let track) = timeline.source { return track != nil }
         return false
@@ -245,9 +248,11 @@ struct MatchReplayPlayer: View {
                 position = Double(first.second)
             }
             playing = !reduceMotion && position < end
+            if showsPitch, !reduceMotion { film.prepare() }
         }
         .onDisappear { playing = false }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { playing = false } }
+        .onChange(of: scrubbing) { _, moving in if moving { film.stop() } }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { playing = false; film.stop() } }
         .task(id: active) {
             guard active else { return }
             var previous = ProcessInfo.processInfo.systemUptime
@@ -255,9 +260,11 @@ struct MatchReplayPlayer: View {
                 do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
                 guard !Task.isCancelled, active else { return }
                 let current = ProcessInfo.processInfo.systemUptime
+                let before = position
                 position = min(end, position + (current-previous)*Double(speed))
                 previous = current
                 if position >= end { playing = false; return }
+                if showGoal(between: before, and: position) { return }
             }
         }
     }
@@ -278,12 +285,27 @@ struct MatchReplayPlayer: View {
                 let t = timeline.pitchTime(at: position)
                 let frame = replayFrame(final, track: track, at: t)
                 PitchView(game: frame, rate: active ? Double(speed) : 0, lookup: { track.movement(at: $0) })
+                    .modifier(FilmOverlay(stage: film))
             } else {
                 Text(league.tr("这个存档保存了比赛事件，可观看文字回放。","This save contains an event-by-event commentary replay.","このセーブでは記録された実況を再生できます。")).font(.footnote).foregroundStyle(.secondary)
             }
         case .real:
             Text(league.tr("按赛报记录的分钟播放进球和红黄牌。","Goals and cards play at the minutes recorded in the match report.","試合記録の時刻に沿って得点・警告・退場を再生します。")).font(.footnote).foregroundStyle(.secondary)
         }
+    }
+    /// Two seconds after a goal the replay waits for its film.
+    private func showGoal(between before: Double, and now: Double) -> Bool {
+        guard speed <= 8, !reduceMotion, case .simulation(let game, let track?) = timeline.source,
+              let entry = timeline.entries.first(where: { $0.goal != nil && Double($0.second)+2 > before && Double($0.second)+2 <= now }),
+              let goal = entry.goal else { return false }
+        // The movement of the shot and those before it.
+        var moves: [Movement] = [], time = timeline.pitchTime(at: Double(entry.second))+3
+        while moves.count < 6, time >= 0 {
+            let movement = track.movement(at: time)
+            moves.insert(movement, at: 0)
+            time = movement.begin-0.5
+        }
+        return film.show(goal, kits: game.teams.map(\.kit), build: true, moves: moves)
     }
     private func replayFrame(_ final: LiveGame, track: ReplayPitch, at t: Double) -> LiveGame {
         var frame = final

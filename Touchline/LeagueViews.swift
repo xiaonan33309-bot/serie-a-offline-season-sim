@@ -388,10 +388,14 @@ struct ReportView:View{
     @State private var checkedArchive:String?
     @State private var reportDestination:ReportDestination?
     private enum ReportDestination:Hashable { case replay, commentary }
+    private var publishedRatings:[String:[String:Double]] {
+        guard !sim,let fixture=l.fixture(id) else{return [:]}
+        return l.realRatings(fixture)
+    }
     var body:some View{
         let rows=l.report(sim,id)
-        let published=sim ? [:] : l.fixture(id).map(l.realRatings) ?? [:]
-        let ratings=sim ? l.simulatedRatings(id) : Dictionary(published.values.flatMap{$0.map{($0.key,$0.value)}},uniquingKeysWith:{a,_ in a})
+        let published:[String:[String:Double]]=publishedRatings
+        let ratings:[String:Double]=sim ? l.simulatedRatings(id) : published.values.reduce(into:[:]){all,side in all.merge(side){a,_ in a}}
         List{
             if let f=l.fixture(id){
                 MatchScoreboard(home:l.club(f.home)?.name(l.language) ?? f.home,
@@ -469,7 +473,7 @@ struct ReportView:View{
                                     LabeledContent(l.statLabel(key),value:reportStatValue(p.stats[key],key:key,language:l.language))
                                         .font(.subheadline.monospacedDigit())
                                 }
-                            }label:{HStack{Text(p.number.map{"#\($0)"} ?? "—").font(.caption.monospacedDigit());Text(p.name(l.language));Spacer();Text(positionName(p.role,l:l)).font(.caption);if let rating=ratings[p.id]{MatchRatingBadge(value:rating)}}}
+                            }label:{RatedPlayerLabel(number:p.number,name:p.name(l.language),role:p.role,rating:ratings[p.id])}
                         }
                     }
                 }

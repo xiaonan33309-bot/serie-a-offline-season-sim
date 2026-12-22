@@ -181,6 +181,25 @@ struct MatchRatingBadge: View {
     }
 }
 
+/// A player's line in a match report: number, name, position and rating.
+struct RatedPlayerLabel: View {
+    @EnvironmentObject private var l: LeagueStore
+    let number: Int?
+    let name: String
+    let role: String
+    let rating: Double?
+
+    var body: some View {
+        HStack {
+            Text(number.map { "#\($0)" } ?? "—").font(.caption.monospacedDigit())
+            Text(name)
+            Spacer()
+            Text(positionName(role, l: l)).font(.caption)
+            if let rating { MatchRatingBadge(value: rating) }
+        }
+    }
+}
+
 struct BestRated: Equatable {
     let name: String
     let club: String
@@ -238,20 +257,22 @@ struct RealMatchRatings: View {
     let fixture: Fixture
     let ratings: [String: [String: Double]]
 
+    private func rated(_ club: String) -> [(player: Player, value: Double)] {
+        var out: [(player: Player, value: Double)] = []
+        for (id, value) in ratings[club] ?? [:] {
+            if let player = l.player(id) { out.append((player, value)) }
+        }
+        return out.sorted { a, b in a.value == b.value ? a.player.id < b.player.id : a.value > b.value }
+    }
+
     var body: some View {
         ForEach([fixture.home, fixture.away].filter { ratings[$0]?.isEmpty == false }, id: \.self) { club in
-            let side = (ratings[club] ?? [:]).compactMap { id, value in l.player(id).map { (player: $0, value: value) } }
-                .sorted { ($0.value, $1.player.id) > ($1.value, $0.player.id) }
+            let side = rated(club)
             Section(l.tr("球员评分", "Match ratings", "選手採点") + " · " + (l.club(club)?.name(l.language) ?? club)) {
                 ForEach(side, id: \.player.id) { entry in
                     NavigationLink { PlayerView(p: entry.player) } label: {
-                        HStack {
-                            Text(entry.player.number.map { "#\($0)" } ?? "—").font(.caption.monospacedDigit())
-                            Text(entry.player.name(l.language))
-                            Spacer()
-                            Text(positionName(entry.player.role, l: l)).font(.caption)
-                            MatchRatingBadge(value: entry.value)
-                        }
+                        RatedPlayerLabel(number: entry.player.number, name: entry.player.name(l.language),
+                                         role: entry.player.role, rating: entry.value)
                     }
                 }
             }

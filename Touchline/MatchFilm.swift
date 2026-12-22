@@ -79,7 +79,7 @@ struct FilmClip: Encodable, Identifiable {
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
             guard let self else { return }
             if !self.showing { self.stop(); return }
-            do { try await Task.sleep(for: .seconds(22)) } catch { return }
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
             self.stop()
         }
         return true

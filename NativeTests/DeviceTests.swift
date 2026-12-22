@@ -91,6 +91,19 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(formationLineRoles("4-2-3-1").map(\.slots),[1,4,2,3,1])
     }
 
+    @MainActor func testAbsenceWithoutReturnDateCoversTheNextMatchAcrossABreak() {
+        let made=1_797_874_656.0,day=86_400.0
+        func game(_ id:String,_ days:Double,_ status:String="scheduled")->Fixture {
+            Fixture(id:id,home:"MIL",away:"ROM",day:"2027-01-02",round:17,status:status,kickoff:made+days*day,score:nil)
+        }
+        // A match every week: ten days. Next match after the winter break: that match, not the one after.
+        XCTAssertEqual(LeagueStore.openAbsenceEnd(made:made,club:"MIL",fixtures:[game("a",5),game("b",12)]),made+10*day)
+        let end=LeagueStore.openAbsenceEnd(made:made,club:"MIL",fixtures:[game("old",-2,"final"),game("a",12),game("b",15)])
+        XCTAssertTrue(end>made+12*day && end<made+15*day)
+        // Another club's match and one too far away change nothing.
+        XCTAssertEqual(LeagueStore.openAbsenceEnd(made:made,club:"INT",fixtures:[game("a",12)]),made+10*day)
+        XCTAssertEqual(LeagueStore.openAbsenceEnd(made:made,club:"MIL",fixtures:[game("a",30)]),made+10*day)
+    }
     func testDraftKeepsItsPreMatchInstructionsAndOlderDraftsStillDecode() throws {
         let old=try JSONDecoder().decode(Draft.self,from:Data(#"{"shape":"4-4-2","ids":[]}"#.utf8))
         XCTAssertNil(old.instructions)
@@ -155,6 +168,9 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(issues.map(\.reason),[.injured,.suspended,.left])
         XCTAssertEqual(issues.map(\.starter),[true,true,false])
         XCTAssertNotNil(issues[2].player,"a player who left is still named")
+        // The published list marks an injured player as absent; he is not shown as banned.
+        var hurt=squad;hurt[hurt.firstIndex{$0.id==banned}!].seasonAbsence="injured"
+        XCTAssertEqual(LeagueStore.lineupIssues(draft,squad:hurt,known:season.players).first{$0.id==banned}?.reason,.injured)
         // A kickoff stopped by them names them, not a bare "review your XI".
         let store=LeagueStore()
         let notice=LeagueStore.lineupNotice(issues)

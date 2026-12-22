@@ -17,7 +17,7 @@ A single-player iPhone football manager for Italy's 2026/27 Serie A season. Choo
 
 ### Match data
 
-The app keeps its data current by itself; there is no source to choose. Opening the app online, or regaining a connection, refreshes fixtures, scores, kickoff times and scoring leaders at most once every ten minutes, and squads, player profiles and player season statistics once a day. Matches start straight away with the data on the device. Settings shows the last update and offers **Update now**. You can browse the season, prepare a lineup and read saved reports offline.
+The app keeps its data current by itself; there is no source to choose. The first time you open the app online each day it syncs fixtures, scores, kickoff times, scoring leaders, squads, player profiles and player season statistics; opening it again that day does not repeat the sync. Pull to refresh updates scores and fixtures at any time. Matches start straight away with the data on the device. Settings shows the last update and offers **Update now**. You can browse the season, prepare a lineup and read saved reports offline.
 
 Player season statistics come from the club season articles on Wikipedia, which the app already reads for match reports: Serie A appearances, goals, goals conceded and cards from the Italian articles, starts and substitute appearances from the English ones where they exist, and the published assist leaders. Minutes are estimated from starts and appearances. The engine uses these counts as they are and estimates what they do not measure, each estimate centred on the engine's defaults: finishing from goals against the positional norm and an overall rating from goal involvement. Player pages label these as estimates. Passing, tackling and saving have no free, reusable source and keep league-average values. Sites that publish richer data either forbid reuse (FBref, FotMob, Sofascore, ESPN, Yahoo) or block automated access (Understat).
 
@@ -33,7 +33,7 @@ When iOS suspends the app in the background, the engine catches up from the save
 2. Choose the **Touchline** scheme and an iPhone simulator running iOS 17 or later. Press **Run**. For a physical device, select your own development team in Signing & Capabilities.
 3. Choose your club. Open Settings to change your language or update data now.
 
-`Touchline` is the internal Xcode project and scheme name. SwiftUI handles the screens, SpriteKit renders the pitch, JavaScriptCore runs the match logic and SQLite stores the season and both report histories. There is no application backend to deploy.
+`Touchline` is the internal Xcode project and scheme name. SwiftUI handles the screens, SpriteKit renders the pitch, JavaScriptCore runs the match logic and SQLite stores the season and both report histories. There is no application backend to deploy; the optional sharing of finished simulations uses a small relay (`Tools/sim-relay`, see the [privacy policy](PRIVACY.md)).
 
 ## Develop and test
 

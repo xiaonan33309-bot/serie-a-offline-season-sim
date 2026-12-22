@@ -293,7 +293,9 @@ private struct MatchDataProvenance:View {
                 case "mixed":
                     Text(l.tr("部分专业资料 · 另一队伤停未确认","Partial Sportmonks coverage · one squad’s absences unconfirmed","Sportmonksは一部のみ・一方のチームの出場可否は未確認"))
                 default:
-                    Text(l.tr("公开名单 · 伤停未确认","Public squads · injuries and suspensions unconfirmed","公開名簿・けがと出場停止は未確認"))
+                    Text(l.availability == nil
+                         ? l.tr("公开名单 · 伤停未确认","Public squads · injuries and suspensions unconfirmed","公開名簿・けがと出場停止は未確認")
+                         : l.tr("公开名单 · 按公开伤停名单排除缺阵球员","Public squads · absences from the published injury list","公開名簿・公開された負傷者リストを反映"))
                 }
             }
         }

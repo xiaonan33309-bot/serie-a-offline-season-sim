@@ -951,8 +951,8 @@ struct PlayerView:View{
             Section{
                 HStack(spacing:9) {
                     if let number=p.number { Text("#\(number)").font(.headline.monospacedDigit()).foregroundStyle(Ink.green) }
-                    let availability=["available","out","suspended","doubtful"].contains(p.availability) ? l.health(p.availability) : nil
-                    Text([positionName(p.role,l:l),availability,p.reason].compactMap{$0}.joined(separator:" · "))
+                    let status=l.squadStatus(l.currentSquad(p.club).first{$0.id==p.id} ?? p)
+                    Text([positionName(p.role,l:l),status.text,p.reason].compactMap{$0}.joined(separator:" · "))
                 }.accessibilityElement(children:.combine)
                 let tiles=headlineTiles(p,group:group,simulated:simulated)
                 if !tiles.isEmpty {

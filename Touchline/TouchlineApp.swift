@@ -761,6 +761,7 @@ private enum FixtureAction:Equatable {
     // Any fixture, before or after the real match, can be simulated once.
     let gate=l.gate(f)
     if gate=="open" {return .start}
+    if l.wasAbandoned(f.id) {return .unavailable("abandoned")}
     if f.status=="final" {return .realReport}
     return .unavailable(gate)
 }
@@ -1292,8 +1293,8 @@ private struct ClubRosterRows:View {
     let search:String
     var sort:RosterSort = .number
     var body:some View {
-        let players=sort.sorted((l.book?.players ?? []).filter{p in
-            p.club==club.id && (p.matchesName(search) || p.original?.localizedCaseInsensitiveContains(search)==true)
+        let players=sort.sorted(l.currentSquad(club.id).filter{p in
+            (p.matchesName(search) || p.original?.localizedCaseInsensitiveContains(search)==true)
         },language:l.language)
         if players.isEmpty {
             if search.isEmpty {Text(l.tr("本机尚无这支球队的名单。","This squad is not available on this device yet.","このクラブの名簿はまだ端末にありません。")).foregroundStyle(.secondary)}
@@ -1305,13 +1306,14 @@ private struct ClubRosterRows:View {
             if !group.isEmpty {
                 Section {
                     ForEach(group){p in
+                        let status=l.squadStatus(p)
                         NavigationLink{PlayerView(p:p)}label:{
                             HStack(spacing:12){
                                 SquadNumber(number:p.number,keeper:role=="GK")
                                 VStack(alignment:.leading){
                                     Text(p.name(l.language)).font(.body.weight(.semibold))
-                                    Text([l.health(p.availability),p.reason,selectionTrait(p,l.language)].compactMap{$0}.joined(separator:" · "))
-                                        .font(.caption).foregroundStyle(["out","suspended"].contains(p.availability) ? Color(hex:"92411C"):Ink.quiet)
+                                    Text([status.text,p.reason,selectionTrait(p,l.language)].compactMap{$0}.joined(separator:" · "))
+                                        .font(.caption).foregroundStyle(status.out ? Color(hex:"92411C"):Ink.quiet)
                                 }
                                 Spacer(minLength:4)
                                 RatingChip(rating:p.ratings,role:p.role)
@@ -1390,7 +1392,7 @@ struct LineupView:View{
             return !onPitch.contains{$0.number==p.number && $0.id != p.id && $0.id != draft.ids[index]}
         }.sorted{($0.number ?? 100,$0.id)<($1.number ?? 100,$1.id)}
     }
-    /// Who is missing this fixture because of an earlier simulated match.
+    /// Who misses this fixture: the real injury and suspension list and real bookings.
     var seasonAbsent:[Player]{
         people.filter{$0.seasonAbsence != nil}.sorted{($0.number ?? 100,$0.id)<($1.number ?? 100,$1.id)}
     }
@@ -1648,7 +1650,7 @@ struct LineupView:View{
                 }
             }
             if !seasonAbsent.isEmpty {
-                Section(l.tr("缺阵（模拟赛季）","Unavailable (simulated season)","欠場（シミュレーションシーズン）")){
+                Section(l.tr("缺阵（真实伤停）","Unavailable (real injuries and bans)","欠場（実際の負傷・出場停止）")){
                     ForEach(seasonAbsent){p in
                         HStack(spacing:12){
                             SquadNumber(number:p.number,keeper:p.role=="GK")

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import '../Touchline/Resources/engine.js';
 import '../Touchline/Resources/device.js';
+import {accept} from '../Tools/sim-relay/worker.js';
 
 const resource=name=>JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/'+name+'.json',import.meta.url)));
 const season=resource('season');
@@ -28,7 +29,21 @@ test('a finished match gives a compact anonymous record with the manager decisio
   assert.ok(record.events.every(e=>!['pass','carry','tackle','intercept'].includes(e.kind)));
   assert.ok(record.report.length>=22);
   const text=JSON.stringify(record);
+  assert.deepEqual(accept(`{"records":[${text}]}`).records,[record]);
   assert.ok(text.length<60000,`${text.length} bytes`);
   for(const key of ['profile','device','user','replayPitch','motion'])assert.ok(!text.includes(`"${key}"`),key);
+  Device.release(f.id);
+});
+
+test('the relay accepts every kind of manager decision',()=>{
+  Device.restore(Device.start({f,clubs,players,now:begin,seed:778,verified:true,controlled:0,strength:{goals:[1.5,1.2]}}));
+  const team=Device.command(f.id,begin+300,0,'instructions',{pressing:1}).teams[0];
+  Device.command(f.id,begin+400,0,'lineup',{shape:team.shape,ids:[...team.ids.slice(0,9),team.ids[10],team.ids[9]]});
+  const keeper=id=>players[0].find(p=>p.id===id).role==='GK';
+  Device.command(f.id,begin+500,0,'sub',[{out:team.ids[10],in:team.bench.find(id=>!keeper(id))}]);
+  Device.tick(f.id,Device.finishTime(f.id));
+  const text=Device.share(f.id,{app:'1.4.4 (19)',policy:16});
+  assert.deepEqual(JSON.parse(text).decisions.map(d=>d.kind),['instructions','lineup','sub']);
+  assert.equal(accept(`{"records":[${text}]}`).records?.length,1);
   Device.release(f.id);
 });

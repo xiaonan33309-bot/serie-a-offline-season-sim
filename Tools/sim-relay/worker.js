@@ -10,6 +10,19 @@ const MAX_BODY = 512 * 1024, MAX_RECORDS = 20, MAX_RECORD = 64 * 1024;
 const KEYS = ['schema','app','policy','fixture','realKickoff','model','rulesVersion','seed','controlled','dataMode',
   'rosterAsOf','availabilityAsOf','usedCachedData','plan','score','kickoff','final','decisions','autoManaged','events','report'];
 
+// The records end up in a public repository and anyone can post to this address, so a record
+// may hold only numbers, flags and short codes (player, club and fixture ids, shapes, dates):
+// no spaces or punctuation that free text, links or addresses need.
+const CODE = /^[\w.:+-]{0,48}$/, APP = /^[\d.]{1,16} \(\d{1,8}\)$/;
+export function plain(value, depth = 0) {
+  if (value === null || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'string') return CODE.test(value);
+  if (typeof value !== 'object' || depth > 7) return false;
+  if (Array.isArray(value)) return value.every(v => plain(v, depth + 1));
+  return Object.entries(value).every(([key, v]) => CODE.test(key) && plain(v, depth + 1));
+}
+
 export function clean(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
   if (record.schema !== 1 || typeof record.fixture !== 'string' || !/^[\w.:-]{1,80}$/.test(record.fixture)) return null;
@@ -17,6 +30,8 @@ export function clean(record) {
   // Keep only the known fields: nothing else the client might send reaches the public repo.
   const out = {};
   for (const key of KEYS) if (Object.hasOwn(record, key)) out[key] = record[key];
+  const { app, ...rest } = out;
+  if (app != null && !(typeof app === 'string' && APP.test(app)) || !plain(rest)) return null;
   return JSON.stringify(out).length <= MAX_RECORD ? out : null;
 }
 
@@ -31,12 +46,15 @@ export function accept(text) {
   return { records };
 }
 
-const DAILY_CAP = 20000, KEEP_DAYS = 30;
+const DAILY_CAP = 2000, KEEP_DAYS = 7;
+// Free plan limits this has to stay under: 500 MB per database (a record is about 33 KB, so
+// a full week at the cap is about 460 MB) and 10 ms of CPU per request (so an export page is
+// a few records, joined as text instead of parsed).
 let ready = false;
 async function setup(db) {
   if (ready) return;
   await db.prepare('CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY AUTOINCREMENT, received TEXT NOT NULL, body TEXT NOT NULL)').run();
-  // The daily cap counts today's rows: an index keeps that read small (free plan: 5M rows read/day).
+  // The daily cap reads today's first and last row through this index (free plan: 5M rows read/day).
   await db.prepare('CREATE INDEX IF NOT EXISTS records_received ON records (received)').run();
   ready = true;
 }
@@ -51,20 +69,23 @@ export default {
     if (request.method === 'GET' && url.pathname === '/health') return new Response('ok');
     if (request.method === 'GET' && url.pathname === '/v1/export') {
       const after = Math.max(0, Number.parseInt(url.searchParams.get('after') || '0', 10) || 0);
-      const limit = Math.min(500, Math.max(1, Number.parseInt(url.searchParams.get('limit') || '200', 10) || 200));
+      const limit = Math.min(20, Math.max(1, Number.parseInt(url.searchParams.get('limit') || '10', 10) || 10));
       const { results } = await env.DB.prepare('SELECT id, received, body FROM records WHERE id > ? ORDER BY id LIMIT ?').bind(after, limit).all();
-      return json({ records: results.map(r => ({ id: r.id, received: r.received, record: JSON.parse(r.body) })) });
+      // The stored body is already JSON.
+      const rows = results.map(r => `{"id":${r.id},"received":"${r.received}","record":${r.body}}`);
+      return new Response(`{"records":[${rows.join(',')}]}`, { headers: { 'content-type': 'application/json' } });
     }
     if (request.method !== 'POST' || url.pathname !== '/v1/simulations') return new Response('not found', { status: 404 });
     const day = new Date().toISOString().slice(0, 10);
-    const today = await env.DB.prepare('SELECT COUNT(*) AS n FROM records WHERE received = ?').bind(day).first();
+    const today = await env.DB.prepare(`SELECT (SELECT id FROM records WHERE received = ?1 ORDER BY id DESC LIMIT 1)
+      - (SELECT id FROM records WHERE received = ?1 ORDER BY id LIMIT 1) + 1 AS n`).bind(day).first();
     if ((today?.n ?? 0) >= DAILY_CAP) return new Response('full', { status: 503 });
     const result = accept(await request.text());
     if (result.error) return new Response(result.error, { status: result.status });
+    // Old rows were exported days ago. Deleted before the insert, so a full database recovers.
+    if (Math.random() < 0.05) await env.DB.prepare(`DELETE FROM records WHERE received < date('now', '-${KEEP_DAYS} days')`).run();
     const insert = env.DB.prepare('INSERT INTO records (received, body) VALUES (?, ?)');
     await env.DB.batch(result.records.map(r => insert.bind(day, JSON.stringify(r))));
-    // Old rows were exported long ago; keep the database small.
-    if (Math.random() < 0.02) await env.DB.prepare(`DELETE FROM records WHERE received < date('now', '-${KEEP_DAYS} days')`).run();
     return json({ stored: result.records.length });
   },
 };

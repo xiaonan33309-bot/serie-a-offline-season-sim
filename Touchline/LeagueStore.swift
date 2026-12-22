@@ -801,16 +801,40 @@ final class LeagueStore: ObservableObject {
     /// One parser for every player's lookup (realAbsence runs for each player of each squad).
     private static let isoDate=ISO8601DateFormatter()
     /// A published list says who is out now: it covers fixtures from a day before it was made
-    /// until the player's expected return, or ten days ahead when no return date is given.
+    /// until the player's expected return, or without one until `openAbsenceEnd`.
     func realAbsence(_ p:Player,kickoff:Double?)->(String,Double?)? {
         guard let file=availability,let e=file.players[p.id] ?? p.qid.flatMap({file.players[$0]}),
               e.status=="out" || e.status=="suspended",
               let made=Self.isoDate.date(from:file.generatedAt)?.timeIntervalSince1970 else{return nil}
         let until=e.until.flatMap{Self.isoDate.date(from:$0+"T00:00:00Z")?.timeIntervalSince1970}
         if let kickoff {
-            guard kickoff>=made-86400,kickoff<(until ?? made+10*86400) else{return nil}
+            guard kickoff>=made-86400,kickoff<(until ?? Self.openAbsenceEnd(made:made,club:p.club,fixtures:book?.fixtures ?? [])) else{return nil}
         }
         return (e.status=="suspended" ? "suspended":"injured",until)
+    }
+    /// How far an absence without a return date reaches: ten days after the list was made,
+    /// and always the club's next match, which can be further away over the winter or an
+    /// international break (a ban, above all, is served in that match). Never over 21 days.
+    static func openAbsenceEnd(made:Double,club:String,fixtures:[Fixture])->Double {
+        let next=fixtures.filter{($0.home==club || $0.away==club) && $0.status != "final"}
+            .compactMap(\.kickoff).filter{$0>made && $0<=made+21*86400}.min()
+        return max(made+10*86400,(next ?? 0)+1)
+    }
+    /// The club's players as they stand for its next match (real injuries and bans).
+    func currentSquad(_ club:String)->[Player] {
+        seasonSquad(club,before:upcomingFixtures(for:club,at:now).first?.id)
+    }
+    /// Whether a player from `currentSquad` can play: the reason he is out, a doubt from the
+    /// published list, or available. Unverified without a list from the last ten days.
+    func squadStatus(_ p:Player)->(text:String,out:Bool) {
+        if p.seasonAbsence != nil {return (seasonAbsenceText(p,l:self),true)}
+        guard p.availability=="unknown" else{return (health(p.availability),["out","suspended"].contains(p.availability))}
+        guard let file=availability,let made=Self.isoDate.date(from:file.generatedAt)?.timeIntervalSince1970,
+              now<made+10*86400 else{return (health("unknown"),false)}
+        let entry=file.players[p.id] ?? p.qid.flatMap{file.players[$0]}
+        let until=entry?.until.flatMap{Self.isoDate.date(from:$0+"T00:00:00Z")?.timeIntervalSince1970}
+        if entry?.status=="doubtful",now<(until ?? .infinity) {return (health("doubtful"),false)}
+        return (health("available"),false)
     }
     /// Bundled ratings, replaced by a newer downloaded copy.
     private(set) var playerRatings: PlayerRatingsFile?
@@ -941,6 +965,8 @@ final class LeagueStore: ObservableObject {
         let used=abandonedIDs.contains(f.id) || saved.contains{$0.id==f.id} || returnableMatches.contains{$0.id==f.id}
         return (try? vm?.call("Device","eligible",[try f.object(),now,used],as:String.self)) ?? "closed"
     }
+    /// The simulation was stopped with too few players: used up, but without a result.
+    func wasAbandoned(_ id:String)->Bool {abandonedIDs.contains(id)}
     private var seasonSquadCache:[String:[Player]]=[:]
     private struct SeasonEffect: Decodable {
         let seasonAbsence: String?
@@ -1259,7 +1285,7 @@ final class LeagueStore: ObservableObject {
                 issues.append(LineupIssue(id:id,player:names[id],reason:.left,starter:starter));return
             }
             let reason:LineupIssue.Reason?
-            if p.availability=="out" {reason = .injured}
+            if p.availability=="out" || p.seasonAbsence=="injured" {reason = .injured}
             else if p.availability=="suspended" || p.seasonAbsence != nil {reason = .suspended}
             else if p.en.isEmpty || !(p.number.map{(1...99).contains($0)} ?? false) {reason = .unregistered}
             else if !numbers.insert(p.number!).inserted {reason = .number}
@@ -1409,23 +1435,26 @@ final class LeagueStore: ObservableObject {
         try? db.set(Self.simShareQueueKey,queue)
         if simShare==nil {askSimShare=true}else{Task{await sendSharedSimulations()}}
     }
-    /// Sends up to ten queued records. Kept on network errors, server errors and rate limits;
-    /// dropped once stored or refused as invalid.
+    /// Sends the queued records, ten at a time, until none is left. Kept on network errors,
+    /// server errors and rate limits; dropped once stored or refused as invalid.
     func sendSharedSimulations() async {
-        guard simShare==true,!simShareSending,let url=Self.simShareEndpoint,let db else{return}
-        let batch=Array(((try? db.get(Self.simShareQueueKey,as:[String].self)) ?? []).prefix(10))
-        guard !batch.isEmpty else{return}
+        guard !simShareSending,let url=Self.simShareEndpoint,let db else{return}
         simShareSending=true;defer{simShareSending=false}
-        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20)
-        request.httpMethod="POST"
-        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
-        request.setValue("TouchlineFootball/0.1 (iOS; Serie A)",forHTTPHeaderField:"User-Agent")
-        request.httpBody=Data(("{\"records\":["+batch.joined(separator:",")+"]}").utf8)
-        guard let (_,raw)=try? await URLSession.shared.data(for:request),let status=(raw as? HTTPURLResponse)?.statusCode else{return}
-        guard (200..<300).contains(status) || ((400..<500).contains(status) && status != 429) else{return}
-        let sent=Set(batch)
-        let rest=((try? db.get(Self.simShareQueueKey,as:[String].self)) ?? []).filter{!sent.contains($0)}
-        try? db.set(Self.simShareQueueKey,rest)
+        while simShare==true {
+            let batch=Array(((try? db.get(Self.simShareQueueKey,as:[String].self)) ?? []).prefix(10))
+            guard !batch.isEmpty else{return}
+            var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20)
+            request.httpMethod="POST"
+            request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            request.setValue("TouchlineFootball/0.1 (iOS; Serie A)",forHTTPHeaderField:"User-Agent")
+            request.httpBody=Data(("{\"records\":["+batch.joined(separator:",")+"]}").utf8)
+            guard let (_,raw)=try? await URLSession.shared.data(for:request),let status=(raw as? HTTPURLResponse)?.statusCode else{return}
+            guard (200..<300).contains(status) || ((400..<500).contains(status) && status != 429) else{return}
+            let sent=Set(batch)
+            let rest=((try? db.get(Self.simShareQueueKey,as:[String].self)) ?? []).filter{!sent.contains($0)}
+            // A queue that cannot be saved would be sent again and again.
+            do {try db.set(Self.simShareQueueKey,rest)} catch {return}
+        }
     }
     /// Starts the season save again: every simulated result, unfinished simulation and
     /// abandoned attempt is deleted, so each fixture can be simulated once more. Real data,

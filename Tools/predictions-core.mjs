@@ -51,8 +51,8 @@ export function missingByClub(ratingInput,availability,kickoff){
     out[club]=list.sort((a,b)=>b.m-a.m).slice(0,11).reduce((a,p)=>{
       const e=availability.players[p.id]??(p.qid&&availability.players[p.qid]);
       if(!e||!['out','suspended'].includes(e.status))return a;
-      // Same rule as the app (LeagueStore.realAbsence): valid from a day before the list
-      // until the expected return, or ten days when none is given.
+      // Valid from a day before the list until the expected return, or ten days when none is
+      // given. (The app also covers the club's next match beyond that; a list here is hours old.)
       const until=e.until?Date.parse(e.until+'T00:00:00Z')/1000:made+10*86400;
       if(kickoff<made-86400||kickoff>=until)return a;
       return a+11*p.m/total;

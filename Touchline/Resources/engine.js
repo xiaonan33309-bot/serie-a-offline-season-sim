@@ -2372,7 +2372,7 @@ const ratingWeights={
   MF:{goals:1.1,assists:.75,keyPasses:.16,onTarget:.1,tackles:.09,interceptions:.08,clearances:.04,aerialWon:.03,recoveries:.03,dribbleAttempts:.04,concededOnPitch:-.15},
   FW:{goals:1.1,assists:.75,keyPasses:.17,onTarget:.16,tackles:.07,interceptions:.05,aerialWon:.06,recoveries:.03,dribbleAttempts:.06,crosses:.03,concededOnPitch:-.08}};
 const ratingCosts={ownGoals:-1,yellow:-.25,red:-1.3,fouls:-.05,offsides:-.05};
-const ratingUsual={GK:.37,DF:.25,MF:.61,FW:.49};
+const ratingUsual={GK:.37,DF:.25,MF:.61,FW:.73};
 const ratingDecisive=['goals','assists','red','ownGoals'];
 function ratingValue(row,role){
   const v=k=>Number.isFinite(row.stats?.[k])?row.stats[k]:0;let total=0;

@@ -259,7 +259,10 @@ test('five replacements and three non-interval windows are enforced by the engin
  const options=()=>t.bench.filter(id=>!t.squad[id].appeared&&t.squad[id].role!=='GK');
  for(let turn=0;turn<3;turn++){
    const count=turn<2?2:1,pairs=options().slice(0,count).map((id,index)=>({in:id,out:t.ids[1+index+turn*2]}));
-   Engine.tactics(s,side,'sub',pairs);Engine.advance(s,s.start+480*(turn+1));
+   Engine.tactics(s,side,'sub',pairs);
+   // The change waits for the next stoppage, whenever that comes.
+   let at=480*(turn+1);do Engine.advance(s,s.start+at);while(s.pending[side]&&(at+=60)<2600);
+   assert.equal(s.pending[side],null);assert.notEqual(s.phase,'break');
  }
  assert.equal(t.subs,5);assert.equal(t.windows,3);
  assert.throws(()=>Engine.tactics(s,side,'sub',[{out:t.ids[8],in:options()[0]}]),/subs/);

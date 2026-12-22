@@ -62,7 +62,7 @@ class Script{
     const line=(zc,x)=>sz+(zc-sz)/(px-sx)*(x-sx);
     if(this.kind==='goal'){
       // Goals go where he is not, inside the posts.
-      const way=z>kz?1:-1,options=[way,-way].map(w=>{let c=kz+w*(1.8+noise(seed,4)*1.1);const g=line(c,105),o=clamp(g,30.75,37.25);if(o!==g)c=sz+(o-sz)/(105-sx)*(px-sx);return c}),c=Math.abs(options[0]-kz)>1.6?options[0]:options.reduce((a,b)=>Math.abs(b-kz)>Math.abs(a-kz)?b:a);
+      const way=z>kz?1:-1,options=[way,-way].map(w=>{let c=kz+w*(1.8+noise(seed,4)*1.1);const g=line(c,105),o=clamp(g,31,37);if(o!==g)c=sz+(o-sz)/(105-sx)*(px-sx);return c}),c=Math.abs(options[0]-kz)>1.6?options[0]:options.reduce((a,b)=>Math.abs(b-kz)>Math.abs(a-kz)?b:a);
       let ex=106.5,ez=line(c,ex);if(Math.abs(ez-34)>3.55){ex=sx+(34+Math.sign(ez-34)*3.55-sz)/(ez-sz)*(ex-sx);ez=line(c,ex)}this.end=V3(Math.max(105.4,ex),h,ez);
     }else if(this.kind==='save')this.end=V3(px,h,kz+clamp(line(z,px)-kz+(noise(seed,5)-.5)*2.6,-2.6,2.6));
     else this.end=V3(108.5,h,z);
@@ -263,7 +263,7 @@ class Script{
     const own=raw[this.tracks.indexOf(this.shooter)],end=clamp(Math.round((this.release-from)/D),0,n),gone=q=>Math.hypot(q[0]-own[end][0],q[1]-own[end][1]);
     if(!this.scene||this.scene==='corner')this.tracks.map((t,k)=>[t,k]).filter(([t])=>t.side!==this.attack&&!t.keeper).sort((a,b)=>gone(raw[a[1]][end])-gone(raw[b[1]][end])).slice(0,2).forEach(([t,k],j)=>{
       const line=raw[k];if(gone(line[end])>(j?14:11))return;if(this.header&&!j)t.contest=true;
-      const lateral=line[end][1]<own[end][1]?-1:1,want=i=>{const o=own[Math.min(i,end)],x=104-o[0],z=34-o[1],l=Math.hypot(x,z)||1,d=this.header?(j?2.4:.62):j?5:2.1,s=(this.header?(j?1.8:.62):j?2.4:1)*lateral;return [o[0]+x/l*d-z/l*s*Math.sign(x||1),o[1]+z/l*d+x/l*s]};
+      const lateral=line[end][1]<own[end][1]?-1:1,want=i=>{const o=own[Math.min(i,end)],x=104-o[0],z=34-o[1],l=Math.hypot(x,z)||1,d=this.header?(j?2.4:.35):j?5:2.1,s=(this.header?(j?1.8:.95):j?2.4:1)*lateral;return [o[0]+x/l*d-z/l*s*Math.sign(x||1),o[1]+z/l*d+x/l*s]};
       const shift=line.map((q,i)=>{if(i>end)return null;const w=step(end-Math.round(3/D),end-Math.round((j?.6:1)/D),i)*(j?.55:.85),g=want(i);return [(g[0]-q[0])*w,(g[1]-q[1])*w]});
       for(let i=end+1;i<=n;i++){const w=1-step(end,end+44,i);shift[i]=[shift[end][0]*w,shift[end][1]*w]}
       for(let i=0;i<=n;i++){let x=0,y=0;for(let q=-5;q<=5;q++){const g=shift[clamp(i+q,0,n)];x+=g[0]/11;y+=g[1]/11}line[i]=[line[i][0]+x,line[i][1]+y]}
@@ -309,7 +309,7 @@ class Script{
       const jump=(name,peak,before,after,rate=1)=>acts.push({at:on(peak-before),end:on(peak+after),frame:L.apex[name]-before*L.fps*rate,rate,mirror:false,blend:5});
       if(t===this.shooter&&this.header)jump('16_03',this.release,.62,.6);
       // His marker goes up with him; a wall jumps together.
-      if(t.contest)jump('16_03',this.release+.05,.6,.6);if(t.wall)jump('16_03',this.release+.38+noise(t.number,4)*.06,.52,.55);
+      if(t.contest)jump('16_03',this.release+.12,.6,.6);if(t.wall)jump('16_03',this.release+.38+noise(t.number,4)*.06,.52,.55);
       // Two leaps of joy, fists up.
       for(const at of t.leaps??[])jump('13_39',at,.5,.55,1.1);
       t.track=L.follow(t.path,D,acts.sort((a,b)=>a.at-b.at));

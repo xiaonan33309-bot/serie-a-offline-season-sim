@@ -117,7 +117,7 @@ class Script{
     for(let i=0;i<=n;i++){
       const time=Math.max(this.begin,from+i*d),b=this.ball(time),c=this.ball(time+.3),near=step(this.release-1.8,this.release-.2,time),shot=step(this.release,this.arrive,time),me=this.at(this.shooter,time),after=step(this.arrive+.3,this.arrive+1,time);
       let gx=b.x+clamp((c.x-b.x)*1.6,-5,5)+lerp(1.5,3.5,near)*(1-shot),gz=lerp(b.z+clamp((c.z-b.z)*1.2,-4,4),34,lerp(.12,.2,near));
-      gx=Math.min(gx,103);if(this.kind==='goal'){gx=lerp(gx,me.x,after);gz=lerp(gz,me.z,after)}
+      gx=Math.min(gx,103);if(this.kind==='goal'||this.shooter.deeds.length){gx=lerp(gx,me.x,after);gz=lerp(gz,me.z,after)}
       // Metres of pitch across the picture.
       let gw=lerp(lerp(22,17.5,step(62,84,b.x)),13.5,near);const pull=lerp(7,16,shot);
       // Before a dead ball the picture holds taker, wall and goal; at a corner, flag and box.

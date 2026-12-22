@@ -10,7 +10,7 @@ const AHEAD=[5,10,18,27],SIZE=8+4+12+1,WEIGHT=[...AHEAD.flatMap((_,i)=>[[1.5,1.2
 export class Moves{
   constructor(buffer){
     const n=new Uint32Array(buffer,0,1)[0],head=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,4,n)));
-    this.bones=head.bones;this.fps=head.fps;this.width=head.width;this.kicks=head.kicks;this.getup=head.getup;this.apex=head.apex;this.dives=head.dives;this.data=new Int16Array(buffer,4+n);this.count=this.data.length/this.width;
+    this.bones=head.bones;this.fps=head.fps;this.width=head.width;this.kicks=head.kicks;this.getup=head.getup;this.apex=head.apex;this.dives=head.dives;this.moves=head.moves;this.pair=head.pair;this.data=new Int16Array(buffer,4+n);this.count=this.data.length/this.width;
     this.clips=new Map(head.clips.map(([name,from,length,kind])=>[name,{name,from,length,kind}]));this.clipOf=new Uint16Array(this.count);this.list=[...this.clips.values()];this.list.forEach((c,i)=>this.clipOf.fill(i,c.from,c.from+c.length));
     this.twin=this.bones.map(b=>this.bones.indexOf(b.startsWith('Left')?'Right'+b.slice(4):b.startsWith('Right')?'Left'+b.slice(5):b));
     this.index();

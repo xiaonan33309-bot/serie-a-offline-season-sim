@@ -93,10 +93,47 @@ low=[(0,S0),(.18,S1),
  (1.0,[1.85]+GR[1:]),(1.5,[1.9]+GR[1:])]
 T=np.arange(0,1.55,1/30)
 C['dive high']=np.array([pose(k) for k in spline(high,T)]);C['dive low']=np.array([pose(k) for k in spline(low,T)])
+def part(a,f,far=1.):
+    # The pose between two captured frames.
+    i=int(f);j=min(i+1,len(a)-1);k=f-i;b=a[j].copy();o=a[i].copy()
+    for q in range(3,len(o),4):
+        if o[q:q+4]@b[q:q+4]<0:b[q:q+4]*=-1
+        o[q:q+4]=o[q:q+4]*(1-k)+b[q:q+4]*k;o[q:q+4]/=np.linalg.norm(o[q:q+4])
+    o[:3]=o[:3]*(1-k)+b[:3]*k;return o
+def mix(x,y,k):return part(np.stack([x,y,y]),k)
+def aim(r,b,to,way,w):
+    # Turns one bone so that the next joint lies the given way, as far as w says.
+    P,Q=fk(r[None]);v=P[to][0]-P[b][0];v/=np.linalg.norm(v);way=way/np.linalg.norm(way);c=np.cross(v,way);q=np.append(c,1+v@way);q/=np.linalg.norm(q);z=np.array([0,0,0,1.]);q=z*(1-w)+q*w;q/=np.linalg.norm(q)
+    p=Q[R['parent'][b]][0];i=3+4*B.index(b);r=r.copy();r[i:i+4]=qm(inv(p),qm(q,Q[b][0]));return r
+def slide():
+    # A sliding tackle out of real pieces: the last stride of a run, down on the hip with one leg
+    # out in front (a man coming out of a roll passes through exactly that), then up and running again.
+    a=C['128_11'];out=[];x=0.;d=a[90,[0,2]]-a[0,[0,2]];d/=np.linalg.norm(d);down=a[35,[0,2]].copy()
+    n=len(a);T0,T1=.24,.95
+    for i in range(int((T1+(n-1-38)/30)*30)):
+        t=i/30
+        if t<T0:k=t/T0;k=k*k*(3-2*k);r=mix(part(a,min(5,t*30*.6)),part(a,34.5),k)
+        elif t<T1:r=part(a,34.5+3.5*((t-T0)/(T1-T0))**2)
+        else:r=part(a,38+(t-T1)*30)
+        # The leg that goes for the ball is stretched along the grass, the arm on that side out for balance.
+        w=min(1,max(0,(t-.06)/.2))*min(1,max(0,(T1+.1-t)/.3));w=w*w*(3-2*w);f=np.array([d[0],0,d[1]]);o=np.array([f[2],0,-f[0]])*(1 if LEAD=='LeftLeg' else -1);u=np.array([0,1.,0]);e=LEAD[:-3]
+        r=aim(r,e+'UpLeg',e+'Leg',f+o*.22-u*.02,w);r=aim(r,e+'Leg',e+'Foot',f+o*.05-u*.12,w);r=aim(r,e+'Foot',e+'ToeBase',f*.75+u*.6+o*.1,w*.7)
+        r=aim(r,e+'Arm',e+'ForeArm',o*.9+f*.25-u*.25,w*.85);r=aim(r,e+'ForeArm',e+'Hand',o*.55+f*.7+u*.1,w*.85)
+        v=5.6 if t<T0 else 5.6-4.2*((t-T0)/(T1-T0))
+        if t<T1:x+=v/30;r[[0,2]]=down+d*x
+        else:r[[0,2]]=r[[0,2]]-part(a,38)[[0,2]]+down+d*x
+        out.append(r)
+    return np.array(out)
+def lead():
+    P,_=fk(C['128_11'][35:36]);return 'LeftLeg' if P['LeftFoot'][0][1]>P['RightFoot'][0][1] else 'RightLeg'
+LEAD=lead();C['slide']=slide()
 if __name__=='__main__':
-    loco='09_01 09_02 09_03 09_06 16_08 16_57 16_35 16_36 16_37 16_38 16_39 16_40 16_41 16_42 16_43 16_44 16_48 16_49 16_50 16_51 16_52 16_53 16_54 16_55 16_11 16_13 16_17 16_19 16_15 16_33 35_17 35_19 102_01 102_02 102_03 102_04 102_05 102_08 102_10 102_18 102_19 102_22 102_23 102_24 102_25 102_26 102_27 102_28 102_30 102_31 102_32 102_33 104_04 104_06 104_08 104_09 104_10 104_53 104_54 104_55 104_56 104_57 127_03 127_04 127_05 127_06 127_09 127_11 127_13 127_14 127_15 127_16 127_17 127_18 127_19 127_20 128_02 128_03 128_05 128_06 141_01 141_20 141_31 141_32 141_33 143_01 143_02 143_03 143_04 143_39 143_40 139_02 139_12 38_03'.split()
-    act=['10_01','10_02','10_03','10_05','10_06','11_01','16_03','13_39','140_03','140_04','139_16','dive high','dive low']
-    trim={'141_33':(0,6),'143_39':(0,5),'143_40':(0,5),'139_02':(1,6),'140_03':(1,8.4),'140_04':(1.2,9)}
+    loco='09_01 09_02 09_03 09_06 16_08 16_57 16_35 16_36 16_37 16_38 16_39 16_40 16_41 16_42 16_43 16_44 16_48 16_49 16_50 16_51 16_52 16_53 16_54 16_55 16_11 16_13 16_17 16_19 16_15 16_33 35_17 35_19 102_01 102_02 102_03 102_04 102_05 102_08 102_10 102_18 102_19 102_22 102_23 102_24 102_25 102_26 102_27 102_28 102_30 102_31 102_32 102_33 104_04 104_06 104_08 104_09 104_10 104_53 104_54 104_55 104_56 104_57 127_03 127_04 127_05 127_06 127_09 127_11 127_13 127_14 127_15 127_16 127_17 127_18 127_19 127_20 128_02 128_03 128_05 128_06 141_01 141_20 141_31 141_32 141_33 143_01 143_02 143_03 143_04 143_39 143_40 139_02 139_12 38_03 Rushed_FR Rushed_BR Rushed_SR OnToesCrouched_FR OnToesCrouched_BR OnToesCrouched_SR OnToesCrouched_ID Neutral_SR'.split()
+    act=['10_01','10_02','10_03','10_05','10_06','11_01','16_03','13_39','113_08','dive high','dive low','slide','128_11','127_23','124_06','127_21','18_05','19_05']
+    trim={'141_33':(0,6),'143_39':(0,5),'143_40':(0,5),'139_02':(1,6),'113_08':(9.9,14.4),
+          'Rushed_FR':(3.3,20),'Rushed_BR':(3.3,16),'Rushed_SR':(2,16),'OnToesCrouched_FR':(3.3,12),'OnToesCrouched_BR':(3.3,16),'OnToesCrouched_SR':(3.3,18),'OnToesCrouched_ID':(0,3),'Neutral_SR':(3.3,12),'124_06':(1.6,5.3),'18_05':(.4,3.6),'19_05':(.4,3.6)}
+    # Moves over the ground: the body has no clear front there, so the way he travels is his heading.
+    roll=['slide','128_11','127_23']
     rows=[];index=[]
     for n in [x for x in loco+act if x in C]:
         a=C[n].copy()
@@ -110,18 +147,20 @@ if __name__=='__main__':
                 if q[k]@q[k-1]<0:q[k]*=-1
         P,Q=fk(a);ankle=np.minimum(P['LeftFoot'][:,1],P['RightFoot'][:,1])
         if 'dive' not in n:
-            if n in('140_03','140_04','139_16'):floor=np.median(ankle[-20:])-.09
+            if n in('113_08',):floor=np.median(ankle[-20:])-.09
+            elif n in roll:floor=0
             else:floor=np.percentile(ankle,8)-.088
-            if n in('140_03','140_04','139_16'):
+            if n in('113_08',) or n in roll:
                 # Some part of him is always on the grass.
                 k=np.min([P[b][:,1]-(.12 if b in('Hips','Spine','Spine1','Spine2','Head') else .085 if 'Foot' in b else .06) for b in P if 'End' not in b],0);floor=g(k,.12)
             a[:,1]-=floor
             for j in P:P[j][:,1]-=floor
-        lying=n in('140_03','140_04','139_16') or 'dive' in n
+        lying=n in('113_08',) or 'dive' in n
         def yaw(q,v):f=qr(q,v);return np.arctan2(f[:,0],f[:,2])
         w=qm(Q['Hips'],np.broadcast_to(inv(Q0['Hips'][0]),Q['Hips'].shape));c=qm(Q['Spine2'],np.broadcast_to(inv(Q0['Spine2'][0]),w.shape))
         f=qr(w,[0,0,1.])*.6+qr(c,[0,0,1.])*.4;h=np.unwrap(np.arctan2(f[:,0],f[:,2]))
         if lying:h=np.zeros(len(a));rx,rz=(a[:,0]*0,a[:,2]*0)
+        elif n in roll:h=0*h+np.arctan2(a[-1,0]-a[0,0],a[-1,2]-a[0,2]);rx,rz=g(a[:,0],.16),g(a[:,2],.16)
         else:h=g(h,.12);rx,rz=g(a[:,0],.16),g(a[:,2],.16)
         s,co=np.sin(h),np.cos(h)
         loc=lambda p:np.stack([(p[:,0]-rx)*co-(p[:,2]-rz)*s,p[:,1],(p[:,0]-rx)*s+(p[:,2]-rz)*co],1)
@@ -147,16 +186,19 @@ if __name__=='__main__':
     # Getting up starts from the captured pose nearest to the end of a dive.
     mirrorq=lambda a:np.concatenate([a[...,:1]*[-1],a[...,1:2],a[...,2:3]]+[a[...,3+4*(B.index(b.replace('Left','~').replace('Right','Left').replace('~','Right'))):7+4*(B.index(b.replace('Left','~').replace('Right','Left').replace('~','Right')))]*[1,-1,-1,1] for b in B],-1)
     _,E=fk(C['dive low'][-1:]);best=(9e9,)
-    for n in('140_03','140_04','139_16'):
+    for n in('113_08',):
         a=C[n];o=int(trim.get(n,(0,0))[0]*30)
         for m in(0,1):
             _,G=fk(mirrorq(a) if m else a)
-            for f in range(o,min(len(a),o+75),3):
+            for f in range(o,min(len(a),o+24),3):
                 for y in np.arange(0,2*np.pi,.2):
                     u=np.array([0,np.sin(y/2),0,np.cos(y/2)]);e=sum(w*(1-abs((qm(u,G[b][f])*E[b][0]).sum())) for b,w in(('Hips',3),('Spine2',3),('Head',1),('LeftUpLeg',1),('RightUpLeg',1),('LeftLeg',1),('RightLeg',1),('LeftArm',.6),('RightArm',.6)))
                     if e<best[0]:best=(e,n,starts[n][0]+f-o,m,round(float(y),2),starts[n][0]+starts[n][1]-1)
-    print('getup',best);apex={n:int(starts[n][0]+C[n][:,1].argmax()) for n in('16_03','13_39')}
+    # Where the man whose shirt is pulled stands, seen from the man who pulls it.
+    o=int(trim['18_05'][0]*30);ra=rows[[x[0] for x in index].index('18_05')][0];rb=rows[[x[0] for x in index].index('19_05')][0]
+    w=[np.array([g(C[n][o:int(trim[n][1]*30),0],.16)[0],g(C[n][o:int(trim[n][1]*30),2],.16)[0]]) for n in('18_05','19_05')];e=w[1]-w[0];pair=[round(float(v),3) for v in(e[0]*np.cos(ra[2])-e[1]*np.sin(ra[2]),e[0]*np.sin(ra[2])+e[1]*np.cos(ra[2]),rb[2]-ra[2])];print('pair',pair)
+    print('getup',best);apex={n:int(starts[n][0]+C[n][:,1].argmax()) for n in('16_03','13_39','127_21')};apex['124_06']=int(starts['124_06'][0]+C['124_06'][48:159,1].argmax())
     M=np.concatenate(rows);print(M.shape,np.abs(M).max(0)[:12].round(2))
     scale=np.array([1000]*2+[2000]+[4000]*9+[32767]*(M.shape[1]-12));Z=np.clip(np.round(M*scale),-32767,32767).astype('<i2')
-    head=json.dumps({'bones':B,'fps':30,'width':M.shape[1],'clips':index,'kicks':kicks,'getup':best[2:],'apex':apex,'dives':[starts['dive low'][0],starts['dive high'][0]]}).encode();head+=b' '*((4-len(head)%4)%4)
+    head=json.dumps({'bones':B,'fps':30,'width':M.shape[1],'clips':index,'kicks':kicks,'getup':best[2:],'apex':apex,'pair':pair,'moves':{n:list(starts[n]) for n in('slide','128_11','127_23','18_05','19_05')},'dives':[starts['dive low'][0],starts['dive high'][0]]}).encode();head+=b' '*((4-len(head)%4)%4)
     open(sys.argv[2],'wb').write(np.uint32(len(head)).tobytes()+head+Z.tobytes());print(len(Z.tobytes())/1e6,'MB')

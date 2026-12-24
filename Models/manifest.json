@@ -24,5 +24,14 @@
   "requires": 11,
   "path": "Models/policy-18.json",
   "sha256": "e97798fbdd0912ab35b235c0c1731d45eef2d58d5a2130b3d0bcade5420806f2"
+ },
+ "film": {
+  "format": 1,
+  "moves": {
+   "version": 1,
+   "requires": 1,
+   "path": "Models/film-moves-1.bin",
+   "sha256": "1a2997c1578909f4359038acdd5d1fa6b79adaf65f64727d93d05410770819c3"
+  }
  }
 }

@@ -2662,6 +2662,8 @@ function withPolicy(base,policy){
   if(policy.movement!==undefined){
     const {tune,...rows}=policy.movement??{};if(!base.movementModel)return null;
     const laid=laidOver(base.movementModel,rows,20);if(!laid)return null;
+    // Shares of the variation: outside 0..1 their square roots would leave the players without a place.
+    const spread=laid.variation;if(spread&&(['shared','persist'].some(k=>!(spread[k]>=0&&spread[k]<=1))||!(spread.scale>=0)))return null;
     if(tune!==undefined&&!(tune&&typeof tune==='object'&&Object.entries(tune).every(([k,v])=>{const b=tuneBounds[k];return b&&typeof v==='number'&&v>=b[0]&&v<=b[1]})))return null;
     l11.movementModel={...laid,...(tune?{tune:{...tune}}:{})};
   }

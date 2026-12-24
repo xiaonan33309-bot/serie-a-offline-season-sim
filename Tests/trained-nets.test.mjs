@@ -58,7 +58,7 @@ test('a file that is not a sound net is refused',()=>{
 test('movement, decision and shape numbers are laid over the bundled ones only where they fit',()=>{
   const m=model.movementModel,merged=Engine.withPolicy(base,policy({movement:{variation:{...m.variation,scale:.5},tune:{cap:8.5}},decisions:{pass:{scale:1.1}}}));
   assert.equal(merged.movementModel.variation.scale,.5);assert.equal(merged.movementModel.tune.cap,8.5);assert.deepEqual(merged.movementModel.attack,m.attack);assert.equal(merged.decisionModel.pass.scale,1.1);assert.deepEqual(merged.decisionModel.shot,model.decisionModel.shot);
-  for(const bad of [{movement:{tune:{cap:30}}},{movement:{unknown:1}},{movement:{variation:{scale:'1'}}},{movement:{attack:{ST:[1]}}},{decisions:{live:0}},{decisions:{pass:{scale:null}}},{shapes:{goals:{'4-4-2':50}}}])assert.equal(Engine.withPolicy(base,policy(bad)),null,JSON.stringify(bad));
+  for(const bad of [{movement:{tune:{cap:30}}},{movement:{unknown:1}},{movement:{variation:{scale:'1'}}},{movement:{variation:{shared:1.2}}},{movement:{variation:{shared:-.1}}},{movement:{variation:{persist:1.2}}},{movement:{variation:{persist:-.1}}},{movement:{variation:{scale:-1}}},{movement:{attack:{ST:[1]}}},{decisions:{live:0}},{decisions:{pass:{scale:null}}},{shapes:{goals:{'4-4-2':50}}}])assert.equal(Engine.withPolicy(base,policy(bad)),null,JSON.stringify(bad));
 });
 test('a match plays on with the nets it began with, and the same way after a restart',()=>{
   const n=nets('m'),merged=Engine.withPolicy(base,policy({nets:n}));assert.ok(merged);

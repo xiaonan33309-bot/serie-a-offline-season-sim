@@ -766,7 +766,7 @@ class Script{
       t.track=L.follow(t.path,D,acts.sort((a,b)=>a.at-b.at),t.number??0);
       if(L.body&&(!t.keeper||L.body.use.keeper))L.body.along(t.path,D,t.track,acts,this.about(t,D));
       // Who speeds up leans into it, who runs a bend leans inwards. The captured moves have some of that already, the plain stride none.
-      const T=t.track.map((k,i)=>{const p=t.path[i],a=t.path[Math.max(0,i-4)],b=t.path[Math.min(t.path.length-1,i+4)],s=Math.sin(p.heading),c=Math.cos(p.heading),x=(b.vx-a.vx)/.4,z=(b.vz-a.vz)/.4,w=k.act||t.keeper?0:step(1.6,3.6,p.pace)*(k.run?1:.35)/9.81;const side=x*c-z*s,fro=x*s+z*c;return [clamp(side*w*.8,-.3,.3),clamp(fro*w*.6,-.14,.2),k.act||t.keeper||p.style?0:clamp(side/6,-1,1)*step(1,2.6,p.pace),k.act||t.keeper||p.style?0:step(2,6,-fro)*step(.8,2.4,p.pace),p.ready??0,k.run||t.keeper||p.style||t.deeds.some(d=>i>=d.at-4&&i<=d.end+4)?0:k.act?.6:lerp(.55,1,step(.4,1.2,p.pace))]});
+      const T=t.track.map((k,i)=>{const p=t.path[i],a=t.path[Math.max(0,i-4)],b=t.path[Math.min(t.path.length-1,i+4)],s=Math.sin(p.heading),c=Math.cos(p.heading),x=(b.vx-a.vx)/.4,z=(b.vz-a.vz)/.4,runs=k.run||k.learned&&p.pace>1.6,w=k.act||t.keeper?0:step(1.6,3.6,p.pace)*(runs?1:.35)/9.81;const side=x*c-z*s,fro=x*s+z*c;return [clamp(side*w*.8,-.3,.3),clamp(fro*w*.6,-.14,.2),k.act||t.keeper||p.style?0:clamp(side/6,-1,1)*step(1,2.6,p.pace),k.act||t.keeper||p.style?0:step(2,6,-fro)*step(.8,2.4,p.pace),p.ready??0,runs||t.keeper||p.style||t.deeds.some(d=>i>=d.at-4&&i<=d.end+4)?0:k.act?.6:lerp(.55,1,step(.4,1.2,p.pace))]});
       t.tilt=T.map((_,i)=>{const o=[0,0,0,0,0,0];let sum=0;for(let j=-6;j<=6;j++){const w=Math.exp(-j*j/14),v=T[clamp(i+j,0,T.length-1)];for(let c=0;c<6;c++)o[c]+=v[c]*w;sum+=w}return o.map(v=>v/sum)});
     }
     this.touches();this.guard();
@@ -1204,7 +1204,7 @@ m.material.onBeforeCompile=c=>{c.uniforms.up=this.roar;c.uniforms.clock=this.flu
     for(const [bone,rest] of p.undo.splice(0).reverse())bone.quaternion.copy(rest);
     // Trunk and arms flow from one captured move into the next: each angle is taken over a tenth of a second around now.
     if(!this.legsOnly){
-      const u=(time-S.begin)/.05,up=this.upper??=L.bones.map((n,i)=>/Hips|Leg|Foot|Toe/.test(n)?-1:i).filter(i=>i>=0),sum=p.flow??=L.bones.map(()=>new T.Quaternion()),swing=p.t.track[clamp(Math.floor(u),0,p.t.track.length-1)].run?/Arm|Hand|Shoulder/:null;for(const i of up)sum[i].copy(b.q[i]);
+      const u=(time-S.begin)/.05,up=this.upper??=L.bones.map((n,i)=>/Hips|Leg|Foot|Toe/.test(n)?-1:i).filter(i=>i>=0),sum=p.flow??=L.bones.map(()=>new T.Quaternion()),now=p.t.track[clamp(Math.floor(u),0,p.t.track.length-1)],swing=now.run||now.learned?/Arm|Hand|Shoulder/:null;for(const i of up)sum[i].copy(b.q[i]);
       for(const [d,w] of [[-1.7,.33],[-.85,.75],[.85,.75],[1.7,.33]]){const o=L.at(p.t.track,Math.max(0,u+d),p.body1??={});for(const i of up){const a=sum[i],q=o.q[i],k=(a.x*q.x+a.y*q.y+a.z*q.z+a.w*q.w<0?-1:1)*w;a.set(a.x+q.x*k,a.y+q.y*k,a.z+q.z*k,a.w+q.w*k)}}
       // The swing of the arms at a run is as filmed; averaged, it would shrink.
       for(const i of up)if(!swing?.test(L.bones[i]))b.q[i].copy(sum[i]).normalize();

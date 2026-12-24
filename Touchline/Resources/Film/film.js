@@ -180,7 +180,8 @@ class Script{
     const mid=[(s.from[0]+s.to[0])/2,(s.from[1]+s.to[1])/2],K=[clamp(mid[0],22,84),clamp(mid[1],6,62)];
     // Along the line rather than off the pitch.
     u[1]=clamp(u[1],(5-K[1])/12,(63-K[1])/12);const d=Math.hypot(...u);u=u.map(v=>v/d);const lat=[-u[1],u[0]],end=q=>{const z=K[1]+u[1]*12+lat[1]*q*4;return Math.max(0,5-z)+Math.max(0,z-63)};
-    const side=end(1)!==end(-1)?end(1)<end(-1)?1:-1:noise(e.id*3.1,me.number??1)<.5?1:-1;
+    // He goes past on the side of the camera, so that the man he beats never hides ball and boots.
+    const side=end(1)!==end(-1)?end(1)<end(-1)?1:-1:-1;
     this.scene='skill';this.header=false;this.kind='carry';const kind=TRICKS[e.trick]??TRICKS.stepover;this.skill={...kind,him_:kind.him,name:e.trick,at:T0,K,u,lat,side,him};if(kind.hold){this.skill.first0=kind.first;this.skill.ball=[[...kind.first,.11],...kind.hold.map(q=>[...q,.11])]}him.beaten=true;
     this.start=V3(K[0]+u[0]*.6,.11,K[1]+u[1]*.6);this.end=V3(K[0]+u[0]*14,.11,K[1]+u[1]*14);this.begin=T0-2.5;this.release=T0+2.6;this.flight=.6;this.arrive=this.meet=this.release+.6;this.curl=this.rise=0;this.plane=104;this.post=[103.6,34+clamp((K[1]-34)*.1,-2,2)];
     this.moves=[{begin:this.begin,release:this.release,land:this.release,end:this.arrive,from:s.from,to:s.to,source:me.id,receiver:me.id}];

@@ -86,6 +86,15 @@ final class Runtime {
         }
         return deadlines
     }
+    /// Plays the rest of the season out thousands of times, away from the main thread.
+    nonisolated static func seasonOdds(_ input:Data) throws -> SeasonOdds {
+        guard let js=JSContext() else{throw GameError.message("javascript")}
+        js.evaluateScript(try resource("season-odds","js"))
+        guard js.exception==nil,let api=js.objectForKeyedSubscript("SeasonOdds"),
+              let result=api.invokeMethod("run",withArguments:[String(decoding:input,as:UTF8.self)]),
+              js.exception==nil,let text=result.toString() else{throw GameError.message("engine")}
+        return try JSONDecoder().decode(SeasonOdds.self,from:Data(text.utf8))
+    }
     private func check() throws {
         if let error=context.exception { let message=error.toString() ?? "engine"; context.exception=nil; throw GameError.message(message.replacingOccurrences(of:"Error: ",with:"")) }
     }

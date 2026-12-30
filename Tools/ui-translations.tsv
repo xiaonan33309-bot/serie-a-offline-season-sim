@@ -1055,3 +1055,19 @@ Ratings · converted from the average of Italian press marks	Notes · converties
 Average rating	Note moyenne	Durchschnittsnote	Nota media	Voto medio	Nota média	평균 평점
 Rating {0}	Note {0}	Note {0}	Nota {0}	Voto {0}	Nota {0}	평점 {0}
 Match ratings	Notes du match	Spielnoten	Notas del partido	Voti della partita	Notas da partida	경기 평점
+Champions	Champion	Meister	Campeón	Campione	Campeão	우승
+Top four	Top 4	Top 4	Entre los cuatro primeros	Prime quattro	Top 4	4위 이내
+Top six	Top 6	Top 6	Entre los seis primeros	Prime sei	Top 6	6위 이내
+Relegated	Relégué	Abstieg	Descenso	Retrocessa	Rebaixado	강등
+Chance of each place	Probabilité de chaque place	Chance auf jeden Platz	Probabilidad de cada puesto	Probabilità di ogni posizione	Chance de cada posição	순위별 확률
+Place	Place	Platz	Puesto	Posizione	Posição	순위
+Chance	Probabilité	Chance	Probabilidad	Probabilità	Chance	확률
+Points range	Fourchette de points	Punktespanne	Rango de puntos	Intervallo di punti	Faixa de pontos	승점 범위
+Season odds	Probabilités de la saison	Saisonchancen	Probabilidades de la temporada	Probabilità della stagione	Probabilidades da temporada	시즌 확률
+The remaining matches are played out {0} times from the forecasts and ranked by Serie A rules (head-to-head first; play-offs for the title and survival). Points range: about four times in five.	Les matchs restants sont joués {0} fois à partir des prévisions et classés selon les règles de la Serie A (confrontations directes d'abord ; barrages pour le titre et le maintien). Fourchette de points : environ quatre fois sur cinq.	Die restlichen Spiele werden {0}-mal anhand der Prognosen durchgespielt und nach den Regeln der Serie A gewertet (zuerst der direkte Vergleich; Entscheidungsspiele um Titel und Klassenerhalt). Punktespanne: in etwa vier von fünf Fällen.	Los partidos restantes se juegan {0} veces a partir de los pronósticos y se clasifican según las reglas de la Serie A (primero los enfrentamientos directos; desempates por el título y la permanencia). Rango de puntos: unas cuatro de cada cinco veces.	Le partite restanti vengono giocate {0} volte in base ai pronostici e ordinate secondo le regole della Serie A (prima gli scontri diretti; spareggi per scudetto e salvezza). Intervallo di punti: circa quattro volte su cinque.	Os jogos restantes são disputados {0} vezes a partir das previsões e classificados pelas regras da Serie A (primeiro o confronto direto; desempates pelo título e pela permanência). Faixa de pontos: cerca de quatro em cada cinco vezes.	남은 경기를 예측에 따라 {0}번 치러 보고 세리에 A 규정으로 순위를 매깁니다(상대 전적 우선, 우승과 잔류는 플레이오프). 승점 범위에는 다섯 번 중 약 네 번이 들어갑니다.
+Playing out the season…	Simulation de la saison…	Saison wird durchgespielt…	Simulando la temporada…	Simulazione della stagione…	Simulando a temporada…	시즌을 계산하는 중…
+Chance of meeting the target after playing {0}	Probabilité d'atteindre l'objectif après le match contre {0}	Chance auf das Saisonziel nach dem Spiel gegen {0}	Probabilidad de cumplir el objetivo tras jugar contra {0}	Probabilità di centrare l'obiettivo dopo la partita contro {0}	Chance de cumprir a meta depois de jogar contra {0}	{0}전 이후 목표 달성 확률
+If won	Victoire	Bei Sieg	Si gana	Se vince	Se vencer	이기면
+If drawn	Match nul	Bei Remis	Si empata	Se pareggia	Se empatar	비기면
+If lost	Défaite	Bei Niederlage	Si pierde	Se perde	Se perder	지면
+{0}–{1} pts	{0}–{1} pts	{0}–{1} Pkt.	{0}–{1} pts	{0}–{1} pti	{0}–{1} pts	승점 {0}–{1}

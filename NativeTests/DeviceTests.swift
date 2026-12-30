@@ -46,6 +46,25 @@ final class DeviceTests:XCTestCase {
         XCTAssertEqual(SeasonObjective(target:17,expected:16,projected:20,projectedPoints:25).status,.behind)
     }
 
+    @MainActor func testSeasonOddsPlayOutTheRestOfTheSeasonOffTheMainThread() async throws {
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
+        defer{try? FileManager.default.removeItem(at:url)}
+        let store=LeagueStore(databaseURL:url);store.boot()
+        let input=try XCTUnwrap(store.seasonOddsInput(for:"INT"))
+        let odds=try await Task.detached{try Runtime.seasonOdds(input)}.value
+        XCTAssertEqual(odds.clubs.count,20)
+        XCTAssertEqual(odds.clubs.reduce(0){$0+$1.top(4)},4,accuracy:1e-6)
+        XCTAssertEqual(odds.clubs.reduce(0){$0+$1.relegated},3,accuracy:1e-6)
+        let inter=try XCTUnwrap(odds.club("INT"))
+        XCTAssertLessThanOrEqual(inter.low,inter.high)
+        let chances=odds.chances("INT",top:1)
+        XCTAssertEqual(chances.count,3)
+        if let win=chances[0],let loss=chances[2] {XCTAssertGreaterThan(win,loss)}
+        let key=store.seasonOddsKey(for:"INT"),next=try XCTUnwrap(odds.swing)
+        store.saved=[SavedMatch(id:next.fixture,start:1,score:[1,0])]
+        XCTAssertNotEqual(store.seasonOddsKey(for:"INT"),key)
+    }
+
     func testLeagueZonesMarkEuropeanAndRelegationPlaces() {
         XCTAssertEqual((1...20).map { LeagueZone(rank: $0) }.map { zone -> String in
             switch zone {

@@ -625,6 +625,33 @@ struct SeasonOutlook: Codable, Equatable {
     let forecasts:[String:MatchForecast]
     let table:[ClubRating]
 }
+/// Where each club finishes over thousands of played-out seasons (season-odds.js).
+struct SeasonOdds: Codable, Equatable {
+    struct Club: Codable, Equatable {
+        let club:String
+        let places:[Double]
+        let points:Double
+        let low,high:Int
+        /// Chance of finishing in `place` or higher.
+        func top(_ place:Int)->Double {places.prefix(place).reduce(0,+)}
+        var relegated:Double {places.count>3 ? places.suffix(3).reduce(0,+) : 0}
+    }
+    struct Result: Codable, Equatable {let share:Double;let home,away:[Double]}
+    struct Swing: Codable, Equatable {let fixture,home,away:String;let results:[Result]}
+    let runs,left:Int
+    let clubs:[Club]
+    var swing:Swing?
+    func club(_ id:String)->Club? {clubs.first{$0.club==id}}
+    /// Chance of finishing in `place` or higher after the club wins, draws or loses its next
+    /// match; nil where too few of the seasons went that way to say.
+    func chances(_ id:String,top place:Int)->[Double?] {
+        guard let swing,swing.results.count==3,swing.home==id || swing.away==id else{return []}
+        let results=swing.home==id ? swing.results : swing.results.reversed()
+        return results.map{r in
+            Int((r.share*Double(runs)).rounded())<50 ? nil : (swing.home==id ? r.home : r.away).prefix(place).reduce(0,+)
+        }
+    }
+}
 struct Standing: Codable, Identifiable {
     let club: String
     let rank: Int

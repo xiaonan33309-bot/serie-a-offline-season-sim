@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 // The club overview on the Matchday tab: a few tiles that each answer one question
@@ -68,6 +69,36 @@ extension LeagueStore {
         }
         return table.map { ProjectedRow(club: $0.club, points: points[$0.club] ?? 0, current: $0.pts ?? 0) }
             .sorted { ($0.points, $0.current, $1.club) > ($1.points, $1.current, $0.club) }
+    }
+
+    /// Input of season-odds.js: the season so far (simulated scores count as played), the
+    /// forecast goals of every match still to come, and the club's next match to watch.
+    func seasonOddsInput(for club: String) throws -> Data? {
+        guard let book, let outlook, !outlook.table.isEmpty else { return nil }
+        let scores = Dictionary(saved.map { ($0.id, $0.score) }, uniquingKeysWith: { _, last in last })
+        var played: [Payload] = [], left: [Payload] = [], open: [Fixture] = []
+        for f in book.fixtures {
+            if let score = scores[f.id] ?? (f.status == "final" ? f.score : nil), score.count == 2 {
+                played.append(["home": f.home, "away": f.away, "score": score])
+            } else {
+                let goals = forecast(f.id)?.goals ?? []
+                left.append(["id": f.id, "home": f.home, "away": f.away, "goals": goals.count == 2 ? goals : [1.45, 1.2]])
+                if f.home == club || f.away == club { open.append(f) }
+            }
+        }
+        var input: Payload = ["clubs": outlook.table.map { ["id": $0.club, "goalsFor": $0.goalsFor, "goalsAgainst": $0.goalsAgainst] as Payload },
+                              "played": played, "left": left]
+        if let next = open.min(by: { ($0.day, $0.round) < ($1.day, $1.round) }) { input["watch"] = next.id }
+        return try JSONSerialization.data(withJSONObject: input, options: .sortedKeys)
+    }
+
+    /// Changes whenever a score or the forecast behind the odds does.
+    func seasonOddsKey(for club: String) -> Int {
+        var hash = Hasher()
+        hash.combine(club); hash.combine(outlook?.through); hash.combine(outlook?.table.map(\.rating))
+        for match in saved { hash.combine(match.id); hash.combine(match.score) }
+        for f in book?.fixtures ?? [] { hash.combine(f.status); hash.combine(f.score); hash.combine(f.day) }
+        return hash.finalize()
     }
 
     func seasonObjective(for club: String) -> SeasonObjective? {
@@ -272,6 +303,8 @@ private struct SeasonTablePage: View {
 struct SeasonObjectiveView: View {
     @EnvironmentObject private var l: LeagueStore
     let club: Club
+    @State private var odds: SeasonOdds?
+    @State private var oddsFailed = false
     var body: some View {
         let projection = l.projectedTable()
         List {
@@ -292,13 +325,19 @@ struct SeasonObjectiveView: View {
                               "目標は戦力ランキング（\(objective.expected)位）から設定。予想順位＝シミュレーション順位表の現在の勝点＋未消化試合の予想勝点（3×勝率＋引分率）。"))
                 }
             }
+            oddsSection
             Section(l.tr("预计最终积分榜", "Projected final table", "予想最終順位")) {
                 ForEach(Array(projection.enumerated()), id: \.element.club) { index, row in
                     HStack(spacing: 8) {
                         Text("\(index + 1)").font(.caption.weight(.bold).monospacedDigit()).frame(minWidth: 22, alignment: .leading)
                         if let c = l.club(row.club) { Crest(club: c, size: 22) }
-                        Text(l.club(row.club)?.name(l.language) ?? row.club)
-                            .fontWeight(row.club == club.id ? .bold : .regular)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(l.club(row.club)?.name(l.language) ?? row.club)
+                                .fontWeight(row.club == club.id ? .bold : .regular)
+                            if let own = odds?.club(row.club) {
+                                Text(verbatim: tableOdds(own)).font(.caption2.monospacedDigit()).foregroundStyle(Ink.quiet)
+                            }
+                        }
                         Spacer()
                         Text(String(Int(row.points.rounded()))).font(.subheadline.weight(.bold).monospacedDigit())
                     }
@@ -309,6 +348,98 @@ struct SeasonObjectiveView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle(l.tr("赛季目标", "Season target", "シーズン目標")).navigationBarTitleDisplayMode(.inline)
+        .task(id: l.seasonOddsKey(for: club.id)) { await playOut() }
+    }
+
+    private func playOut() async {
+        oddsFailed = false
+        guard let input = try? l.seasonOddsInput(for: club.id) else { odds = nil; oddsFailed = true; return }
+        let result = await Task.detached(priority: .userInitiated) { try? Runtime.seasonOdds(input) }.value
+        guard !Task.isCancelled else { return }
+        odds = result; oddsFailed = result == nil
+    }
+
+    @ViewBuilder private var oddsSection: some View {
+        if let odds, let own = odds.club(club.id) {
+            Section {
+                chance(l.tr("夺冠", "Champions", "優勝"), own.top(1))
+                chance(l.tr("前四（欧冠）", "Top four", "4位以内"), own.top(4))
+                chance(l.tr("前六（欧战）", "Top six", "6位以内"), own.top(6))
+                chance(l.tr("降级", "Relegated", "降格"), own.relegated)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(l.tr("各名次的可能性", "Chance of each place", "各順位の確率")).font(.caption).foregroundStyle(Ink.quiet)
+                    Chart(Array(own.places.enumerated()), id: \.offset) { index, share in
+                        BarMark(x: .value(l.tr("名次", "Place", "順位"), index + 1),
+                                y: .value(l.tr("可能性", "Chance", "確率"), share * 100), width: .fixed(9))
+                            .foregroundStyle(Ink.green)
+                    }
+                    .chartXScale(domain: 0.4...(Double(own.places.count) + 0.6))
+                    .chartXAxis { AxisMarks(values: [1, 4, 6, 10, 14, 17, 20]) }
+                    .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { AxisGridLine(); AxisValueLabel(format: Decimal.FormatStyle.Percent.percent.scale(1)) } }
+                    .frame(height: 120)
+                }.padding(.vertical, 4)
+                LabeledContent(l.tr("积分区间", "Points range", "勝点の範囲"), value: "\(own.low)–\(own.high)")
+                nextMatch(odds)
+            } header: {
+                Text(l.tr("赛季概率", "Season odds", "シーズン確率"))
+            } footer: {
+                Text(l.tr("把剩余赛程按赛前预测模拟 \(odds.runs) 遍，再按意甲规则排名（先比相互战绩；冠军和保级同分踢附加赛）。积分区间：五次里约有四次落在其中。",
+                          "The remaining matches are played out \(odds.runs) times from the forecasts and ranked by Serie A rules (head-to-head first; play-offs for the title and survival). Points range: about four times in five.",
+                          "残り試合を予測に基づいて\(odds.runs)回再現し、セリエAの規定で順位付けします（当該対戦成績を優先。優勝と残留は同点ならプレーオフ）。勝点の範囲には約5回に4回収まります。"))
+            }
+        } else if !oddsFailed {
+            Section(l.tr("赛季概率", "Season odds", "シーズン確率")) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(l.tr("正在推演剩余赛程…", "Playing out the season…", "残り試合を計算中…")).font(.subheadline).foregroundStyle(Ink.quiet)
+                }
+            }
+        }
+    }
+
+    /// What the next match is worth: the chance of meeting the season target after each result.
+    @ViewBuilder private func nextMatch(_ odds: SeasonOdds) -> some View {
+        if let swing = odds.swing, let target = l.seasonObjective(for: club.id)?.target {
+            let chances = odds.chances(club.id, top: target)
+            let rival = swing.home == club.id ? swing.away : swing.home
+            if chances.count == 3 {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(l.tr("下一场对\(l.club(rival)?.name(l.language) ?? rival)后，达成目标的可能性",
+                              "Chance of meeting the target after playing \(l.club(rival)?.name(l.language) ?? rival)",
+                              "次の\(l.club(rival)?.name(l.language) ?? rival)戦後に目標を達成する確率"))
+                        .font(.caption).foregroundStyle(Ink.quiet)
+                    HStack(spacing: 16) {
+                        stat(l.tr("若赢", "If won", "勝てば"), chances[0].map { oddsText($0) } ?? "—")
+                        stat(l.tr("若平", "If drawn", "引き分けなら"), chances[1].map { oddsText($0) } ?? "—")
+                        stat(l.tr("若输", "If lost", "負ければ"), chances[2].map { oddsText($0) } ?? "—")
+                    }
+                }.padding(.vertical, 4)
+            }
+        }
+    }
+
+    private func chance(_ title: String, _ value: Double) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+            Spacer(minLength: 8)
+            ProgressView(value: min(1, max(0, value))).tint(Ink.green).frame(width: 90).accessibilityHidden(true)
+            Text(verbatim: oddsText(value)).font(.subheadline.weight(.bold).monospacedDigit()).frame(minWidth: 48, alignment: .trailing)
+        }.accessibilityElement(children: .combine)
+    }
+    /// A finite number of seasons cannot show that something is impossible or certain.
+    private func oddsText(_ value: Double) -> String {
+        if (odds?.left ?? 0) > 0 {
+            if value < 0.01 { return "<1%" }
+            if value > 0.99 { return ">99%" }
+        }
+        return "\(Int((value * 100).rounded()))%"
+    }
+    private func tableOdds(_ own: SeasonOdds.Club) -> String {
+        var parts: [String] = []
+        if own.top(1) >= 0.01 { parts.append(l.tr("夺冠", "Champions", "優勝") + " " + oddsText(own.top(1))) }
+        if own.top(4) >= 0.01 { parts.append(l.tr("前四", "Top four", "4位以内") + " " + oddsText(own.top(4))) }
+        if own.relegated >= 0.01 { parts.append(l.tr("降级", "Relegated", "降格") + " " + oddsText(own.relegated)) }
+        return parts.isEmpty ? l.tr("\(own.low)–\(own.high) 分", "\(own.low)–\(own.high) pts", "勝点\(own.low)–\(own.high)") : parts.joined(separator: " · ")
     }
     private func stat(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {

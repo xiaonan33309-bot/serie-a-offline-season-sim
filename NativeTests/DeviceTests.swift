@@ -485,6 +485,27 @@ final class DeviceTests:XCTestCase {
         XCTAssertTrue(try db.saved().isEmpty)
     }
 
+    @MainActor func testAMatchdayIsPlayedOutInParallelAndEachFixtureOnce() async throws {
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
+        defer{try? FileManager.default.removeItem(at:url)}
+        let previousClub=UserDefaults.standard.object(forKey:"club")
+        defer {
+            if let previousClub { UserDefaults.standard.set(previousClub,forKey:"club") }
+            else { UserDefaults.standard.removeObject(forKey:"club") }
+        }
+        let store=LeagueStore(databaseURL:url)
+        store.activateForMatchTest()
+        let round=try XCTUnwrap(store.book?.fixtures.map(\.round).max())
+        let fixtures=(store.book?.fixtures ?? []).filter{$0.round==round}
+        store.choose(try XCTUnwrap(fixtures.first).home)
+        await store.simulateRound(round)
+        XCTAssertTrue(store.notice.isEmpty,store.notice)
+        XCTAssertEqual(Set(store.saved.map(\.id)),Set(fixtures.dropFirst().map(\.id)),"every fixture but the manager's own")
+        XCTAssertEqual(store.saved.count,fixtures.count-1)
+        XCTAssertTrue(store.returnableMatches.isEmpty)
+        XCTAssertNil(store.roundProgress);XCTAssertFalse(store.opening);XCTAssertTrue(store.finishing.isEmpty)
+        for f in fixtures.dropFirst() {XCTAssertFalse(try Database(url:url).report("sim",f.id).isEmpty)}
+    }
     @MainActor func testLaunchTiming() throws {
         func time<T>(_ name:String,_ work:() throws->T) rethrows->T {
             let a=ProcessInfo.processInfo.systemUptime;let r=try work()

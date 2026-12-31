@@ -202,13 +202,23 @@ final class LeagueStore: ObservableObject {
     func boot(systemWake: Bool=false) {
         guard book==nil else{return}
         do {
-            let disk=try Database(url:databaseURL);db=disk;vm=try Runtime(policy:(try? disk.get(Self.policyKey,as:String.self)).flatMap{$0},past:Self.pastPolicies(disk));loadPlayerRatings(disk);loadAvailability(disk);loadMatchRatings(disk)
+            // The big files are read on other cores while the engine loads here.
+            let bundledSeason=Ahead{try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))}
+            let bundledRatings=Ahead{try JSONDecoder().decode(PlayerRatingsFile.self,from:Data(Runtime.resource("player-ratings","json").utf8))}
+            let disk=try Database(url:databaseURL);db=disk
+            let policy=(try? disk.get(Self.policyKey,as:String.self)).flatMap{$0},past=Self.pastPolicies(disk)
+            let storedSeason=Ahead{try disk.get("season-v1",as:Season.self)}
+            let ratingsKey=Self.ratingsKey
+            let storedRatings=Ahead{try disk.get(ratingsKey,as:String.self).map{try JSONDecoder().decode(PlayerRatingsFile.self,from:Data($0.utf8))}}
+            vm=try Runtime(policy:policy,past:past)
+            playerRatings=[try? bundledRatings.value(),(try? storedRatings.value()).flatMap{$0}].compactMap{$0}.max{$0.version<$1.version}
+            loadAvailability(disk);loadMatchRatings(disk)
             var current:Season
             let decoder=JSONDecoder()
-            let bundled=try decoder.decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
+            let bundled=try bundledSeason.value()
             bundledLeaders=bundled.leaderboards ?? [:]
             var enriched=false
-            if let stored:Season=try disk.get("season-v1") {
+            if let stored=try storedSeason.value() {
                 current=stored
                 if stored.season==bundled.season {
                     for (id, report) in bundled.publicBookings ?? [:] where (current.publicBookings?[id]?.revision ?? 0) < report.revision {
@@ -925,12 +935,6 @@ final class LeagueStore: ObservableObject {
     }
     /// Bundled ratings, replaced by a newer downloaded copy.
     private(set) var playerRatings: PlayerRatingsFile?
-    private func loadPlayerRatings(_ db:Database) {
-        let decoder=JSONDecoder()
-        let bundled=(try? Runtime.resource("player-ratings","json")).flatMap{try? decoder.decode(PlayerRatingsFile.self,from:Data($0.utf8))}
-        let stored=(try? db.get(Self.ratingsKey,as:String.self)).flatMap{$0}.flatMap{try? decoder.decode(PlayerRatingsFile.self,from:Data($0.utf8))}
-        playerRatings=[bundled,stored].compactMap{$0}.max{$0.version<$1.version}
-    }
     /// Attach each player's rating. Runs whenever the season changes, so squads
     /// refreshed from public sources keep their ratings.
     private func applyPlayerRatings() {
@@ -1352,7 +1356,7 @@ final class LeagueStore: ObservableObject {
             try persist()
             if quick {try await finishNow(id)}
             else if interactive{viewGame(id)}
-        }catch{if interactive{noticeFixture=id;notice=error.localizedDescription}}
+        }catch{if interactive || quick{noticeFixture=id;notice=error.localizedDescription}}
     }
     /// Players in the manager's saved lineup for `fixture` who cannot play it, with why.
     func lineupIssues(_ club:String,before fixture:String?)->[LineupIssue] {
@@ -1437,7 +1441,11 @@ final class LeagueStore: ObservableObject {
         }
         let raw:String=try vm.call("Device","save",[id])
         let policy:String?=(try? db.get(Self.policyKey,as:String.self)).flatMap{$0}
-        let result=try await finisher.finish(raw,id:id,at:t,policy:policy,past:Self.pastPolicies(db))
+        // The engine with the least to do.
+        let engine=finishers.indices.min{finisherLoad[$0]<finisherLoad[$1]}!
+        finisherLoad[engine]+=1
+        defer{finisherLoad[engine]-=1}
+        let result=try await finishers[engine].finish(raw,id:id,at:t,policy:policy,past:Self.pastPolicies(db))
         // The season may have been started again meanwhile.
         guard finishing[id]==token,matches.contains(where:{$0.id==id && $0.start==match.start && $0.pausedAt==nil}) else{return}
         let _:String=try vm.call("Device","restore",[result.state])
@@ -1445,7 +1453,7 @@ final class LeagueStore: ObservableObject {
         forecastEnds[id]=nil;displayRevision=""
         // Full time is stored here; the match room, if open, switches to its full-time view.
         try storeTick(id,at:max(t,now),phase:result.phase,score:result.score,display:false,force:true)
-        if roundProgress==nil,finishing.count==1 {await finisher.close()}
+        if roundProgress==nil,finishing.count==1 {closeFinishers()}
     }
     func finishNowReporting(_ id:String) {
         guard finishing[id]==nil else{return}
@@ -1453,7 +1461,13 @@ final class LeagueStore: ObservableObject {
     }
     /// Matches being played to full time right now.
     @Published private(set) var finishing:[String:UUID]=[:]
-    private let finisher=MatchFinisher()
+    /// Two cores stay free for the app itself; every engine takes memory, so three at most.
+    private let finishers=(0..<min(3,max(1,ProcessInfo.processInfo.activeProcessorCount-2))).map{_ in MatchFinisher()}
+    private lazy var finisherLoad=finishers.map{_ in 0}
+    private func closeFinishers() {
+        let idle=finishers
+        Task{for engine in idle {await engine.close()}}
+    }
     /// How often the season was started again.
     private var resets=0
     /// Plays every fixture of a round that can still be simulated, other than the manager's
@@ -1465,17 +1479,22 @@ final class LeagueStore: ObservableObject {
             f.round==round && f.home != clubID && f.away != clubID && gate(f)=="open"
         }
         guard !open.isEmpty else{return}
-        roundProgress=(0,open.count);defer{roundProgress=nil;Task{await finisher.close()}}
+        roundProgress=(0,open.count);opening=true
+        defer{roundProgress=nil;opening=false;closeFinishers()}
         let season=resets
-        for (i,f) in open.enumerated() {
-            // The app stays usable meanwhile: the manager may have taken over one of these clubs.
-            if f.home != clubID && f.away != clubID {await start(f.id,quick:true)}
-            roundProgress=(i+1,open.count)
-            // Let the list redraw between matches.
-            await Task.yield()
-            if !foreground || Task.isCancelled || resets != season {break}
-        }
+        roundQueue=open
+        // As many matches at a time as there are engines; each engine works on its own thread.
+        let lines=finishers.map{_ in Task{
+            while foreground,resets==season,!roundQueue.isEmpty {
+                let f=roundQueue.removeFirst()
+                // The app stays usable meanwhile: the manager may have taken over one of these clubs.
+                if f.home != clubID && f.away != clubID {await start(f.id,interactive:false,quick:true)}
+                if let progress=roundProgress {roundProgress=(progress.done+1,progress.total)}
+            }
+        }}
+        for line in lines {await line.value}
     }
+    private var roundQueue:[Fixture]=[]
     /// The manager leaves a match running: the assistant makes the planned substitutions
     /// and the match plays on in the background until full time.
     func backgroundGame() {

@@ -129,6 +129,22 @@ final class Runtime {
         guard let result else{throw GameError.message("parquet")};return try result.get()
     }
 }
+/// Work done on another core while this thread goes on; `value` waits for it.
+final class Ahead<Value>: @unchecked Sendable {
+    private var result: Result<Value,Error>?
+    private let done=DispatchGroup()
+    init(_ work: @escaping @Sendable () throws -> Value) {
+        done.enter()
+        DispatchQueue.global(qos:.userInteractive).async {
+            self.result=Result(catching:work)
+            self.done.leave()
+        }
+    }
+    func value() throws -> Value {
+        done.wait()
+        return try result!.get()
+    }
+}
 /// Plays matches to full time away from the main thread. The engine and its trained parameters are loaded
 /// once and kept for the next match of a round, until `close`.
 actor MatchFinisher {

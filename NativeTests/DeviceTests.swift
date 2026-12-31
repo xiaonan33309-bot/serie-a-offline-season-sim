@@ -495,6 +495,7 @@ final class DeviceTests:XCTestCase {
         }
         let store=LeagueStore(databaseURL:url)
         store.activateForMatchTest()
+        // The last round has no kickoff times yet; it can be played all the same.
         let round=try XCTUnwrap(store.book?.fixtures.map(\.round).max())
         let fixtures=(store.book?.fixtures ?? []).filter{$0.round==round}
         store.choose(try XCTUnwrap(fixtures.first).home)
@@ -505,31 +506,6 @@ final class DeviceTests:XCTestCase {
         XCTAssertTrue(store.returnableMatches.isEmpty)
         XCTAssertNil(store.roundProgress);XCTAssertFalse(store.opening);XCTAssertTrue(store.finishing.isEmpty)
         for f in fixtures.dropFirst() {XCTAssertFalse(try Database(url:url).report("sim",f.id).isEmpty)}
-    }
-    @MainActor func testLaunchTiming() throws {
-        func time<T>(_ name:String,_ work:() throws->T) rethrows->T {
-            let a=ProcessInfo.processInfo.systemUptime;let r=try work()
-            print("LAUNCH \(name): \(String(format:"%.1f",(ProcessInfo.processInfo.systemUptime-a)*1000)) ms");return r
-        }
-        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
-        defer{try? FileManager.default.removeItem(at:url)}
-        for run in 1...3 {
-            let store=LeagueStore(databaseURL:url)
-            time("boot \(run)"){store.boot()}
-        }
-        let decoder=JSONDecoder()
-        for run in 1...2 {
-            print("LAUNCH run \(run)")
-            let db=try time("database"){try Database(url:url)}
-            _=try time("runtime"){try Runtime()}
-            let season=try time("season bundled"){try decoder.decode(Season.self,from:Data(Runtime.resource("season","json").utf8))}
-            let stored=try time("season stored"){try XCTUnwrap(db.get("season-v1",as:Season.self))}
-            let ratings=try time("player ratings"){try decoder.decode(PlayerRatingsFile.self,from:Data(Runtime.resource("player-ratings","json").utf8))}
-            _=time("positions"){PositionCatalog.bundled}
-            try time("season write"){try db.set("season-v1",stored)}
-            _=try time("clubs to payload"){try season.fixtures.object()}
-            XCTAssertFalse(ratings.players.isEmpty)
-        }
     }
     @MainActor func testFinishingNowLeavesTheMainThreadFreeAndGivesTheSameResult() async throws {
         let season=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))

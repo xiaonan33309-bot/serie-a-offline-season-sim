@@ -1257,12 +1257,13 @@ final class LeagueStore: ObservableObject {
         return MatchInputs(teams:[hp,ap],selections:[actualHome,actualAway],kits:kits,mode:"licensed",availabilityAsOf:(hp+ap).compactMap(\.availabilityUpdatedAt).min())
     }
     private func cachedInputs(_ f:Fixture,roster:OpenRoster,allowLicensed:Bool) throws -> MatchInputs {
-        guard let vm,let kickoff=f.kickoff else{throw GameError.message("unconfirmed")}
+        guard let vm else{throw GameError.message("unconfirmed")}
         let base=try roster.players.object(),old=try (book?.players ?? []).object()
         let clubs=[f.home,f.away]
         var inputs=MatchInputs(teams:[],rosterDate:roster.date),observations:[Double]=[]
         for club in clubs {
-            if allowLicensed,let sid=f.seasonID,let cached:RegisteredRoster=try db?.get("registered-v1-"+club),
+            // A fixture without a kickoff time yet can be played too, with the public squads.
+            if allowLicensed,let kickoff=f.kickoff,let sid=f.seasonID,let cached:RegisteredRoster=try db?.get("registered-v1-"+club),
                cached.season==sid,cached.observed<=now,cached.observed>=kickoff-86400,cached.observed<kickoff,
                Self.rosterDate(roster.date,before:cached.observed),
                cached.players.allSatisfy({$0.club==club && ($0.availabilityUpdatedAt ?? 0)>=kickoff-86400}) {

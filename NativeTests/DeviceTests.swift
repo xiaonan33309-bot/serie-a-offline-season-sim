@@ -485,6 +485,32 @@ final class DeviceTests:XCTestCase {
         XCTAssertTrue(try db.saved().isEmpty)
     }
 
+    @MainActor func testAMatchdayIsPlayedOutInParallelAndEachFixtureOnce() async throws {
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
+        defer{try? FileManager.default.removeItem(at:url)}
+        let previousClub=UserDefaults.standard.object(forKey:"club")
+        defer {
+            if let previousClub { UserDefaults.standard.set(previousClub,forKey:"club") }
+            else { UserDefaults.standard.removeObject(forKey:"club") }
+        }
+        let store=LeagueStore(databaseURL:url)
+        store.activateForMatchTest()
+        // The last round has no kickoff times yet; it can be played all the same.
+        let round=try XCTUnwrap(store.book?.fixtures.map(\.round).max())
+        let fixtures=(store.book?.fixtures ?? []).filter{$0.round==round}
+        store.choose(try XCTUnwrap(fixtures.first).home)
+        var most=0
+        let watch=Task{while !Task.isCancelled {most=max(most,store.finishing.count);try? await Task.sleep(for:.milliseconds(5))}}
+        await store.simulateRound(round)
+        watch.cancel()
+        XCTAssertGreaterThan(most,1,"more than one match at a time")
+        XCTAssertTrue(store.notice.isEmpty,store.notice)
+        XCTAssertEqual(Set(store.saved.map(\.id)),Set(fixtures.dropFirst().map(\.id)),"every fixture but the manager's own")
+        XCTAssertEqual(store.saved.count,fixtures.count-1)
+        XCTAssertTrue(store.returnableMatches.isEmpty)
+        XCTAssertNil(store.roundProgress);XCTAssertFalse(store.opening);XCTAssertTrue(store.finishing.isEmpty)
+        for f in fixtures.dropFirst() {XCTAssertFalse(try Database(url:url).report("sim",f.id).isEmpty)}
+    }
     @MainActor func testFinishingNowLeavesTheMainThreadFreeAndGivesTheSameResult() async throws {
         let season=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
         let fixture=try XCTUnwrap(season.fixtures.first{$0.id=="26-JUV-UDI"})

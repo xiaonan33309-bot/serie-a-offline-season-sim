@@ -639,16 +639,26 @@ function netHistoryInput(s,side,k){
   }
   return f;
 }
+// Adds h times the matrix w to out. Four rows at a time, in the same order as one by one, so the sums are
+// the same to the last bit: the app has no JavaScript compiler and every trip round a loop costs time.
+function addRows(out,h,w){
+  const n=out.length,used=[];let k=0;
+  for(let i=0;i<h.length;i++)if(h[i]!==0)used.push(i);
+  for(;k+3<used.length;k+=4){
+    const a=used[k],b=used[k+1],c=used[k+2],d=used[k+3],va=h[a],vb=h[b],vc=h[c],vd=h[d],wa=w[a],wb=w[b],wc=w[c],wd=w[d];
+    for(let j=0;j<n;j++)out[j]=out[j]+va*wa[j]+vb*wb[j]+vc*wc[j]+vd*wd[j];
+  }
+  for(;k<used.length;k++){const v=h[used[k]],row=w[used[k]];for(let j=0;j<n;j++)out[j]+=v*row[j]}
+  return out;
+}
 function netTrunk(N,x){
   let h=x;
   for(const L of N.trunk){
-    const out=L.b.slice();
-    for(let i=0;i<h.length;i++){const v=h[i];if(v===0)continue;const w=L.w[i];for(let j=0;j<out.length;j++)out[j]+=v*w[j]}
-    for(let j=0;j<out.length;j++)if(out[j]<0)out[j]=0;
+    const out=addRows(L.b.slice(),h,L.w);
+    for(let j=0,n=out.length;j<n;j++)if(out[j]<0)out[j]=0;
     h=out;
   }
-  const a=N.action.b.slice(),q=N.dest.b.slice();
-  for(let i=0;i<h.length;i++){const v=h[i];if(v===0)continue;for(let j=0;j<3;j++)a[j]+=v*N.action.w[i][j];const A=N.dest.A[i];for(let j=0;j<q.length;j++)q[j]+=v*A[j]}
+  const a=addRows(N.action.b.slice(0,3),h,N.action.w),q=addRows(N.dest.b.slice(),h,N.dest.A);
   const top=Math.max(...a),z=a.map(v=>Math.exp(v-top)),sum=z[0]+z[1]+z[2];
   return {pass:z[0]/sum,carry:z[1]/sum,shot:z[2]/sum,q};
 }
@@ -656,7 +666,8 @@ function netTrunk(N,x){
 function netDest(N,q,f){
   const B=N.dest.B,v=N.dest.v,lin=N.dest.lin;let u=0;
   for(let i=0;i<f.length;i++)u+=f[i]*lin[i];
-  for(let j=0;j<q.length;j++){let x=q[j];for(let i=0;i<f.length;i++)x+=f[i]*B[i][j];if(x>0)u+=x*v[j]}
+  const x=addRows(q.slice(),f,B);
+  for(let j=0,n=x.length;j<n;j++)if(x[j]>0)u+=x[j]*v[j];
   return u;
 }
 function passFeatures(o,d,fit){
@@ -1662,6 +1673,39 @@ function learnedChoice(s,net,{side,dir,ball,holder,mates,opponents,places,line,g
     return {use:net.use,pass:new Map(list.map((p,i)=>[p.id,clamp(out.pass.a[i],-12,12)])),shot:clamp(out.act.a[0],-12,12),carry:clamp(out.act.a[1],-4,4)};
   }catch{return null}
 }
+// The nearest opponent and team-mate of everybody but the keepers: offset in his own direction of play, and
+// distance. Runs for every second of a match, so it works on plain lists.
+function nearestOf(players){
+  const n=players.length,xs=[],ys=[],who=[[],[]],man=[],mate=[];
+  for(let i=0;i<n;i++){
+    const p=players[i];xs.push(p.at.x);ys.push(p.at.y);if(!p.keeper)who[p.side].push(i);
+    man.push({x:0,y:0,d:0});mate.push({x:0,y:0,d:0});
+  }
+  const best=new Array(n).fill(Infinity),at=new Array(n).fill(-1);
+  for(const own of who)for(let k=1;k<own.length;k++){
+    const i=own[k],x=xs[i],y=ys[i];let near=best[i],found=at[i];
+    for(let l=0;l<k;l++){
+      const j=own[l],dx=xs[j]-x,dy=ys[j]-y,d=dx*dx+dy*dy;
+      if(d<near){near=d;found=j}
+      if(d<best[j]){best[j]=d;at[j]=i}
+    }
+    best[i]=near;at[i]=found;
+  }
+  for(let i=0;i<n;i++){const j=at[i];if(j>=0){const m=mate[i];m.x=xs[j]-xs[i];m.y=ys[j]-ys[i];m.d=Math.sqrt(best[i]);best[i]=Infinity;at[i]=-1}}
+  // Opponents: the later of the two in the list is the one the offset is taken from, as rounding depends on it.
+  const dxs=new Array(n).fill(0),dys=new Array(n).fill(0),[home,away]=who;
+  for(let k=0;k<away.length;k++){
+    const i=away[k],x=xs[i],y=ys[i];let near=best[i],nx=0,ny=0;
+    for(let l=0;l<home.length;l++){
+      const j=home[l],dx=i>j?105-xs[j]-x:105-x-xs[j],dy=i>j?68-ys[j]-y:68-y-ys[j],d=dx*dx+dy*dy;
+      if(d<near){near=d;nx=dx;ny=dy}
+      if(d<best[j]){best[j]=d;dxs[j]=dx;dys[j]=dy}
+    }
+    best[i]=near;dxs[i]=nx;dys[i]=ny;
+  }
+  for(let i=0;i<n;i++)if(best[i]!==Infinity){const m=man[i];m.x=dxs[i];m.y=dys[i];m.d=Math.sqrt(best[i])}
+  return [man,mate];
+}
 // Every player's learned movement over one engine movement, second by second. The ball's path, the
 // passer, the receiver and the keepers are given by m; everybody else reads the game for himself.
 function rollMotion(s,m,from,memory,M){
@@ -1701,22 +1745,13 @@ function rollMotion(s,m,from,memory,M){
     const holding=second>=lands?ends:starts;
     if(holding===side)since++;else{side=holding;since=0}
     // The nearest opponent and team-mate of everybody, and each side's offside line.
-    const man=players.map(()=>({x:0,y:0,d:Infinity})),mate=players.map(()=>({x:0,y:0,d:Infinity})),line=[0,0];
+    const line=[0,0];
     for(const attack of [0,1]){
       let first=0,second=0;
       for(const o of players)if(o.side!==attack){const x=105-o.at.x;if(x>first){second=first;first=x}else if(x>second)second=x}
       line[attack]=Math.max(52.5,flip(spot,mirrors[attack]).x,second);
     }
-    for(let i=0;i<players.length;i++){
-      const a=players[i];if(a.keeper)continue;
-      for(let j=0;j<i;j++){
-        const b=players[j];if(b.keeper)continue;
-        const same=a.side===b.side,dx=(same?b.at.x:105-b.at.x)-a.at.x,dy=(same?b.at.y:68-b.at.y)-a.at.y,d=dx*dx+dy*dy,list=same?mate:man;
-        if(d<list[i].d){const n=list[i];n.x=dx;n.y=dy;n.d=d}
-        if(d<list[j].d){const n=list[j];n.x=same?-dx:dx;n.y=same?-dy:dy;n.d=d}
-      }
-    }
-    for(const n of [...man,...mate])n.d=n.d===Infinity?0:Math.sqrt(n.d);
+    const [man,mate]=nearestOf(players);
     const balls=mirrors.map(mirror=>flip(spot,mirror)),fresh=Math.exp(-since/4),clock=m.begin+second,waves=[normals(900,clock),normals(901,clock)];
     let presser=null;
     if(M.space?.press){let nearest=16;for(const p of players)if(p.side!==side&&!p.keeper&&!p.led){const b=balls[p.side],d=Math.sqrt((b.x-p.at.x)**2+(b.y-p.at.y)**2);if(d<nearest){nearest=d;presser=p}}}
@@ -1757,9 +1792,12 @@ function rollMotion(s,m,from,memory,M){
     players.forEach((p,i)=>{p.at=next[i]});
   }
   // Shirts keep apart enough to be read.
+  const mates=T.mates??4.5,men=T.men??2.2;
   for(let pass=0;pass<3;pass++)for(let i=0;i<players.length;i++)for(let j=0;j<i;j++){
-    const a=players[i],b=players[j];if(a.led&&b.led)continue;
-    const same=a.side===b.side,q=same?b.at:{x:105-b.at.x,y:68-b.at.y},dx=a.at.x-q.x,dy=a.at.y-q.y,d=Math.sqrt(dx*dx+dy*dy),room=same?T.mates??4.5:T.men??2.2;
+    const a=players[i],b=players[j],same=a.side===b.side,room=same?mates:men,dx=a.at.x-(same?b.at.x:105-b.at.x);
+    // Most pairs are far apart: no need to work out more about them.
+    if(dx>=room||dx<=-room||a.led&&b.led)continue;
+    const dy=a.at.y-(same?b.at.y:68-b.at.y),d=Math.sqrt(dx*dx+dy*dy);
     if(d>=room)continue;
     const push=(room-d)/(a.led||b.led?1:2),ux=d>.01?dx/d:0,uy=d>.01?dy/d:1,sign=same?-1:1;
     if(!a.led){a.at.x+=ux*push;a.at.y+=uy*push}

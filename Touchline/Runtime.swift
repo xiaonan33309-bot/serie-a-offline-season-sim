@@ -59,7 +59,7 @@ final class Runtime {
         return try String(contentsOf:url,encoding:.utf8)
     }
     /// Runs the trained nets of a policy; the films use the same file.
-    nonisolated private static func netRunner() throws -> String {
+    nonisolated static func netRunner() throws -> String {
         guard let url=Bundle.main.url(forResource:"net",withExtension:"js",subdirectory:"Film") else{throw GameError.message("resource-net")}
         return try String(contentsOf:url,encoding:.utf8)
     }
@@ -127,6 +127,55 @@ final class Runtime {
             _=RunLoop.current.run(mode:.default,before:Date(timeIntervalSinceNow:0.005))
         }
         guard let result else{throw GameError.message("parquet")};return try result.get()
+    }
+}
+/// Plays matches to full time away from the main thread. The engine and its trained parameters are loaded
+/// once and kept for the next match of a round, until `close`.
+actor MatchFinisher {
+    struct Finished: Sendable { let phase: String; let score: [Int]; let state: String }
+    private var context: JSContext?
+    private var loaded: [String] = []
+    func finish(_ state: String,id: String,at time: Double,policy: String?,past: [String]) throws -> Finished {
+        let texts=[policy ?? ""]+past
+        if context==nil || loaded != texts {context=try Self.engine(policy,past);loaded=texts}
+        guard let js=context,let device=js.objectForKeyedSubscript("Device") else{throw GameError.message("engine")}
+        func call(_ method: String,_ arguments: [Any]) throws -> JSValue {
+            let value=device.invokeMethod(method,withArguments:arguments)
+            if let error=js.exception {
+                js.exception=nil
+                throw GameError.message((error.toString() ?? "engine").replacingOccurrences(of:"Error: ",with:""))
+            }
+            guard let value else{throw GameError.message("engine")}
+            return value
+        }
+        _=try call("restore",[state])
+        defer{_=device.invokeMethod("release",withArguments:[id]);js.exception=nil}
+        let result=try call("finishNow",[id,time]),saved=try call("save",[id])
+        guard let phase=result.forProperty("phase")?.toString(),let score=result.forProperty("score")?.toArray() as? [Int],
+              score.count==2,saved.isString,let text=saved.toString() else{throw GameError.message("engine")}
+        return Finished(phase:phase,score:score,state:text)
+    }
+    func close() {context=nil;loaded=[]}
+    /// The same parameters as the app's own Runtime: the bundled model with the policy in use, and the nets
+    /// of earlier policies for matches that began with them.
+    private static func engine(_ policy: String?,_ past: [String]) throws -> JSContext {
+        guard let js=JSContext() else{throw GameError.message("javascript")}
+        NetMaths.install(js)
+        js.evaluateScript(try Runtime.netRunner())
+        for file in ["engine","device"] {js.evaluateScript(try Runtime.resource(file,"js"))}
+        js.setObject(try Runtime.resource("model","json"),forKeyedSubscript:"modelText" as NSString)
+        js.evaluateScript("Engine.configure(JSON.parse(modelText))")
+        guard js.exception==nil else{throw GameError.message("engine")}
+        for (i,text) in ([policy].compactMap{$0}+past).enumerated() {
+            js.setObject(text,forKeyedSubscript:"policyText" as NSString)
+            // A policy that no longer fits this version of the app is left out, as in Runtime.
+            if i==0,policy != nil {js.evaluateScript("{const merged=Engine.withPolicy(JSON.parse(modelText),JSON.parse(policyText));if(merged)Engine.configure(merged)}")}
+            else {js.evaluateScript("Engine.remember(JSON.parse(policyText))")}
+            js.exception=nil
+        }
+        js.evaluateScript("modelText=policyText=null")
+        js.exception=nil
+        return js
     }
 }
 /// The matrix product of Film/net.js, which would be slow in JavaScript without its compiler. It adds in the

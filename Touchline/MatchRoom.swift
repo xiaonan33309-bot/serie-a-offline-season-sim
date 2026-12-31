@@ -24,11 +24,13 @@ struct MatchRoom:View{
                             state:g.phase=="final" ? l.tr("全场结束","Full time","試合終了"):g.phase=="break" ? l.tr("中场休息","Half-time","ハーフタイム"):tense(g) ? l.tr("最后时刻","Closing minutes","終盤"):l.tr("比赛进行中","Live match","試合中"),tense:tense(g))
             MatchPresentation(game:g)
             if g.phase=="playing" || g.phase=="break" {
-                MatchSpeedControl(speed:Int(g.speed ?? 1))
+                MatchSpeedControl(speed:Int(g.speed ?? 1)).disabled(l.finishing[g.fixture] != nil)
                 Button{l.finishNowReporting(g.fixture)}label:{
-                    Label(l.tr("直接出结果","Show the result now","すぐに結果を見る"),systemImage:"forward.end.fill")
-                        .font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity,minHeight:40)
-                }.buttonStyle(.bordered).tint(Ink.leaf).accessibilityIdentifier("match.finishNow")
+                    HStack(spacing:8) {
+                        if l.finishing[g.fixture] != nil {ProgressView()}
+                        Label(l.tr("直接出结果","Show the result now","すぐに結果を見る"),systemImage:"forward.end.fill")
+                    }.font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity,minHeight:40)
+                }.disabled(l.finishing[g.fixture] != nil).buttonStyle(.bordered).tint(Ink.leaf).accessibilityIdentifier("match.finishNow")
             }
             if g.phase=="playing",let added=g.added {
                 Label(l.tr("本半场至少补时 \(added/60) 分钟","At least \(added/60) minutes added this half","このハーフの追加時間は最低\(added/60)分"),systemImage:"timer").font(.subheadline.bold()).foregroundStyle(Ink.leaf)

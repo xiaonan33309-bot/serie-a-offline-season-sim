@@ -485,6 +485,53 @@ final class DeviceTests:XCTestCase {
         XCTAssertTrue(try db.saved().isEmpty)
     }
 
+    @MainActor func testFinishingNowLeavesTheMainThreadFreeAndGivesTheSameResult() async throws {
+        let season=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
+        let fixture=try XCTUnwrap(season.fixtures.first{$0.id=="26-JUV-UDI"})
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
+        defer{try? FileManager.default.removeItem(at:url)}
+        let db=try Database(url:url)
+        let previousClub=UserDefaults.standard.object(forKey:"club")
+        defer {
+            if let previousClub { UserDefaults.standard.set(previousClub,forKey:"club") }
+            else { UserDefaults.standard.removeObject(forKey:"club") }
+        }
+        let store=LeagueStore(databaseURL:url)
+        store.activateForMatchTest();store.choose(fixture.home)
+        let projected=store.projectedTable()
+        XCTAssertEqual(projected.count,20)
+        await store.start(fixture.id,channel:.cached)
+        XCTAssertNotNil(store.live,store.notice)
+        // The same match played out by the app's own engine.
+        let vm=try Runtime(),state=try XCTUnwrap(db.state(fixture.id)),draft=try XCTUnwrap(db.drafts().first)
+        struct Result:Decodable {let phase:String;let score:[Int]}
+        let _:String=try vm.call("Device","restore",[state])
+        let expected:Result=try vm.call("Device","finishNow",[fixture.id,draft.savedAt+1])
+        store.finishNowReporting(fixture.id)
+        var turns=0
+        let deadline=Date().addingTimeInterval(60)
+        while store.saved.isEmpty,store.notice.isEmpty,Date()<deadline {
+            try await Task.sleep(for:.milliseconds(5))
+            if store.finishing[fixture.id] != nil {
+                turns+=1
+                // Nothing else moves the match meanwhile.
+                store.catchUp(force:true)
+                XCTAssertFalse(store.setSpeed(store.matchSpeed))
+            }
+        }
+        XCTAssertTrue(store.notice.isEmpty,store.notice)
+        XCTAssertGreaterThan(turns,3,"the main thread was free while the match was played")
+        XCTAssertEqual(store.saved.first?.score,expected.score)
+        XCTAssertEqual(store.live?.phase,"final")
+        XCTAssertFalse(try db.report("sim",fixture.id).isEmpty)
+        // A result changes the projected table, which is otherwise kept.
+        XCTAssertNotEqual(store.projectedTable(),projected)
+        XCTAssertEqual(store.projectedTable().reduce(0){$0+$1.current},projected.reduce(0){$0+$1.current}+(expected.score[0]==expected.score[1] ? 2:3)-(fixture.status=="final" ? (fixture.score?[0]==fixture.score?[1] ? 2:3):0))
+        let other=try XCTUnwrap(season.fixtures.first{![$0.home,$0.away].contains(fixture.home) && $0.id != fixture.id})
+        await store.start(other.id,quick:true,channel:.cached)
+        XCTAssertEqual(try db.saved().count,2,store.notice)
+        XCTAssertTrue(store.finishing.isEmpty)
+    }
     @MainActor func testEachUpdateChannelUsesOnlyItsSelectedFootballSource() async throws {
         actor Requests {
             var recorded: Set<String> = []

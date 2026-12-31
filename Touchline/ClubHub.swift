@@ -55,6 +55,7 @@ extension LeagueStore {
     /// The final table if every unplayed fixture earns its forecast points:
     /// 3 × win chance + draw chance. Simulated scores count as played.
     func projectedTable() -> [ProjectedRow] {
+        if let projectionCache { return projectionCache }
         guard let book else { return [] }
         let table = standings(true)
         guard !table.isEmpty else { return [] }
@@ -67,8 +68,10 @@ extension LeagueStore {
             points[f.home, default: 0] += home
             points[f.away, default: 0] += away
         }
-        return table.map { ProjectedRow(club: $0.club, points: points[$0.club] ?? 0, current: $0.pts ?? 0) }
+        let rows = table.map { ProjectedRow(club: $0.club, points: points[$0.club] ?? 0, current: $0.pts ?? 0) }
             .sorted { ($0.points, $0.current, $1.club) > ($1.points, $1.current, $0.club) }
+        projectionCache = rows
+        return rows
     }
 
     /// Input of season-odds.js: the season so far (simulated scores count as played), the
@@ -94,11 +97,14 @@ extension LeagueStore {
 
     /// Changes whenever a score or the forecast behind the odds does.
     func seasonOddsKey(for club: String) -> Int {
+        if let key = oddsKeyCache[club] { return key }
         var hash = Hasher()
         hash.combine(club); hash.combine(outlook?.through); hash.combine(outlook?.table.map(\.rating))
         for match in saved { hash.combine(match.id); hash.combine(match.score) }
         for f in book?.fixtures ?? [] { hash.combine(f.status); hash.combine(f.score); hash.combine(f.day) }
-        return hash.finalize()
+        let key = hash.finalize()
+        oddsKeyCache[club] = key
+        return key
     }
 
     func seasonObjective(for club: String) -> SeasonObjective? {

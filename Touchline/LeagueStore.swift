@@ -1462,8 +1462,8 @@ final class LeagueStore: ObservableObject {
     }
     /// Matches being played to full time right now.
     @Published private(set) var finishing:[String:UUID]=[:]
-    /// Two cores stay free for the app itself; every engine takes memory, so three at most.
-    private let finishers=(0..<min(3,max(1,ProcessInfo.processInfo.activeProcessorCount-2))).map{_ in MatchFinisher()}
+    /// Two cores stay free for the app itself where there are more than three; every engine takes memory, so three at most.
+    private let finishers=(0..<min(3,max(2,ProcessInfo.processInfo.activeProcessorCount-2))).map{_ in MatchFinisher()}
     private lazy var finisherLoad=finishers.map{_ in 0}
     private func closeFinishers() {
         let idle=finishers

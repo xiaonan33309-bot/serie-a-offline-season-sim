@@ -499,7 +499,11 @@ final class DeviceTests:XCTestCase {
         let round=try XCTUnwrap(store.book?.fixtures.map(\.round).max())
         let fixtures=(store.book?.fixtures ?? []).filter{$0.round==round}
         store.choose(try XCTUnwrap(fixtures.first).home)
+        var most=0
+        let watch=Task{while !Task.isCancelled {most=max(most,store.finishing.count);try? await Task.sleep(for:.milliseconds(5))}}
         await store.simulateRound(round)
+        watch.cancel()
+        XCTAssertGreaterThan(most,1,"more than one match at a time")
         XCTAssertTrue(store.notice.isEmpty,store.notice)
         XCTAssertEqual(Set(store.saved.map(\.id)),Set(fixtures.dropFirst().map(\.id)),"every fixture but the manager's own")
         XCTAssertEqual(store.saved.count,fixtures.count-1)

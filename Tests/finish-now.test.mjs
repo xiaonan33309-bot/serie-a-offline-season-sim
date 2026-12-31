@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import '../Touchline/Resources/engine.js';
 import '../Touchline/Resources/device.js';
 
@@ -64,4 +65,18 @@ test('the match view lists every goal and card with its player, beyond the last 
     if(e.kind==='goal')goals[e.side]++;else if(e.kind==='ownGoal')goals[1-e.side]++;
   }
   assert.deepEqual(goals,view.score);
+});
+
+// The app plays the rest of a match in a second engine, away from the main thread (MatchFinisher in Runtime.swift).
+test('a saved match finishes the same in another engine',()=>{
+  start(4471);
+  Device.tick(f.id,99700);
+  const saved=Device.save(f.id),context=vm.createContext({});
+  for(const file of ['Film/net.js','engine.js','device.js'])
+    vm.runInContext(fs.readFileSync(new URL('../Touchline/Resources/'+file,import.meta.url),'utf8'),context);
+  context.Engine.configure(resource('model'));
+  context.Device.restore(saved);
+  const there=context.Device.finishNow(f.id,99701),here=Device.finishNow(f.id,99701);
+  assert.deepEqual([there.phase,...there.score],[here.phase,...here.score]);
+  assert.equal(context.Device.save(f.id),Device.save(f.id));
 });

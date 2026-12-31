@@ -1089,8 +1089,11 @@ struct FixtureView:View{
                         if action == .start && managed {FixtureActionButton(f:f,action:.lineup)}
                         if action == .enter || action == .resume {
                             Button{l.finishNowReporting(f.id)}label:{
-                                Label(l.tr("直接出结果","Show the result now","すぐに結果を見る"),systemImage:"forward.end.fill")
-                            }.buttonStyle(.bordered).controlSize(.large).frame(maxWidth:.infinity).disabled(l.opening)
+                                HStack(spacing:8) {
+                                    if l.finishing[f.id] != nil {ProgressView()}
+                                    Label(l.tr("直接出结果","Show the result now","すぐに結果を見る"),systemImage:"forward.end.fill")
+                                }
+                            }.buttonStyle(.bordered).controlSize(.large).frame(maxWidth:.infinity).disabled(l.opening || l.finishing[f.id] != nil)
                         }
                         if action == .start {
                             Text(managed ? l.tr("你执教本队，可以换人和调整阵型。每场比赛只能模拟一次。","You manage this side, with substitutions and formation changes. Each fixture can be simulated once.","あなたが指揮し、交代やフォーメーション変更ができます。各試合のシミュレーションは1回だけです。")

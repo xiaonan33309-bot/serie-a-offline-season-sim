@@ -39,7 +39,7 @@ struct PublicLeaderboard:Codable {
 
 @MainActor
 final class LeagueStore: ObservableObject {
-    @Published var book: Season? { didSet { tableCache.removeAll();leaderCache.removeAll();seasonSquadCache.removeAll();lookup=nil;applyPlayerRatings() } }
+    @Published var book: Season? { didSet { bookUnsaved=true;clearProjection();tableCache.removeAll();leaderCache.removeAll();seasonSquadCache.removeAll();lookup=nil;applyPlayerRatings() } }
     /// Positions of clubs, fixtures and players by id, rebuilt after the season changes.
     /// Views look these up for every row, so a linear search each time adds up.
     private struct Lookup { let clubs,fixtures,players:[String:Int] }
@@ -60,7 +60,7 @@ final class LeagueStore: ObservableObject {
     /// Match speed for new simulations, and the last speed chosen in a match.
     @Published var matchSpeed = { let v=UserDefaults.standard.integer(forKey:"matchSpeed"); return LeagueStore.matchSpeeds.contains(v) ? v:4 }()
     static let matchSpeeds=[1,2,4,8,16]
-    @Published var saved: [SavedMatch]=[] { didSet { tableCache[true]=nil;leaderCache.removeAll() } }
+    @Published var saved: [SavedMatch]=[] { didSet { clearProjection();tableCache[true]=nil;leaderCache.removeAll() } }
     private var tableCache:[Bool:[Standing]]=[:]
     private var abandonedIDs=Set<String>()
     private(set) var matches: [MatchDraft]=[] {
@@ -81,7 +81,16 @@ final class LeagueStore: ObservableObject {
     }
     @Published var official: [Standing]=[]
     /// Dynamic team ratings and a forecast for every fixture, rebuilt whenever results change.
-    @Published private(set) var outlook: SeasonOutlook?
+    @Published private(set) var outlook: SeasonOutlook? { didSet { clearProjection() } }
+    /// What the current outlook was worked out from; the same input is not worked out again.
+    private var outlookInput:[String]?
+    /// Whether the season changed since it was last written to the database.
+    private var bookUnsaved=true
+    /// The projected table and the key of the season odds, kept until the season, a result or the
+    /// forecast changes: the club pages read them on every redraw (ClubHub.swift).
+    var projectionCache:[ProjectedRow]?
+    var oddsKeyCache:[String:Int]=[:]
+    private func clearProjection() {projectionCache=nil;oddsKeyCache.removeAll()}
     /// True while the automatic update that runs when the app opens is in progress.
     @Published private(set) var autoUpdating=false
     /// The data sync shown when the app opens: share done and the current step.
@@ -649,11 +658,21 @@ final class LeagueStore: ObservableObject {
         func walk(_ nodes:[Payload]){for n in nodes {if let id=n["id"] as? Int,n["participants"] != nil,n["starting_at_timestamp"] != nil{out[id]=n["last_processed_at"] as? String ?? ""};for key in ["rounds","stages","fixtures"]{if let list=n[key] as? [Payload]{walk(list)}}}}
         walk(tree);return out
     }
-    func persist() throws {if let book {try db?.set("season-v1",book)};recomputeOutlook()}
+    func persist() throws {
+        if let book,let db,bookUnsaved {try db.set("season-v1",book);bookUnsaved=false}
+        recomputeOutlook()
+    }
+    /// Replays every rated match, so only when something the ratings read has changed (Ratings.season).
     func recomputeOutlook() {
         guard let vm,let book else{return}
+        let basis=book.clubs.flatMap{[$0.id,$0.official,$0.en]}+book.fixtures.flatMap{f in
+            [f.id,f.home,f.away,f.day,f.status,(f.score ?? []).map(String.init).joined(separator:"-")]
+        }
+        if outlook != nil,basis==outlookInput {return}
         let input:Payload=["clubs":(try? book.clubs.object()) ?? [],"fixtures":(try? book.fixtures.object()) ?? []]
-        if let value:SeasonOutlook=try? vm.call("Ratings","season",[input]),value != outlook {outlook=value}
+        guard let value:SeasonOutlook=try? vm.call("Ratings","season",[input]) else{return}
+        outlookInput=basis
+        if value != outlook {outlook=value}
     }
     func forecast(_ id:String)->MatchForecast? {outlook?.forecasts[id]}
     func rating(_ club:String)->ClubRating? {outlook?.table.first{$0.club==club}}
@@ -1331,7 +1350,7 @@ final class LeagueStore: ObservableObject {
             resident.insert(id);matches=try db.drafts()
             if updated {try recordUpdate(channel)}
             try persist()
-            if quick {try finishNow(id)}
+            if quick {try await finishNow(id)}
             else if interactive{viewGame(id)}
         }catch{if interactive{noticeFixture=id;notice=error.localizedDescription}}
     }
@@ -1399,26 +1418,44 @@ final class LeagueStore: ObservableObject {
     }
     /// Plays the rest of a started match at once and records the result. A paused match is
     /// resumed first. The match room, if this match is on screen, shows the full-time view.
-    func finishNow(_ id:String) throws {
-        guard let vm,let db,let match=matches.first(where:{$0.id==id}) else{return}
+    /// The engine works on a copy away from the main thread, so the app stays usable. Until the result is
+    /// stored nothing else touches the match (`finishing`).
+    func finishNow(_ id:String) async throws {
+        guard finishing[id]==nil,let vm,let db,var match=matches.first(where:{$0.id==id}) else{return}
+        let token=UUID()
+        finishing[id]=token
+        defer{if finishing[id]==token {finishing[id]=nil}}
         try load(id)
-        var t=max(now,match.savedAt)
+        let t=max(now,match.savedAt)
         if let paused=match.pausedAt,let f=fixture(id) {
             let _:String=try vm.call("Device","interrupt",[id,paused])
             let state:String=try vm.call("Device","resume",[id,t,try f.object()])
             try db.resume(id,at:t,kickoff:f.kickoff ?? match.kickoff,state:state)
             matches=try db.drafts()
+            guard let resumed=matches.first(where:{$0.id==id}) else{return}
+            match=resumed
         }
-        struct Result:Decodable {let phase:String;let score:[Int]}
-        let result:Result=try vm.call("Device","finishNow",[id,t])
-        t=max(t,now)
+        let raw:String=try vm.call("Device","save",[id])
+        let policy:String?=(try? db.get(Self.policyKey,as:String.self)).flatMap{$0}
+        let result=try await finisher.finish(raw,id:id,at:t,policy:policy,past:Self.pastPolicies(db))
+        // The season may have been started again meanwhile.
+        guard finishing[id]==token,matches.contains(where:{$0.id==id && $0.start==match.start && $0.pausedAt==nil}) else{return}
+        let _:String=try vm.call("Device","restore",[result.state])
+        resident.insert(id)
         forecastEnds[id]=nil;displayRevision=""
         // Full time is stored here; the match room, if open, switches to its full-time view.
-        try storeTick(id,at:t,phase:result.phase,score:result.score,display:false,force:true)
+        try storeTick(id,at:max(t,now),phase:result.phase,score:result.score,display:false,force:true)
+        if roundProgress==nil,finishing.count==1 {await finisher.close()}
     }
     func finishNowReporting(_ id:String) {
-        do {try finishNow(id)} catch {release(id);notice=error.localizedDescription}
+        guard finishing[id]==nil else{return}
+        Task{do {try await finishNow(id)} catch {release(id);notice=error.localizedDescription}}
     }
+    /// Matches being played to full time right now.
+    @Published private(set) var finishing:[String:UUID]=[:]
+    private let finisher=MatchFinisher()
+    /// How often the season was started again.
+    private var resets=0
     /// Plays every fixture of a round that can still be simulated, other than the manager's
     /// own, straight to full time. Progress is published for the fixture list.
     @Published private(set) var roundProgress:(done:Int,total:Int)?
@@ -1428,19 +1465,21 @@ final class LeagueStore: ObservableObject {
             f.round==round && f.home != clubID && f.away != clubID && gate(f)=="open"
         }
         guard !open.isEmpty else{return}
-        roundProgress=(0,open.count);defer{roundProgress=nil}
+        roundProgress=(0,open.count);defer{roundProgress=nil;Task{await finisher.close()}}
+        let season=resets
         for (i,f) in open.enumerated() {
-            await start(f.id,quick:true)
+            // The app stays usable meanwhile: the manager may have taken over one of these clubs.
+            if f.home != clubID && f.away != clubID {await start(f.id,quick:true)}
             roundProgress=(i+1,open.count)
             // Let the list redraw between matches.
             await Task.yield()
-            if !foreground || Task.isCancelled {break}
+            if !foreground || Task.isCancelled || resets != season {break}
         }
     }
     /// The manager leaves a match running: the assistant makes the planned substitutions
     /// and the match plays on in the background until full time.
     func backgroundGame() {
-        guard let id=visibleID,let vm,let db,let game=live,canControl(game),
+        guard let id=visibleID,finishing[id]==nil,let vm,let db,let game=live,canControl(game),
               let match=matches.first(where:{$0.id==id}),match.pausedAt==nil else{leaveGame();return}
         do {
             let t=max(now,match.savedAt)
@@ -1533,6 +1572,7 @@ final class LeagueStore: ObservableObject {
             if let id=visibleID {closeRoom(id)}
             for id in resident {let _:Bool?=try? vm?.call("Device","release",[id])}
             resident.removeAll();forecastEnds.removeAll();lastSave.removeAll()
+            finishing.removeAll();resets+=1
             try db.resetSimulations()
             saved=try db.saved();matches=try db.drafts();abandonedIDs=try db.abandonedIDs()
             reportVersion+=1;seasonSquadCache.removeAll()
@@ -1540,7 +1580,7 @@ final class LeagueStore: ObservableObject {
         }catch{notice=error.localizedDescription}
     }
     func openGame(_ id:String,channel:DataUpdateChannel = .cached) async {
-        guard let match=matches.first(where:{$0.id==id}) else{return}
+        guard finishing[id]==nil,let match=matches.first(where:{$0.id==id}) else{return}
         if match.pausedAt==nil{takeOver(id);viewGame(id);return}
         guard !opening,let vm,let db,let f=fixture(id) else{return}
         opening=true;defer{opening=false}
@@ -1593,6 +1633,8 @@ final class LeagueStore: ObservableObject {
     func consumeMatchNotice() { if live != nil { notice="" } }
     func leaveGame() {
         guard let id=visibleID else{return}
+        // The result is on its way: leave the screen, it is stored when it is there.
+        if finishing[id] != nil {closeRoom(id);return}
         do {
             if let game=live,canControl(game),let match=matches.first(where:{$0.id==id}),match.pausedAt==nil {
                 try interrupt(match,at:now)
@@ -1633,7 +1675,7 @@ final class LeagueStore: ObservableObject {
         guard let vm else{return}
         let t=now
         var quiet:[String]=[]
-        for match in matches where match.pausedAt==nil {
+        for match in matches where match.pausedAt==nil && finishing[match.id]==nil {
             do {
                 try load(match.id)
                 if match.id==visibleID {try tick(match.id,at:t,display:true,force:force)}
@@ -1702,7 +1744,7 @@ final class LeagueStore: ObservableObject {
         }
     }
     @discardableResult func command(_ kind:String,_ value:Any)->Bool {
-        guard let vm,let db,let state=live,canControl(state),
+        guard let vm,let db,let state=live,canControl(state),finishing[state.fixture]==nil,
               let draft=matches.first(where:{$0.id==state.fixture && $0.pausedAt==nil}) else{notice="control";return false}
         let id=state.fixture,t=max(now,draft.savedAt)
         do {
@@ -1722,7 +1764,7 @@ final class LeagueStore: ObservableObject {
     @discardableResult func setSpeed(_ value:Int)->Bool {
         guard Self.matchSpeeds.contains(value) else{return false}
         matchSpeed=value;UserDefaults.standard.set(value,forKey:"matchSpeed")
-        guard let vm,let db,let state=live,state.phase=="playing" || state.phase=="break",
+        guard let vm,let db,let state=live,state.phase=="playing" || state.phase=="break",finishing[state.fixture]==nil,
               let draft=matches.first(where:{$0.id==state.fixture && $0.pausedAt==nil}) else{return false}
         let id=state.fixture,t=max(now,draft.savedAt)
         do {
@@ -1740,7 +1782,7 @@ final class LeagueStore: ObservableObject {
     /// The match clock stands still while the manager has the lineup or instructions screen open,
     /// as in FM. The hold is checkpointed, so a relaunch finds the same moment.
     @discardableResult func holdMatch(_ on:Bool)->Bool {
-        guard let vm,let db,let state=live,on ? canControl(state) : true,
+        guard let vm,let db,let state=live,on ? canControl(state) : true,finishing[state.fixture]==nil,
               let draft=matches.first(where:{$0.id==state.fixture && $0.pausedAt==nil}) else{return false}
         let id=state.fixture,t=max(now,draft.savedAt)
         do {

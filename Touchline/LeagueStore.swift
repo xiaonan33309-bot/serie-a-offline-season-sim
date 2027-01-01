@@ -168,8 +168,12 @@ final class LeagueStore: ObservableObject {
 #if DEBUG
     func activateForMatchTest() {boot();foreground=true;online=true}
 #endif
+    private var clockAsked = -Double.infinity
     private func ensureMatchClock() async throws {
-        guard anchors==nil else{return}
+        // A server that did not answer is not asked again for ten minutes: each try can take many seconds,
+        // and the phone's own clock does as well.
+        guard anchors==nil,MatchClock.continuous-clockAsked>600 else{return}
+        clockAsked=MatchClock.continuous
         let date=try await matchSources.clock()
         try synchronizeClock(date)
     }
@@ -1481,12 +1485,22 @@ final class LeagueStore: ObservableObject {
     /// the slower engine inside the app plays this match and the rest of this session.
     private func playOut(_ order:FinishOrder,on engine:Int) async throws -> FinishedMatch {
         if pagesWork {
-            do {return try await pages[engine%pages.count].finish(order)}
-            catch {if foreground {pagesWork=false}}
+            let slot=engine%pages.count
+            if !pages[slot].prepare(policy:order.policy,past:order.past) {
+                pages[slot]=PageFinisher();pages[slot].prepare(policy:order.policy,past:order.past)
+            }
+            let page=pages[slot]
+            do {
+                // A phone slow to open the page does not wait for it: the next match finds it ready.
+                if try await page.ready(within:1.5) {return try await page.finish(order)}
+            } catch {
+                page.close()
+                if foreground {pagesWork=false}
+            }
         }
         return try await finishers[engine].finish(order)
     }
-    private let pages=[PageFinisher(),PageFinisher()]
+    private var pages=[PageFinisher(),PageFinisher()]
     private(set) var pagesWork=true
     func finishNowReporting(_ id:String) {
         guard finishing[id]==nil else{return}
@@ -1501,6 +1515,7 @@ final class LeagueStore: ObservableObject {
         let idle=finishers
         Task{for engine in idle {await engine.close()}}
         for page in pages {page.close()}
+        pages=pages.map{_ in PageFinisher()}
     }
     /// How often the season was started again.
     private var resets=0
@@ -1514,8 +1529,13 @@ final class LeagueStore: ObservableObject {
         }
         guard !open.isEmpty else{return}
         roundProgress=(0,open.count);opening=true
-        defer{roundProgress=nil;opening=false;closeFinishers()}
+        defer{roundProgress=nil;opening=false;if finishing.isEmpty {closeFinishers()}}
         let season=resets
+        if pagesWork,let db {
+            let policy=(try? db.get(Self.policyKey,as:String.self)).flatMap{$0},past=Self.pastPolicies(db)
+            for page in pages {page.prepare(policy:policy,past:past)}
+        }
+        if online==true {try? await ensureMatchClock()}
         roundQueue=open
         // As many matches at a time as there are engines; each engine works on its own thread.
         let lines=finishers.map{_ in Task{

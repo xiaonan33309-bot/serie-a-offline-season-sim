@@ -502,7 +502,9 @@ final class DeviceTests:XCTestCase {
         store.choose(try XCTUnwrap(fixtures.first).home)
         var most=0
         let watch=Task{while !Task.isCancelled {most=max(most,store.finishing.count);try? await Task.sleep(for:.milliseconds(5))}}
+        let began=Date()
         await store.simulateRound(round)
+        print("TIMING round",Int(Date().timeIntervalSince(began)*1000))
         watch.cancel()
         XCTAssertGreaterThan(most,1,"more than one match at a time")
         XCTAssertTrue(store.pagesWork,"played in the hidden pages")
@@ -517,10 +519,23 @@ final class DeviceTests:XCTestCase {
         let season=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
         let vm=try Runtime(),page=PageFinisher(),app=MatchFinisher()
         defer{page.close()}
+        let opening=Date()
+        page.prepare(policy:nil,past:[])
+        let open=try await page.ready(within:30)
+        XCTAssertTrue(open)
+        print("TIMING page open",Int(Date().timeIntervalSince(opening)*1000))
         for (i,fixture) in season.fixtures.suffix(4).enumerated() {
             let clubs=[fixture.home,fixture.away].compactMap{id in season.clubs.first{$0.id==id}}
-            let players=clubs.map{club in season.players.filter{$0.club==club.id}}
-            let state:String=try vm.call("Device","start",[["f":try fixture.object(),"clubs":try clubs.object(),"players":try players.object(),
+            let players=try clubs.map{club in
+                try season.players.filter{$0.club==club.id}.map{player->Payload in
+                    var values=try XCTUnwrap(player.object() as? Payload)
+                    values["availability"]="available";values["statsCovered"]=true
+                    return values
+                }
+            }
+            var playable=try XCTUnwrap(fixture.object() as? Payload)
+            playable["status"]="scheduled";playable["kickoff"]=100000;playable["score"]=nil
+            let state:String=try vm.call("Device","start",[["f":playable,"clubs":try clubs.object(),"players":players,
                 "now":99400,"seed":71429+i,"verified":true,"controlled":i%3-1] as Payload])
             let order=FinishOrder(id:fixture.id,state:state,time:99500,policy:nil,past:[],share:#"{"app":"test"}"#)
             var began=Date()

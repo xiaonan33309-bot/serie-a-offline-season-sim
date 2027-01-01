@@ -198,20 +198,39 @@ private enum EngineSetup {
 }
 /// Plays matches in a web page that is never shown. Only there does iOS let JavaScript be compiled, which
 /// makes the engine several times as fast as in the app's own context. The page loads nothing from outside.
+/// A page is used until `close`; then a new one takes its place.
 @MainActor final class PageFinisher: NSObject, WKNavigationDelegate {
+    private enum Stage {case fresh,loading,ready,closed}
+    private var stage=Stage.fresh
+    private var policies: [String]=[]
     private var web: WKWebView?
-    private var loaded: [String]=[]
     private var queue: Task<Void,Never>?
     private var opened: CheckedContinuation<Void,Error>?
+    /// Starts loading the page, once; it keeps these parameters. False when it has others or is closed.
+    @discardableResult func prepare(policy: String?,past: [String]) -> Bool {
+        let wanted=[policy ?? ""]+past
+        if stage == .fresh {
+            stage = .loading;policies=wanted
+            Task{@MainActor in do {try await load();if stage == .loading {stage = .ready}} catch {close()}}
+        }
+        return stage != .closed && policies==wanted
+    }
+    /// Whether the page can take a match within `seconds`; it goes on loading if not. Throws when it cannot load.
+    func ready(within seconds: Double) async throws -> Bool {
+        let end=ProcessInfo.processInfo.systemUptime+seconds
+        while stage != .ready {
+            guard stage == .loading else{throw GameError.message("engine")}
+            if ProcessInfo.processInfo.systemUptime>=end {return false}
+            try await Task.sleep(for:.milliseconds(20))
+        }
+        return true
+    }
     /// One match after another; a page that stalls or is closed by the system throws.
     func finish(_ order: FinishOrder) async throws -> FinishedMatch {
         let before=queue
         let work=Task{@MainActor () throws -> FinishedMatch in
             await before?.value
-            if web==nil || loaded != order.policies {
-                close()
-                try await open(order)
-            }
+            guard stage == .ready,policies==order.policies else{throw GameError.message("engine")}
             let value=try await call(EngineSetup.settle,["stateText":order.state,"now":order.time,"shareText":order.share ?? NSNull()],limit:10)
             guard let values=value as? [String:Any] else{throw GameError.message("engine")}
             let parts=Parts(values:values)
@@ -224,11 +243,11 @@ private enum EngineSetup {
         web?.navigationDelegate=nil
         web?.stopLoading()
         web?.removeFromSuperview()
-        web=nil;loaded=[]
+        web=nil;stage = .closed
         arrived(.failure(GameError.message("engine")))
     }
     private struct Parts: @unchecked Sendable { let values: [String:Any] }
-    private func open(_ order: FinishOrder) async throws {
+    private func load() async throws {
         let setup=WKWebViewConfiguration()
         setup.websiteDataStore = .nonPersistent()
         let view=WKWebView(frame:.zero,configuration:setup)
@@ -243,13 +262,12 @@ private enum EngineSetup {
             opened=ready
             view.loadHTMLString("<!doctype html><meta charset=utf-8>",baseURL:nil)
             Task{[weak self,weak view] in
-                try? await Task.sleep(for:.seconds(5))
+                try? await Task.sleep(for:.seconds(30))
                 if let view,self?.web===view {self?.arrived(.failure(GameError.message("engine")))}
             }
         }
-        for script in try EngineSetup.scripts() {_ = try await call("(0,eval)(source);return true",["source":script],limit:5)}
-        _ = try await call(EngineSetup.configure+";return true",["modelText":Runtime.resource("model","json"),"policyText":order.policy ?? "","pastTexts":order.past],limit:5)
-        loaded=order.policies
+        for script in try EngineSetup.scripts() {_ = try await call("(0,eval)(source);return true",["source":script],limit:15)}
+        _ = try await call(EngineSetup.configure+";return true",["modelText":Runtime.resource("model","json"),"policyText":policies[0],"pastTexts":Array(policies.dropFirst())],limit:15)
     }
     private func arrived(_ result: Result<Void,Error>) {
         let waiting=opened

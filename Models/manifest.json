@@ -18,5 +18,20 @@
   "version": 2026122213,
   "path": "Models/match-ratings.json",
   "sha256": "158272cc65c73eaf45a788917a83577c9ff50f676a08e2013838d634cc5ca637"
+ },
+ "match": {
+  "version": 18,
+  "requires": 11,
+  "path": "Models/policy-18.json",
+  "sha256": "d789644d1a8c7ebe064810e6f1c510a29a9dae7cb62fc7e13bfc1bf82b442361"
+ },
+ "film": {
+  "format": 1,
+  "moves": {
+   "version": 1,
+   "requires": 1,
+   "path": "Models/film-moves-1.bin",
+   "sha256": "1a2997c1578909f4359038acdd5d1fa6b79adaf65f64727d93d05410770819c3"
+  }
  }
 }

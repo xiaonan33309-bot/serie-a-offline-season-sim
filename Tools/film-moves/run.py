@@ -40,7 +40,7 @@ class Runs:
         Where his legs are hidden, `late` is the moment of the stride at which his arms reach furthest ahead and back."""
         P,Q=self.fk(a);t=np.arange(len(a))/30;f=self.qr(self.qm(Q['Spine2'],self.inv(np.broadcast_to(self.Q0['Spine2'][0],(len(a),4)))),[0,0,1.]);f[:,1]=0;f/=np.linalg.norm(f,axis=1)[:,None]
         ahead=lambda p,c:((P[c]-P[p])*f).sum(1);hands=ahead('RightArm','RightHand')-ahead('LeftArm','LeftHand');fit=lambda w,f:np.linalg.lstsq(waves(2*np.pi*f*t,1),w,rcond=None)
-        F=min(np.linspace(.35,2.2,186),key=lambda f:fit(hands,f)[1][0]);c=fit(hands,F)[0];mine=np.arctan2(c[2],c[1])
+        F=min(np.linspace(.35,2.8,246),key=lambda f:fit(hands,f)[1][0]);c=fit(hands,F)[0];mine=np.arctan2(c[2],c[1])
         if late is None:l=fit(ahead('LeftUpLeg','LeftLeg')-ahead('RightUpLeg','RightLeg'),F)[0];late=(mine-np.arctan2(l[2],l[1])+np.pi)%(2*np.pi)-np.pi
         ph=2*np.pi*F*t-mine+late;print('arms: strides a second',F.round(2),'late',np.degrees(late).round(),'strides seen',(t[-1]*F).round(2));out={}
         for part in('Shoulder','Arm','ForeArm','Hand'):
@@ -51,7 +51,7 @@ class Runs:
         return out,late
     def swing(self,a,v):
         """Puts the filmed arms on a stride at v m/s: those of a steady run up to about 5, those of a sprint from 8."""
-        k=np.clip((v-4.6)/3.2,0,1);size=np.interp(v,[2.4,3.4,4.9],[.55,.75,1.])
+        k=np.clip((v-4.6)/3.2,0,1);size=np.interp(v,[2.4,3.4,4.9,7.8],[.6,.8,1.08,1.35])
         for b,j in self.jog.items():
             s=self.sprint[b];s=s*np.where((s*j).sum(1)<0,-1,1)[:,None];q=j*(1-k)+s*k;q/=np.linalg.norm(q,axis=1)[:,None];m=q.mean(0);m/=np.linalg.norm(m);q=m*(1-size)+q*size;i=3+4*self.B.index(b);a[:,i:i+4]=q/np.linalg.norm(q,axis=1)[:,None]
     def at(self,v,stride,keep=0.,walk=False):

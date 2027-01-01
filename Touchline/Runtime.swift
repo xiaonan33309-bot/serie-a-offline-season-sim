@@ -258,6 +258,7 @@ private enum EngineSetup {
         view.frame=CGRect(x:0,y:0,width:1,height:1)
         UIApplication.shared.connectedScenes.compactMap{($0 as? UIWindowScene)?.keyWindow}.first?.insertSubview(view,at:0)
         web=view
+        let t0=Date();func lap(_ n:String){print("TIMING load",n,Int(Date().timeIntervalSince(t0)*1000))}
         try await withCheckedThrowingContinuation{(ready:CheckedContinuation<Void,Error>) in
             opened=ready
             view.loadHTMLString("<!doctype html><meta charset=utf-8>",baseURL:nil)
@@ -266,8 +267,10 @@ private enum EngineSetup {
                 if let view,self?.web===view {self?.arrived(.failure(GameError.message("engine")))}
             }
         }
+        lap("opened")
         for script in try EngineSetup.scripts() {_ = try await call("(0,eval)(source);return true",["source":script],limit:15)}
         _ = try await call(EngineSetup.configure+";return true",["modelText":Runtime.resource("model","json"),"policyText":policies[0],"pastTexts":Array(policies.dropFirst())],limit:15)
+        lap("ready")
     }
     private func arrived(_ result: Result<Void,Error>) {
         let waiting=opened

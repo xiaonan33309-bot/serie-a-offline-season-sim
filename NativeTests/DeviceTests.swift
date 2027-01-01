@@ -524,6 +524,14 @@ final class DeviceTests:XCTestCase {
         let open=try await page.ready(within:30)
         XCTAssertTrue(open)
         print("TIMING page open",Int(Date().timeIntervalSince(opening)*1000))
+        do {
+            let code="let a=0;const t=Date.now();for(let i=0;i<3e7;i++)a=(a*31+i)%1000003;return Date.now()-t"
+            let js=try XCTUnwrap(JSContext())
+            print("TIMING loop app",js.evaluateScript("(function(){"+code+"})()")?.toInt32() ?? -1)
+            let web=WKWebView()
+            let took=try await web.callAsyncJavaScript(code,arguments:[:],in:nil,contentWorld:.page)
+            print("TIMING loop page",took ?? -1)
+        }
         for (i,fixture) in season.fixtures.suffix(4).enumerated() {
             let clubs=[fixture.home,fixture.away].compactMap{id in season.clubs.first{$0.id==id}}
             let players=try clubs.map{club in

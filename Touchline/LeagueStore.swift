@@ -1486,7 +1486,7 @@ final class LeagueStore: ObservableObject {
         let engine=finishers.indices.min{finisherLoad[$0]<finisherLoad[$1]}!
         finisherLoad[engine]+=1
         defer{finisherLoad[engine]-=1}
-        let result=try await playOut(order,on:engine)
+        let t1=Date();let result=try await playOut(order,on:engine);let t2=Date();defer{print("TIMING played",Int(t2.timeIntervalSince(t1)*1000),"stored",Int(Date().timeIntervalSince(t2)*1000))}
         // The season may have been started again meanwhile.
         guard finishing[id]==token,matches.contains(where:{$0.id==id && $0.start==match.start && $0.pausedAt==nil}) else{return}
         forecastEnds[id]=nil;displayRevision=""
@@ -1566,7 +1566,7 @@ final class LeagueStore: ObservableObject {
             while foreground,resets==season,!roundQueue.isEmpty {
                 let f=roundQueue.removeFirst()
                 // The app stays usable meanwhile: the manager may have taken over one of these clubs.
-                if f.home != clubID && f.away != clubID {await start(f.id,interactive:false,quick:true)}
+                if f.home != clubID && f.away != clubID {let t3=Date();await start(f.id,interactive:false,quick:true);print("TIMING whole",Int(Date().timeIntervalSince(t3)*1000))}
                 if let progress=roundProgress {roundProgress=(progress.done+1,progress.total)}
             }
         }}

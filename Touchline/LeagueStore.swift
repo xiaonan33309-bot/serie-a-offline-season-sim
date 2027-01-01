@@ -39,7 +39,7 @@ struct PublicLeaderboard:Codable {
 
 @MainActor
 final class LeagueStore: ObservableObject {
-    @Published var book: Season? { didSet { bookUnsaved=true;clearProjection();tableCache.removeAll();leaderCache.removeAll();seasonSquadCache.removeAll();lookup=nil;applyPlayerRatings() } }
+    @Published var book: Season? { didSet { bookUnsaved=true;clearProjection();tableCache.removeAll();leaderCache.removeAll();seasonSquadCache.removeAll();openSquads.removeAll();lookup=nil;applyPlayerRatings() } }
     /// Positions of clubs, fixtures and players by id, rebuilt after the season changes.
     /// Views look these up for every row, so a linear search each time adds up.
     private struct Lookup { let clubs,fixtures,players:[String:Int] }
@@ -145,6 +145,8 @@ final class LeagueStore: ObservableObject {
         let players: [Player]
     }
     private var bundledRoster: OpenRoster?
+    /// The roster in the database, read once.
+    private var storedRoster: OpenRoster?
     private var anchors: (utc:Double,uptime:Double)?
     private var visibleID: String?
     static let refreshID="studio.touchline.seriea.match-settlement"
@@ -168,8 +170,12 @@ final class LeagueStore: ObservableObject {
 #if DEBUG
     func activateForMatchTest() {boot();foreground=true;online=true}
 #endif
+    private var clockAsked = -Double.infinity
     private func ensureMatchClock() async throws {
-        guard anchors==nil else{return}
+        // A server that did not answer is not asked again for ten minutes: each try can take many seconds,
+        // and the phone's own clock does as well.
+        guard anchors==nil,MatchClock.continuous-clockAsked>600 else{return}
+        clockAsked=MatchClock.continuous
         let date=try await matchSources.clock()
         try synchronizeClock(date)
     }
@@ -297,7 +303,18 @@ final class LeagueStore: ObservableObject {
         refreshLocalIdentity()
         monitorNetwork()
         Task{await sendSharedSimulations()}
+        packOldResults()
     }
+    /// Results stored as text by earlier versions are compressed one by one on a connection of their own.
+    private func packOldResults() {
+        guard db != nil,packing==nil else{return}
+        let url=databaseURL
+        packing=Task.detached(priority:.background){
+            guard let disk=try? Database(url:url) else{return}
+            while (try? disk.packOne())==true {try? await Task.sleep(for:.milliseconds(100))}
+        }
+    }
+    private var packing:Task<Void,Never>?
     func refreshLocalIdentity() {
         guard localPlayerID == nil, let db, UIApplication.shared.isProtectedDataAvailable else { return }
         do {
@@ -408,7 +425,8 @@ final class LeagueStore: ObservableObject {
     func updateFixture(_ f: Fixture){if let i=book?.fixtures.firstIndex(where:{$0.id==f.id}){book?.fixtures[i]=f}}
     private func players(_ club: String,_ fresh: [Player]) {book?.players.removeAll{$0.club==club};book?.players.append(contentsOf:fresh)}
     private func cachedRoster(before cutoff:Double) throws -> OpenRoster {
-        if let stored:OpenRoster=try db?.get("open-roster-v1"),Self.rosterDate(stored.date,before:cutoff){return stored}
+        if storedRoster==nil {storedRoster=try db?.get("open-roster-v1")}
+        if let stored=storedRoster,Self.rosterDate(stored.date,before:cutoff){return stored}
         if bundledRoster==nil {
             let seed=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
             guard seed.season=="2026/27" else{throw GameError.message("season")}
@@ -439,6 +457,7 @@ final class LeagueStore: ObservableObject {
         }
         let snapshot=OpenRoster(hash:hash,date:date,players:people)
         try db?.set("open-roster-v1",snapshot)
+        storedRoster=snapshot
         return snapshot
     }
     private func updateLabels(_ ids:[String]) async -> Bool {
@@ -1257,8 +1276,6 @@ final class LeagueStore: ObservableObject {
         return MatchInputs(teams:[hp,ap],selections:[actualHome,actualAway],kits:kits,mode:"licensed",availabilityAsOf:(hp+ap).compactMap(\.availabilityUpdatedAt).min())
     }
     private func cachedInputs(_ f:Fixture,roster:OpenRoster,allowLicensed:Bool) throws -> MatchInputs {
-        guard let vm else{throw GameError.message("unconfirmed")}
-        let base=try roster.players.object(),old=try (book?.players ?? []).object()
         let clubs=[f.home,f.away]
         var inputs=MatchInputs(teams:[],rosterDate:roster.date),observations:[Double]=[]
         for club in clubs {
@@ -1269,7 +1286,7 @@ final class LeagueStore: ObservableObject {
                cached.players.allSatisfy({$0.club==club && ($0.availabilityUpdatedAt ?? 0)>=kickoff-86400}) {
                 inputs.teams.append(cached.players);observations.append(cached.observed)
             }else{
-                inputs.teams.append(try vm.call("Feeds","matchSquad",[club,base,old],as:[Player].self))
+                inputs.teams.append(try openSquad(club,roster:roster,with:clubs))
             }
         }
         inputs.availabilityAsOf=observations.min()
@@ -1277,6 +1294,28 @@ final class LeagueStore: ObservableObject {
         else if !observations.isEmpty{inputs.mode="mixed"}
         return inputs
     }
+    /// The results Feeds.teamForm can use; it skips every other fixture, so they are not sent.
+    private func formFixtures(_ f:Fixture)->[Fixture] {
+        let sides=[f.home,f.away]
+        return (book?.fixtures ?? []).filter{
+            $0.status=="final" && $0.providerID != nil && $0.formVerifiedAt != nil && (sides.contains($0.home) || sides.contains($0.away))
+        }
+    }
+    /// A club's squad out of the open roster. Reading the two long player lists is most of the work, so the
+    /// clubs of a matchday are read together and kept until the season or the roster changes.
+    private func openSquad(_ club:String,roster:OpenRoster,with clubs:[String]) throws -> [Player] {
+        let revision=roster.date+roster.hash
+        if openSquadsRevision != revision {openSquads.removeAll();openSquadsRevision=revision}
+        if let known=openSquads[club] {return known}
+        guard let vm else{throw GameError.message("unconfirmed")}
+        let wanted=Set(clubs+roundQueue.flatMap{[$0.home,$0.away]}).filter{openSquads[$0]==nil}.sorted()
+        let squads:[String:[Player]]=try vm.call("Feeds","matchSquads",[wanted,try roster.players.object(),try (book?.players ?? []).object()])
+        openSquads.merge(squads){_,new in new}
+        guard let squad=squads[club] else{throw GameError.message("coverage")}
+        return squad
+    }
+    private var openSquads:[String:[Player]]=[:]
+    private var openSquadsRevision=""
     /// quick: play the whole match at once and record the result, without opening the match.
     func start(_ id:String,interactive:Bool=true,quick:Bool=false,channel:DataUpdateChannel = .cached) async {
         guard let vm,let db,let initial=fixture(id),let hc=club(initial.home),let ac=club(initial.away),book?.season=="2026/27" else{return}
@@ -1340,7 +1379,7 @@ final class LeagueStore: ObservableObject {
                 }
             }
             let start=now
-            let form:[[String:Double]]=try vm.call("Feeds","teamForm",[try checked.object(),try (book?.fixtures ?? []).object(),try (book?.clubs ?? []).object(),start,book?.season ?? ""])
+            let form:[[String:Double]]=try vm.call("Feeds","teamForm",[try checked.object(),try formFixtures(checked).object(),try (book?.clubs ?? []).object(),start,book?.season ?? ""])
             var input:Payload=["f":try checked.object(),"clubs":try [hc,ac].object(),"players":try material.teams.object(),"drafts":try drafts.object(),
                 "now":start,"verifiedAt":start,"seed":Int.random(in:1...Int(UInt32.max)),"controlled":controller,"verified":true,
                 "kits":try material.kits.object(),"teamForm":form,"dataMode":material.mode,"dataChannel":channel.rawValue,"usedCachedData":!updated,
@@ -1351,11 +1390,11 @@ final class LeagueStore: ObservableObject {
             let state:String=try vm.call("Device","start",[input])
             try requireOpen(checked)
             try db.reserve(id,at:start,kickoff:checked.kickoff ?? start,state:state)
-            let _:String=try vm.call("Device","restore",[state])
-            resident.insert(id);matches=try db.drafts()
+            if !quick {try vm.restore(state);resident.insert(id)}
+            matches=try db.drafts()
             if updated {try recordUpdate(channel)}
             try persist()
-            if quick {try await finishNow(id)}
+            if quick {try await finishNow(id,started:state)}
             else if interactive{viewGame(id)}
         }catch{if interactive || quick{noticeFixture=id;notice=error.localizedDescription}}
     }
@@ -1425,12 +1464,13 @@ final class LeagueStore: ObservableObject {
     /// resumed first. The match room, if this match is on screen, shows the full-time view.
     /// The engine works on a copy away from the main thread, so the app stays usable. Until the result is
     /// stored nothing else touches the match (`finishing`).
-    func finishNow(_ id:String) async throws {
+    /// `started` is the state of a match that was only just set up and is not in the app's own engine.
+    func finishNow(_ id:String,started:String?=nil) async throws {
         guard finishing[id]==nil,let vm,let db,var match=matches.first(where:{$0.id==id}) else{return}
         let token=UUID()
         finishing[id]=token
         defer{if finishing[id]==token {finishing[id]=nil}}
-        try load(id)
+        if started==nil {try load(id)}
         let t=max(now,match.savedAt)
         if let paused=match.pausedAt,let f=fixture(id) {
             let _:String=try vm.call("Device","interrupt",[id,paused])
@@ -1440,22 +1480,52 @@ final class LeagueStore: ObservableObject {
             guard let resumed=matches.first(where:{$0.id==id}) else{return}
             match=resumed
         }
-        let raw:String=try vm.call("Device","save",[id])
-        let policy:String?=(try? db.get(Self.policyKey,as:String.self)).flatMap{$0}
+        let order=FinishOrder(id:id,state:try started ?? vm.save(id),time:t,policy:(try? db.get(Self.policyKey,as:String.self)).flatMap{$0},
+                              past:Self.pastPolicies(db),share:shareMeta())
         // The engine with the least to do.
         let engine=finishers.indices.min{finisherLoad[$0]<finisherLoad[$1]}!
         finisherLoad[engine]+=1
         defer{finisherLoad[engine]-=1}
-        let result=try await finishers[engine].finish(raw,id:id,at:t,policy:policy,past:Self.pastPolicies(db))
+        let result=try await playOut(order,on:engine)
         // The season may have been started again meanwhile.
         guard finishing[id]==token,matches.contains(where:{$0.id==id && $0.start==match.start && $0.pausedAt==nil}) else{return}
-        let _:String=try vm.call("Device","restore",[result.state])
-        resident.insert(id)
         forecastEnds[id]=nil;displayRevision=""
-        // Full time is stored here; the match room, if open, switches to its full-time view.
-        try storeTick(id,at:max(t,now),phase:result.phase,score:result.score,display:false,force:true)
+        let watched=visibleID==id
+        // Only a match on screen, or one that did not end as usual, goes back into the app's own engine.
+        if watched || result.phase != "final" {try vm.restore(result.state);resident.insert(id)} else {release(id)}
+        if result.phase=="final" {
+            // Full time is stored here; the match room, if open, switches to its full-time view.
+            if try db.finish(id,at:max(t,now),check:result.check,packed:result.packed,score:result.score,report:result.report) {
+                reportVersion+=1;enqueue(shared:result.share)
+            }
+            saved=try db.saved();matches=try db.drafts();lastSave[id]=nil
+            if watched {live=try vm.call("Device","tick",[id,max(t,now)])}
+        }else{
+            try storeTick(id,at:max(t,now),phase:result.phase,score:result.score,display:false,force:true)
+        }
         if roundProgress==nil,finishing.count==1 {closeFinishers()}
     }
+    /// In a hidden page, where the engine runs several times as fast. Should a page ever fail,
+    /// the slower engine inside the app plays this match and the rest of this session.
+    private func playOut(_ order:FinishOrder,on engine:Int) async throws -> FinishedMatch {
+        if pagesWork {
+            let slot=engine%pages.count
+            if !pages[slot].prepare(policy:order.policy,past:order.past) {
+                pages[slot]=PageFinisher();pages[slot].prepare(policy:order.policy,past:order.past)
+            }
+            let page=pages[slot]
+            do {
+                // A phone slow to open the page does not wait for it: the next match finds it ready.
+                if try await page.ready(within:1.5) {return try await page.finish(order)}
+            } catch {
+                page.close()
+                if foreground {pagesWork=false}
+            }
+        }
+        return try await finishers[engine].finish(order)
+    }
+    private var pages=[PageFinisher(),PageFinisher()]
+    private(set) var pagesWork=true
     func finishNowReporting(_ id:String) {
         guard finishing[id]==nil else{return}
         Task{do {try await finishNow(id)} catch {release(id);notice=error.localizedDescription}}
@@ -1468,6 +1538,8 @@ final class LeagueStore: ObservableObject {
     private func closeFinishers() {
         let idle=finishers
         Task{for engine in idle {await engine.close()}}
+        for page in pages {page.close()}
+        pages=pages.map{_ in PageFinisher()}
     }
     /// How often the season was started again.
     private var resets=0
@@ -1481,8 +1553,13 @@ final class LeagueStore: ObservableObject {
         }
         guard !open.isEmpty else{return}
         roundProgress=(0,open.count);opening=true
-        defer{roundProgress=nil;opening=false;closeFinishers()}
+        defer{roundProgress=nil;opening=false;if finishing.isEmpty {closeFinishers()}}
         let season=resets
+        if pagesWork,let db {
+            let policy=(try? db.get(Self.policyKey,as:String.self)).flatMap{$0},past=Self.pastPolicies(db)
+            for page in pages {page.prepare(policy:policy,past:past)}
+        }
+        if online==true {try? await ensureMatchClock()}
         roundQueue=open
         // As many matches at a time as there are engines; each engine works on its own thread.
         let lines=finishers.map{_ in Task{
@@ -1504,7 +1581,7 @@ final class LeagueStore: ObservableObject {
         do {
             let t=max(now,match.savedAt)
             let _:LiveGame=try vm.call("Device","autoManage",[id,t,true])
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
             recordedCheckpoint(id,at:t);forecastEnds[id]=nil
             closeRoom(id);release(id)
@@ -1519,7 +1596,7 @@ final class LeagueStore: ObservableObject {
             try load(id)
             let t=max(now,match.savedAt)
             let _:LiveGame=try vm.call("Device","autoManage",[id,t,false])
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             if try db.checkpoint(id,at:t,state:raw){recordedCheckpoint(id,at:t)}
         }catch{}
     }
@@ -1552,10 +1629,18 @@ final class LeagueStore: ObservableObject {
         if on {Task{await sendSharedSimulations()}}
         else {try? db?.set(Self.simShareQueueKey,[String]())}
     }
-    private func queueShare(_ id:String) {
-        guard simShareAvailable,simShare != false,let vm,let db else{return}
+    /// What goes with a shared record; nil when nothing is shared.
+    private func shareMeta()->String? {
+        guard simShareAvailable,simShare != false else{return nil}
         let app=(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")+" ("+(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "")+")"
-        guard let record:String=try? vm.call("Device","share",[id,["app":app,"policy":policyVersionInUse] as [String:Any]]) else{return}
+        return (try? JSONSerialization.data(withJSONObject:["app":app,"policy":policyVersionInUse] as [String:Any])).map{String(decoding:$0,as:UTF8.self)}
+    }
+    private func queueShare(_ id:String) {
+        guard let meta=shareMeta().flatMap({try? JSONSerialization.jsonObject(with:Data($0.utf8))}) else{return}
+        enqueue(shared:try? vm?.call("Device","share",[id,meta],as:String.self))
+    }
+    private func enqueue(shared record:String?) {
+        guard let record,simShareAvailable,simShare != false,let db else{return}
         var queue=(try? db.get(Self.simShareQueueKey,as:[String].self)) ?? []
         queue.append(record)
         if queue.count>40 {queue.removeFirst(queue.count-40)}
@@ -1673,7 +1758,7 @@ final class LeagueStore: ObservableObject {
     private func load(_ id:String)throws {
         guard !resident.contains(id),let vm,let db else{return}
         guard let state=try db.state(id) else{throw GameError.message("missing")}
-        let _:String=try vm.call("Device","restore",[state]);resident.insert(id)
+        try vm.restore(state);resident.insert(id)
     }
     private func interrupt(_ match:MatchDraft,at time:Double)throws {
         guard let vm,let db else{return}
@@ -1737,7 +1822,7 @@ final class LeagueStore: ObservableObject {
         let final=phase=="final"
         guard matches.contains(where:{$0.id==id && $0.pausedAt==nil}) else{return}
         if phase=="abandoned" {
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             try db.abandon(id,at:t,state:raw)
             abandonedIDs=try db.abandonedIDs();matches=try db.drafts()
             if visibleID==id {notice="abandoned"}
@@ -1745,7 +1830,7 @@ final class LeagueStore: ObservableObject {
             return
         }
         if final || force || t-(lastSave[id] ?? 0)>25 {
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             if final {
                 let report:[ReportPlayer]=try vm.call("Device","report",[id])
                 if try db.finish(id,at:t,state:raw,score:score,report:report){reportVersion+=1;queueShare(id)}
@@ -1769,7 +1854,7 @@ final class LeagueStore: ObservableObject {
         let id=state.fixture,t=max(now,draft.savedAt)
         do {
             let view:LiveGame=try vm.call("Device","command",[id,t,state.controlled,kind,value])
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
             forecastEnds[id]=nil;live=view;displayRevision="";recordedCheckpoint(id,at:t)
             return true
@@ -1789,7 +1874,7 @@ final class LeagueStore: ObservableObject {
         let id=state.fixture,t=max(now,draft.savedAt)
         do {
             let view:LiveGame=try vm.call("Device","speed",[id,t,value])
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
             forecastEnds[id]=nil;live=view;displayRevision="";recordedCheckpoint(id,at:t)
             return true
@@ -1807,7 +1892,7 @@ final class LeagueStore: ObservableObject {
         let id=state.fixture,t=max(now,draft.savedAt)
         do {
             let view:LiveGame=try vm.call("Device","hold",[id,t,on])
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
             forecastEnds[id]=nil;live=view;displayRevision="";recordedCheckpoint(id,at:t)
             return true

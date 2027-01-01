@@ -80,3 +80,19 @@ test('a saved match finishes the same in another engine',()=>{
   assert.deepEqual([there.phase,...there.score],[here.phase,...here.score]);
   assert.equal(context.Device.save(f.id),Device.save(f.id));
 });
+
+test('settling a stored match gives what the app stores of it and leaves no match behind',()=>{
+  start(71429);
+  const raw=Device.save(f.id),meta={app:'1',policy:17};
+  Device.finishNow(f.id,99701);
+  const state=Device.save(f.id),report=Device.report(f.id),share=Device.share(f.id,meta);
+  const done=Device.settle(raw,99701,meta),check=JSON.parse(done.check),final=JSON.parse(state);
+  assert.equal(done.state,state);
+  assert.equal(done.phase,'final');
+  assert.deepEqual(done.score,final.score);
+  assert.deepEqual(JSON.parse(done.report),JSON.parse(JSON.stringify(report)));
+  assert.equal(done.share,share);
+  for(const key of ['fixture','phase','score','endedAt','start','elapsed'])assert.deepEqual(check[key],final[key]);
+  assert.throws(()=>Device.finishNow(f.id,99702),/paused/);
+  assert.equal(Device.settle(raw,99701,null).share,null);
+});

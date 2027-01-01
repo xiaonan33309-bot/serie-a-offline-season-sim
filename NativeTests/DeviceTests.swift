@@ -1,4 +1,5 @@
 import XCTest
+import SQLite3
 import CryptoKit
 import JavaScriptCore
 import Combine
@@ -454,13 +455,16 @@ final class DeviceTests:XCTestCase {
         let store = LeagueStore(databaseURL: url, matchSources: sources)
         store.activateForMatchTest()
         store.clubID = fixture.home
+        let began = Date()
         await store.start(fixture.id, channel: .cached)
         let first = try XCTUnwrap(store.live, store.notice)
         XCTAssertEqual(first.teams.count, 2)
         XCTAssertEqual(first.controlled, 0)
         XCTAssertEqual(try db.drafts().map(\.id), [fixture.id])
         XCTAssertTrue(try db.saved().isEmpty)
+        // The match clock runs on between the first picture and the pause, at the speed of the match.
         store.leaveGame()
+        let seen = Date().timeIntervalSince(began)
         XCTAssertNotNil(try db.drafts().first?.pausedAt)
         let checkpoint=try XCTUnwrap(db.state(fixture.id))
         let previousClub=UserDefaults.standard.object(forKey:"club")
@@ -477,7 +481,7 @@ final class DeviceTests:XCTestCase {
         await store.openGame(fixture.id, channel: .cached)
         let resumed = try XCTUnwrap(store.live, store.notice)
         XCTAssertGreaterThanOrEqual(resumed.start, first.start)
-        XCTAssertLessThanOrEqual(abs(resumed.clock - first.clock), 2)
+        XCTAssertLessThanOrEqual(Double(abs(resumed.clock - first.clock)), 2 + seen * Double(store.matchSpeed))
         XCTAssertEqual(resumed.score, first.score)
         XCTAssertEqual(resumed.teams.map(\.club), first.teams.map(\.club))
         await store.start(fixture.id, channel: .cached)
@@ -504,12 +508,64 @@ final class DeviceTests:XCTestCase {
         await store.simulateRound(round)
         watch.cancel()
         XCTAssertGreaterThan(most,1,"more than one match at a time")
+        XCTAssertTrue(store.pagesWork,"played in the hidden pages")
         XCTAssertTrue(store.notice.isEmpty,store.notice)
         XCTAssertEqual(Set(store.saved.map(\.id)),Set(fixtures.dropFirst().map(\.id)),"every fixture but the manager's own")
         XCTAssertEqual(store.saved.count,fixtures.count-1)
         XCTAssertTrue(store.returnableMatches.isEmpty)
         XCTAssertNil(store.roundProgress);XCTAssertFalse(store.opening);XCTAssertTrue(store.finishing.isEmpty)
         for f in fixtures.dropFirst() {XCTAssertFalse(try Database(url:url).report("sim",f.id).isEmpty)}
+    }
+    @MainActor func testAMatchRunsTheSameInAPageAndInTheApp() async throws {
+        let season=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
+        let vm=try Runtime(),page=PageFinisher(),app=MatchFinisher()
+        defer{page.close()}
+        page.prepare(policy:nil,past:[])
+        let open=try await page.ready(within:30)
+        XCTAssertTrue(open)
+        for (i,fixture) in season.fixtures.suffix(4).enumerated() {
+            let clubs=[fixture.home,fixture.away].compactMap{id in season.clubs.first{$0.id==id}}
+            let players=try clubs.map{club in
+                try season.players.filter{$0.club==club.id}.map{player->Payload in
+                    var values=try XCTUnwrap(player.object() as? Payload)
+                    values["availability"]="available";values["statsCovered"]=true
+                    return values
+                }
+            }
+            var playable=try XCTUnwrap(fixture.object() as? Payload)
+            playable["status"]="scheduled";playable["kickoff"]=100000;playable["score"]=nil
+            let state:String=try vm.call("Device","start",[["f":playable,"clubs":try clubs.object(),"players":players,
+                "now":99400,"seed":71429+i,"verified":true,"controlled":i%3-1] as Payload])
+            let order=FinishOrder(id:fixture.id,state:state,time:99500,policy:nil,past:[],share:#"{"app":"test"}"#)
+            let fast=try await page.finish(order)
+            let slow=try await app.finish(order)
+            XCTAssertEqual(fast.phase,"final")
+            XCTAssertTrue(fast.state==slow.state,"the same to the last digit")
+            XCTAssertEqual(fast.score,slow.score);XCTAssertEqual(fast.check,slow.check);XCTAssertEqual(fast.share,slow.share)
+            XCTAssertEqual(fast.report.count,slow.report.count);XCTAssertNotNil(fast.share)
+        }
+    }
+    func testResultsAreStoredCompressedAndOldOnesFollow() throws {
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".sqlite")
+        defer {try? FileManager.default.removeItem(at:url)}
+        let db=try Database(url:url),note=String(repeating:"Éder Militão 进球 ",count:2000)
+        func final(_ id:String)->String {#"{"fixture":"\#(id)","phase":"final","start":12,"elapsed":6500,"score":[1,0],"note":"\#(note)"}"#}
+        for id in ["new","old"] {
+            try db.reserve(id,at:12,kickoff:100,state:"frozen")
+            XCTAssertTrue(try db.finish(id,at:6512,state:final(id),score:[1,0],report:[]))
+            XCTAssertEqual(try db.state(id),final(id))
+        }
+        XCTAssertLessThan(try Database.pack(final("new")).count,final("new").utf8.count/10)
+        // As version 1.5.0 and earlier stored it.
+        var handle:OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path,&handle),SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(handle,"UPDATE simulations SET state='\(final("old"))' WHERE fixture='old'",nil,nil,nil),SQLITE_OK)
+        sqlite3_close(handle)
+        XCTAssertEqual(try db.state("old"),final("old"))
+        XCTAssertTrue(try db.packOne())
+        XCTAssertFalse(try db.packOne())
+        XCTAssertEqual(try db.state("old"),final("old"));XCTAssertEqual(try db.state("new"),final("new"))
+        XCTAssertEqual(try db.saved().count,2)
     }
     @MainActor func testFinishingNowLeavesTheMainThreadFreeAndGivesTheSameResult() async throws {
         let season=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))

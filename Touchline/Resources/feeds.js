@@ -85,6 +85,8 @@ function matchSquad(club,roster,previous){
   const listed=new Set(added.map(p=>p.id));
   return openPlayers(club,[...open,...added],previous).map(p=>listed.has(p.id)?{...p,listedBy:'wikipedia'}:p);
 }
+// Several clubs from one reading of the two long lists, by club.
+function matchSquads(clubs,roster,previous){return Object.fromEntries(clubs.map(c=>[c,matchSquad(c,roster,previous)]))}
 function validMatchDate(value){
   return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&value>='2026-07-01'&&value<'2027-07-01'&&
     Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
@@ -843,7 +845,7 @@ function publicPlayerStats(clubs,players,italian,english,leaders,season){
   if(!matched)throw Error('source');
   return {season,players:out,matched,revisions};
 }
-g.Feeds={italianStatistics,wikiSquadRows,wikiSquadPlayers,matchPlayer,wikiPages,publicPlayerStats,norm,clubID,localized,publicPlayers,publicFixtures,openPlayers,matchSquad,openFixture,openSchedule,publicLeaders,publicMatchReports,communityCalendar,fixture,schedule,squad,report,form,matchProfiles,selection,officialTable,kits,stats,configureTeamForm,teamForm};
+g.Feeds={italianStatistics,wikiSquadRows,wikiSquadPlayers,matchPlayer,wikiPages,publicPlayerStats,norm,clubID,localized,publicPlayers,publicFixtures,openPlayers,matchSquad,matchSquads,openFixture,openSchedule,publicLeaders,publicMatchReports,communityCalendar,fixture,schedule,squad,report,form,matchProfiles,selection,officialTable,kits,stats,configureTeamForm,teamForm};
 })(globalThis);
 
 // The English club season articles publish individually timed, partial booking lists.

@@ -100,3 +100,13 @@ test('a kickoff from the downloaded open squad file still names the players the 
   assert.ok(!milan.some(p=>p.en==='Manuel Akanji'));
   assert.ok(Feeds.matchSquad('INT',open,seed.players).some(p=>p.en==='Manuel Akanji'));
 });
+
+test('the squads of several clubs are the same read together as one by one',()=>{
+  const season=JSON.parse(fs.readFileSync(new URL('../Touchline/Resources/season.json',import.meta.url)));
+  const clubs=season.clubs.slice(0,4).map(c=>c.id),together=Feeds.matchSquads(clubs,season.players,season.players);
+  assert.deepEqual(Object.keys(together),clubs);
+  for(const club of clubs){
+    assert.ok(together[club].length>10);
+    assert.deepEqual(together[club],Feeds.matchSquad(club,season.players,season.players));
+  }
+});

@@ -39,7 +39,7 @@ struct PublicLeaderboard:Codable {
 
 @MainActor
 final class LeagueStore: ObservableObject {
-    @Published var book: Season? { didSet { bookUnsaved=true;clearProjection();tableCache.removeAll();leaderCache.removeAll();seasonSquadCache.removeAll();lookup=nil;applyPlayerRatings() } }
+    @Published var book: Season? { didSet { bookUnsaved=true;clearProjection();tableCache.removeAll();leaderCache.removeAll();seasonSquadCache.removeAll();openSquads.removeAll();lookup=nil;applyPlayerRatings() } }
     /// Positions of clubs, fixtures and players by id, rebuilt after the season changes.
     /// Views look these up for every row, so a linear search each time adds up.
     private struct Lookup { let clubs,fixtures,players:[String:Int] }
@@ -145,6 +145,8 @@ final class LeagueStore: ObservableObject {
         let players: [Player]
     }
     private var bundledRoster: OpenRoster?
+    /// The roster in the database, read once.
+    private var storedRoster: OpenRoster?
     private var anchors: (utc:Double,uptime:Double)?
     private var visibleID: String?
     static let refreshID="studio.touchline.seriea.match-settlement"
@@ -423,7 +425,8 @@ final class LeagueStore: ObservableObject {
     func updateFixture(_ f: Fixture){if let i=book?.fixtures.firstIndex(where:{$0.id==f.id}){book?.fixtures[i]=f}}
     private func players(_ club: String,_ fresh: [Player]) {book?.players.removeAll{$0.club==club};book?.players.append(contentsOf:fresh)}
     private func cachedRoster(before cutoff:Double) throws -> OpenRoster {
-        if let stored:OpenRoster=try db?.get("open-roster-v1"),Self.rosterDate(stored.date,before:cutoff){return stored}
+        if storedRoster==nil {storedRoster=try db?.get("open-roster-v1")}
+        if let stored=storedRoster,Self.rosterDate(stored.date,before:cutoff){return stored}
         if bundledRoster==nil {
             let seed=try JSONDecoder().decode(Season.self,from:Data(Runtime.resource("season","json").utf8))
             guard seed.season=="2026/27" else{throw GameError.message("season")}
@@ -454,6 +457,7 @@ final class LeagueStore: ObservableObject {
         }
         let snapshot=OpenRoster(hash:hash,date:date,players:people)
         try db?.set("open-roster-v1",snapshot)
+        storedRoster=snapshot
         return snapshot
     }
     private func updateLabels(_ ids:[String]) async -> Bool {
@@ -1272,8 +1276,6 @@ final class LeagueStore: ObservableObject {
         return MatchInputs(teams:[hp,ap],selections:[actualHome,actualAway],kits:kits,mode:"licensed",availabilityAsOf:(hp+ap).compactMap(\.availabilityUpdatedAt).min())
     }
     private func cachedInputs(_ f:Fixture,roster:OpenRoster,allowLicensed:Bool) throws -> MatchInputs {
-        guard let vm else{throw GameError.message("unconfirmed")}
-        let base=try roster.players.object(),old=try (book?.players ?? []).object()
         let clubs=[f.home,f.away]
         var inputs=MatchInputs(teams:[],rosterDate:roster.date),observations:[Double]=[]
         for club in clubs {
@@ -1284,7 +1286,7 @@ final class LeagueStore: ObservableObject {
                cached.players.allSatisfy({$0.club==club && ($0.availabilityUpdatedAt ?? 0)>=kickoff-86400}) {
                 inputs.teams.append(cached.players);observations.append(cached.observed)
             }else{
-                inputs.teams.append(try vm.call("Feeds","matchSquad",[club,base,old],as:[Player].self))
+                inputs.teams.append(try openSquad(club,roster:roster,with:clubs))
             }
         }
         inputs.availabilityAsOf=observations.min()
@@ -1292,6 +1294,28 @@ final class LeagueStore: ObservableObject {
         else if !observations.isEmpty{inputs.mode="mixed"}
         return inputs
     }
+    /// The results Feeds.teamForm can use; it skips every other fixture, so they are not sent.
+    private func formFixtures(_ f:Fixture)->[Fixture] {
+        let sides=[f.home,f.away]
+        return (book?.fixtures ?? []).filter{
+            $0.status=="final" && $0.providerID != nil && $0.formVerifiedAt != nil && (sides.contains($0.home) || sides.contains($0.away))
+        }
+    }
+    /// A club's squad out of the open roster. Reading the two long player lists is most of the work, so the
+    /// clubs of a matchday are read together and kept until the season or the roster changes.
+    private func openSquad(_ club:String,roster:OpenRoster,with clubs:[String]) throws -> [Player] {
+        let revision=roster.date+roster.hash
+        if openSquadsRevision != revision {openSquads.removeAll();openSquadsRevision=revision}
+        if let known=openSquads[club] {return known}
+        guard let vm else{throw GameError.message("unconfirmed")}
+        let wanted=Set(clubs+roundQueue.flatMap{[$0.home,$0.away]}).filter{openSquads[$0]==nil}.sorted()
+        let squads:[String:[Player]]=try vm.call("Feeds","matchSquads",[wanted,try roster.players.object(),try (book?.players ?? []).object()])
+        openSquads.merge(squads){_,new in new}
+        guard let squad=squads[club] else{throw GameError.message("coverage")}
+        return squad
+    }
+    private var openSquads:[String:[Player]]=[:]
+    private var openSquadsRevision=""
     /// quick: play the whole match at once and record the result, without opening the match.
     func start(_ id:String,interactive:Bool=true,quick:Bool=false,channel:DataUpdateChannel = .cached) async {
         guard let vm,let db,let initial=fixture(id),let hc=club(initial.home),let ac=club(initial.away),book?.season=="2026/27" else{return}
@@ -1355,7 +1379,7 @@ final class LeagueStore: ObservableObject {
                 }
             }
             let start=now
-            let form:[[String:Double]]=try vm.call("Feeds","teamForm",[try checked.object(),try (book?.fixtures ?? []).object(),try (book?.clubs ?? []).object(),start,book?.season ?? ""])
+            let form:[[String:Double]]=try vm.call("Feeds","teamForm",[try checked.object(),try formFixtures(checked).object(),try (book?.clubs ?? []).object(),start,book?.season ?? ""])
             var input:Payload=["f":try checked.object(),"clubs":try [hc,ac].object(),"players":try material.teams.object(),"drafts":try drafts.object(),
                 "now":start,"verifiedAt":start,"seed":Int.random(in:1...Int(UInt32.max)),"controlled":controller,"verified":true,
                 "kits":try material.kits.object(),"teamForm":form,"dataMode":material.mode,"dataChannel":channel.rawValue,"usedCachedData":!updated,

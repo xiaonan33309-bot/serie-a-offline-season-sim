@@ -297,7 +297,18 @@ final class LeagueStore: ObservableObject {
         refreshLocalIdentity()
         monitorNetwork()
         Task{await sendSharedSimulations()}
+        packOldResults()
     }
+    /// Results stored as text by earlier versions are compressed one by one on a connection of their own.
+    private func packOldResults() {
+        guard db != nil,packing==nil else{return}
+        let url=databaseURL
+        packing=Task.detached(priority:.background){
+            guard let disk=try? Database(url:url) else{return}
+            while (try? disk.packOne())==true {try? await Task.sleep(for:.milliseconds(100))}
+        }
+    }
+    private var packing:Task<Void,Never>?
     func refreshLocalIdentity() {
         guard localPlayerID == nil, let db, UIApplication.shared.isProtectedDataAvailable else { return }
         do {
@@ -1351,11 +1362,11 @@ final class LeagueStore: ObservableObject {
             let state:String=try vm.call("Device","start",[input])
             try requireOpen(checked)
             try db.reserve(id,at:start,kickoff:checked.kickoff ?? start,state:state)
-            let _:String=try vm.call("Device","restore",[state])
-            resident.insert(id);matches=try db.drafts()
+            if !quick {try vm.restore(state);resident.insert(id)}
+            matches=try db.drafts()
             if updated {try recordUpdate(channel)}
             try persist()
-            if quick {try await finishNow(id)}
+            if quick {try await finishNow(id,started:state)}
             else if interactive{viewGame(id)}
         }catch{if interactive || quick{noticeFixture=id;notice=error.localizedDescription}}
     }
@@ -1425,12 +1436,13 @@ final class LeagueStore: ObservableObject {
     /// resumed first. The match room, if this match is on screen, shows the full-time view.
     /// The engine works on a copy away from the main thread, so the app stays usable. Until the result is
     /// stored nothing else touches the match (`finishing`).
-    func finishNow(_ id:String) async throws {
+    /// `started` is the state of a match that was only just set up and is not in the app's own engine.
+    func finishNow(_ id:String,started:String?=nil) async throws {
         guard finishing[id]==nil,let vm,let db,var match=matches.first(where:{$0.id==id}) else{return}
         let token=UUID()
         finishing[id]=token
         defer{if finishing[id]==token {finishing[id]=nil}}
-        try load(id)
+        if started==nil {try load(id)}
         let t=max(now,match.savedAt)
         if let paused=match.pausedAt,let f=fixture(id) {
             let _:String=try vm.call("Device","interrupt",[id,paused])
@@ -1440,22 +1452,42 @@ final class LeagueStore: ObservableObject {
             guard let resumed=matches.first(where:{$0.id==id}) else{return}
             match=resumed
         }
-        let raw:String=try vm.call("Device","save",[id])
-        let policy:String?=(try? db.get(Self.policyKey,as:String.self)).flatMap{$0}
+        let order=FinishOrder(id:id,state:try started ?? vm.save(id),time:t,policy:(try? db.get(Self.policyKey,as:String.self)).flatMap{$0},
+                              past:Self.pastPolicies(db),share:shareMeta())
         // The engine with the least to do.
         let engine=finishers.indices.min{finisherLoad[$0]<finisherLoad[$1]}!
         finisherLoad[engine]+=1
         defer{finisherLoad[engine]-=1}
-        let result=try await finishers[engine].finish(raw,id:id,at:t,policy:policy,past:Self.pastPolicies(db))
+        let result=try await playOut(order,on:engine)
         // The season may have been started again meanwhile.
         guard finishing[id]==token,matches.contains(where:{$0.id==id && $0.start==match.start && $0.pausedAt==nil}) else{return}
-        let _:String=try vm.call("Device","restore",[result.state])
-        resident.insert(id)
         forecastEnds[id]=nil;displayRevision=""
-        // Full time is stored here; the match room, if open, switches to its full-time view.
-        try storeTick(id,at:max(t,now),phase:result.phase,score:result.score,display:false,force:true)
+        let watched=visibleID==id
+        // Only a match on screen, or one that did not end as usual, goes back into the app's own engine.
+        if watched || result.phase != "final" {try vm.restore(result.state);resident.insert(id)} else {release(id)}
+        if result.phase=="final" {
+            // Full time is stored here; the match room, if open, switches to its full-time view.
+            if try db.finish(id,at:max(t,now),check:result.check,packed:result.packed,score:result.score,report:result.report) {
+                reportVersion+=1;enqueue(shared:result.share)
+            }
+            saved=try db.saved();matches=try db.drafts();lastSave[id]=nil
+            if watched {live=try vm.call("Device","tick",[id,max(t,now)])}
+        }else{
+            try storeTick(id,at:max(t,now),phase:result.phase,score:result.score,display:false,force:true)
+        }
         if roundProgress==nil,finishing.count==1 {closeFinishers()}
     }
+    /// In a hidden page, where the engine runs several times as fast. Should a page ever fail,
+    /// the slower engine inside the app plays this match and the rest of this session.
+    private func playOut(_ order:FinishOrder,on engine:Int) async throws -> FinishedMatch {
+        if pagesWork {
+            do {return try await pages[engine%pages.count].finish(order)}
+            catch {if foreground {pagesWork=false}}
+        }
+        return try await finishers[engine].finish(order)
+    }
+    private let pages=[PageFinisher(),PageFinisher()]
+    private(set) var pagesWork=true
     func finishNowReporting(_ id:String) {
         guard finishing[id]==nil else{return}
         Task{do {try await finishNow(id)} catch {release(id);notice=error.localizedDescription}}
@@ -1468,6 +1500,7 @@ final class LeagueStore: ObservableObject {
     private func closeFinishers() {
         let idle=finishers
         Task{for engine in idle {await engine.close()}}
+        for page in pages {page.close()}
     }
     /// How often the season was started again.
     private var resets=0
@@ -1504,7 +1537,7 @@ final class LeagueStore: ObservableObject {
         do {
             let t=max(now,match.savedAt)
             let _:LiveGame=try vm.call("Device","autoManage",[id,t,true])
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
             recordedCheckpoint(id,at:t);forecastEnds[id]=nil
             closeRoom(id);release(id)
@@ -1519,7 +1552,7 @@ final class LeagueStore: ObservableObject {
             try load(id)
             let t=max(now,match.savedAt)
             let _:LiveGame=try vm.call("Device","autoManage",[id,t,false])
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             if try db.checkpoint(id,at:t,state:raw){recordedCheckpoint(id,at:t)}
         }catch{}
     }
@@ -1552,10 +1585,18 @@ final class LeagueStore: ObservableObject {
         if on {Task{await sendSharedSimulations()}}
         else {try? db?.set(Self.simShareQueueKey,[String]())}
     }
-    private func queueShare(_ id:String) {
-        guard simShareAvailable,simShare != false,let vm,let db else{return}
+    /// What goes with a shared record; nil when nothing is shared.
+    private func shareMeta()->String? {
+        guard simShareAvailable,simShare != false else{return nil}
         let app=(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")+" ("+(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "")+")"
-        guard let record:String=try? vm.call("Device","share",[id,["app":app,"policy":policyVersionInUse] as [String:Any]]) else{return}
+        return (try? JSONSerialization.data(withJSONObject:["app":app,"policy":policyVersionInUse] as [String:Any])).map{String(decoding:$0,as:UTF8.self)}
+    }
+    private func queueShare(_ id:String) {
+        guard let meta=shareMeta().flatMap({try? JSONSerialization.jsonObject(with:Data($0.utf8))}) else{return}
+        enqueue(shared:try? vm?.call("Device","share",[id,meta],as:String.self))
+    }
+    private func enqueue(shared record:String?) {
+        guard let record,simShareAvailable,simShare != false,let db else{return}
         var queue=(try? db.get(Self.simShareQueueKey,as:[String].self)) ?? []
         queue.append(record)
         if queue.count>40 {queue.removeFirst(queue.count-40)}
@@ -1673,7 +1714,7 @@ final class LeagueStore: ObservableObject {
     private func load(_ id:String)throws {
         guard !resident.contains(id),let vm,let db else{return}
         guard let state=try db.state(id) else{throw GameError.message("missing")}
-        let _:String=try vm.call("Device","restore",[state]);resident.insert(id)
+        try vm.restore(state);resident.insert(id)
     }
     private func interrupt(_ match:MatchDraft,at time:Double)throws {
         guard let vm,let db else{return}
@@ -1737,7 +1778,7 @@ final class LeagueStore: ObservableObject {
         let final=phase=="final"
         guard matches.contains(where:{$0.id==id && $0.pausedAt==nil}) else{return}
         if phase=="abandoned" {
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             try db.abandon(id,at:t,state:raw)
             abandonedIDs=try db.abandonedIDs();matches=try db.drafts()
             if visibleID==id {notice="abandoned"}
@@ -1745,7 +1786,7 @@ final class LeagueStore: ObservableObject {
             return
         }
         if final || force || t-(lastSave[id] ?? 0)>25 {
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             if final {
                 let report:[ReportPlayer]=try vm.call("Device","report",[id])
                 if try db.finish(id,at:t,state:raw,score:score,report:report){reportVersion+=1;queueShare(id)}
@@ -1769,7 +1810,7 @@ final class LeagueStore: ObservableObject {
         let id=state.fixture,t=max(now,draft.savedAt)
         do {
             let view:LiveGame=try vm.call("Device","command",[id,t,state.controlled,kind,value])
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
             forecastEnds[id]=nil;live=view;displayRevision="";recordedCheckpoint(id,at:t)
             return true
@@ -1789,7 +1830,7 @@ final class LeagueStore: ObservableObject {
         let id=state.fixture,t=max(now,draft.savedAt)
         do {
             let view:LiveGame=try vm.call("Device","speed",[id,t,value])
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
             forecastEnds[id]=nil;live=view;displayRevision="";recordedCheckpoint(id,at:t)
             return true
@@ -1807,7 +1848,7 @@ final class LeagueStore: ObservableObject {
         let id=state.fixture,t=max(now,draft.savedAt)
         do {
             let view:LiveGame=try vm.call("Device","hold",[id,t,on])
-            let raw:String=try vm.call("Device","save",[id])
+            let raw=try vm.save(id)
             guard try db.checkpoint(id,at:t,state:raw) else{throw GameError.message("database-write")}
             forecastEnds[id]=nil;live=view;displayRevision="";recordedCheckpoint(id,at:t)
             return true

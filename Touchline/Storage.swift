@@ -55,8 +55,13 @@ final class Database {
         }
         return stmt
     }
-    private func execute(_ sql: String, _ args: [String] = []) throws {
+    /// `blob` is the parameter after the texts.
+    private func execute(_ sql: String, _ args: [String] = [], blob: Data? = nil) throws {
         let stmt = try statement(sql,args); defer { sqlite3_finalize(stmt) }
+        if let blob {
+            let bound=blob.withUnsafeBytes{sqlite3_bind_blob(stmt,Int32(args.count+1),$0.baseAddress,Int32($0.count),copyBytes)}
+            guard bound==SQLITE_OK else{throw GameError.message("database-bind")}
+        }
         var result = sqlite3_step(stmt)
         while result == SQLITE_ROW { result = sqlite3_step(stmt) }
         guard result == SQLITE_DONE else { throw GameError.message(result == SQLITE_CONSTRAINT ? "used" : "database-write") }
@@ -95,7 +100,28 @@ final class Database {
         }
     }
     func state(_ id: String) throws -> String? {
-        try rows("SELECT state FROM match_drafts WHERE fixture=?1 UNION ALL SELECT state FROM simulations WHERE fixture=?1 AND final=1 LIMIT 1",[id]).first?.first
+        let stmt=try statement("SELECT state FROM match_drafts WHERE fixture=?1 UNION ALL SELECT state FROM simulations WHERE fixture=?1 AND final=1 LIMIT 1",[id])
+        defer{sqlite3_finalize(stmt)}
+        let result=sqlite3_step(stmt)
+        if result==SQLITE_DONE {return nil}
+        guard result==SQLITE_ROW else{throw GameError.message("database-read")}
+        guard sqlite3_column_type(stmt,0)==SQLITE_BLOB else{return sqlite3_column_text(stmt,0).map{String(cString:$0)}}
+        guard let start=sqlite3_column_blob(stmt,0) else{throw GameError.message("database-read")}
+        return try Self.unpack(Data(bytes:start,count:Int(sqlite3_column_bytes(stmt,0))))
+    }
+    // A finished match is close to a megabyte of text, a whole season hundreds of them, and is read only
+    // when its replay is opened: it is stored compressed. Matches under way stay text.
+    static func pack(_ state: String) throws -> Data {
+        try (Data(state.utf8) as NSData).compressed(using:.lzfse) as Data
+    }
+    private static func unpack(_ data: Data) throws -> String {
+        String(decoding:try (data as NSData).decompressed(using:.lzfse) as Data,as:UTF8.self)
+    }
+    /// Compresses one result stored as text by an earlier version; false when none is left.
+    func packOne() throws -> Bool {
+        guard let row=try rows("SELECT fixture,state FROM simulations WHERE final=1 AND typeof(state)='text' LIMIT 1").first else{return false}
+        try execute("UPDATE simulations SET state=?2 WHERE fixture=?1 AND typeof(state)='text'",[row[0]],blob:Self.pack(row[1]))
+        return true
     }
     @discardableResult func checkpoint(_ id: String, at time: Double, state: String) throws -> Bool {
         try execute("UPDATE match_drafts SET state=?1,saved_at=?2 WHERE fixture=?3 AND paused_at IS NULL AND saved_at<=?2",[state,String(time),id])
@@ -135,13 +161,18 @@ final class Database {
             if sqlite3_changes(handle)==1 {try discard(id)}
         }
     }
+    /// Stores a result. `check` holds the facts of the state that must agree with what is stored: the state
+    /// itself, or only those facts when the state was compressed on another thread (Device.settle).
     @discardableResult func finish(_ id: String, at time: Double, state: String, score: [Int], report: [ReportPlayer]) throws -> Bool {
+        try finish(id,at:time,check:state,packed:Self.pack(state),score:score,report:report)
+    }
+    @discardableResult func finish(_ id: String, at time: Double, check: String, packed: Data, score: [Int], report: [ReportPlayer]) throws -> Bool {
         guard score.count==2 else{throw GameError.message("coverage")}
         var inserted=false
         try transaction {
             try execute("""
                 INSERT INTO simulations(fixture,start,final,home,away,state)
-                SELECT fixture,start,1,?1,?2,?3 FROM match_drafts
+                SELECT fixture,start,1,?1,?2,?6 FROM match_drafts
                 WHERE fixture=?4 AND paused_at IS NULL
                     AND json_extract(?3,'$.fixture')=fixture
                     AND json_extract(?3,'$.phase')='final'
@@ -149,7 +180,7 @@ final class Database {
                     AND json_extract(?3,'$.score[1]')=CAST(?2 AS INTEGER)
                     AND COALESCE(json_extract(?3,'$.endedAt'),json_extract(?3,'$.start')+json_extract(?3,'$.elapsed'))<=CAST(?5 AS REAL)
                 ON CONFLICT(fixture) DO NOTHING
-                """,[String(score[0]),String(score[1]),state,id,String(time)])
+                """,[String(score[0]),String(score[1]),check,id,String(time)],blob:packed)
             guard sqlite3_changes(handle)==1 else{return}
             try writeReport("sim",id,report)
             try discard(id)

@@ -177,6 +177,17 @@ g.Device={
     commands.set(s,(commands.get(s)||0)+1);deadlines.delete(s);
     return {phase:s.phase,score:s.score};
   },
+  // One saved match played to full time, with everything the app stores of it. The engines that do
+  // nothing else (MatchFinisher) call this, so the app's own engine never has to load the match.
+  settle(raw,now,meta){
+    const id=g.Device.restore(raw);
+    try{
+      const {phase,score}=g.Device.finishNow(id,now),s=sessions.get(id),final=phase==='final';
+      return {phase,score,state:JSON.stringify(s),
+        check:JSON.stringify({fixture:s.fixture,phase,score,endedAt:s.endedAt,start:s.start,elapsed:s.elapsed}),
+        report:JSON.stringify(final?Engine.report(s):[]),share:final&&meta?g.Device.share(id,meta):null};
+    }finally{sessions.delete(id)}
+  },
   // The manager hands the side to the assistant (the match runs in the background): the
   // engine then makes the same planned substitutions it makes for a computer side.
   autoManage(id,now,on){

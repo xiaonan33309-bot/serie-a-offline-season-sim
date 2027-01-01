@@ -1462,7 +1462,7 @@ final class LeagueStore: ObservableObject {
         let engine=finishers.indices.min{finisherLoad[$0]<finisherLoad[$1]}!
         finisherLoad[engine]+=1
         defer{finisherLoad[engine]-=1}
-        let t1=Date();let result=try await playOut(order,on:engine);let t2=Date();defer{print("TIMING played",Int(t2.timeIntervalSince(t1)*1000),"stored",Int(Date().timeIntervalSince(t2)*1000))}
+        let result=try await playOut(order,on:engine)
         // The season may have been started again meanwhile.
         guard finishing[id]==token,matches.contains(where:{$0.id==id && $0.start==match.start && $0.pausedAt==nil}) else{return}
         forecastEnds[id]=nil;displayRevision=""
@@ -1492,7 +1492,7 @@ final class LeagueStore: ObservableObject {
             let page=pages[slot]
             do {
                 // A phone slow to open the page does not wait for it: the next match finds it ready.
-                if try await page.ready(within:1.5) {print("TIMING in page");return try await page.finish(order)}
+                if try await page.ready(within:1.5) {return try await page.finish(order)}
             } catch {
                 page.close()
                 if foreground {pagesWork=false}
@@ -1535,14 +1535,14 @@ final class LeagueStore: ObservableObject {
             let policy=(try? db.get(Self.policyKey,as:String.self)).flatMap{$0},past=Self.pastPolicies(db)
             for page in pages {page.prepare(policy:policy,past:past)}
         }
-        let t0=Date();if online==true {try? await ensureMatchClock()};print("TIMING clock",Int(Date().timeIntervalSince(t0)*1000))
+        if online==true {try? await ensureMatchClock()}
         roundQueue=open
         // As many matches at a time as there are engines; each engine works on its own thread.
         let lines=finishers.map{_ in Task{
             while foreground,resets==season,!roundQueue.isEmpty {
                 let f=roundQueue.removeFirst()
                 // The app stays usable meanwhile: the manager may have taken over one of these clubs.
-                if f.home != clubID && f.away != clubID {let t3=Date();await start(f.id,interactive:false,quick:true);print("TIMING whole",Int(Date().timeIntervalSince(t3)*1000))}
+                if f.home != clubID && f.away != clubID {await start(f.id,interactive:false,quick:true)}
                 if let progress=roundProgress {roundProgress=(progress.done+1,progress.total)}
             }
         }}
